@@ -1,8 +1,9 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import {
+  AUDIT_ATTEMPTS,
+  type AuditEntry,
   type AuditHead,
-  type AuditRow,
   auditStatements,
   canonicalJson,
   GENESIS,
@@ -11,25 +12,25 @@ import {
   verifyRows,
   withAudit,
 } from "../src/lib/audit";
-import { expectAppendOnly, NOW, settingValue } from "./helpers";
+import { auditRows, expectAppendOnly, NOW, settingValue } from "./helpers";
 
-async function allRows(): Promise<AuditRow[]> {
-  const { results } = await env.DB.prepare("SELECT * FROM audit_log ORDER BY seq").all<AuditRow>();
-  return results;
+const mine: AuditEntry = { actor: "system", action: "mine" };
+
+/** A withAudit decision that writes only audit entries. */
+function only(entries: AuditEntry[]) {
+  return { result: undefined, change: { statements: [], entries } };
 }
 
 /** Appends one system entry per action through withAudit. */
 function record(...actions: string[]) {
-  return withAudit(env.DB, NOW, () => ({
-    statements: [],
-    entries: actions.map((action) => ({ actor: "system", action })),
-  }));
+  return withAudit(env.DB, NOW, [], () =>
+    only(actions.map((action) => ({ actor: "system", action }))),
+  );
 }
 
 /** Builds, without running, the statements for one system entry after `head`. */
-async function entryAfter(head: AuditHead, action: string) {
-  const { statements } = await auditStatements(env.DB, head, [{ actor: "system", action }], NOW);
-  return statements;
+function entryAfter(head: AuditHead, action: string) {
+  return auditStatements(env.DB, head, [{ actor: "system", action }], NOW);
 }
 
 describe("canonicalJson", () => {
@@ -47,14 +48,13 @@ describe("canonicalJson", () => {
 describe("audit chain", () => {
   it("starts at genesis and chains entries", async () => {
     expect(await readHead(env.DB)).toEqual(GENESIS_HEAD);
-    await withAudit(env.DB, NOW, () => ({
-      statements: [],
-      entries: [
+    await withAudit(env.DB, NOW, [], () =>
+      only([
         { actor: "system", action: "doc.published", data: { doc: "coc", version: 1 } },
         { actor: "pid:ab", action: "agreement.signed", subject: "ab", data: { doc: "coc" } },
-      ],
-    }));
-    const rows = await allRows();
+      ]),
+    );
+    const rows = await auditRows();
     expect(rows.map((r) => r.seq)).toEqual([1, 2]);
     expect(rows[0]?.prev_hash).toBe(GENESIS);
     expect(rows[1]?.prev_hash).toBe(rows[0]?.hash);
@@ -84,18 +84,48 @@ describe("audit chain", () => {
 
   it("retries when another writer moved the head", async () => {
     let calls = 0;
-    await withAudit(env.DB, NOW, async () => {
+    await withAudit(env.DB, NOW, [], async () => {
       calls++;
       if (calls === 1) {
         // A concurrent writer lands between our head read and our batch.
         await env.DB.batch(await entryAfter(await readHead(env.DB), "race"));
       }
-      return { statements: [], entries: [{ actor: "system", action: "mine" }] };
+      return only([mine]);
     });
     expect(calls).toBe(2);
-    const rows = await allRows();
+    const rows = await auditRows();
     expect(rows.map((r) => r.action)).toEqual(["race", "mine"]);
     expect(await verifyRows(rows, GENESIS_HEAD)).toEqual({ ok: true, checked: 2 });
+  });
+
+  it("writes audit rows before the change, so a lost race fails on the chain", async () => {
+    // The change would fail on its own (the key exists), but the chain check runs first,
+    // so every attempt is a retryable conflict until withAudit gives up.
+    const clash = env.DB.prepare("INSERT INTO settings (key, value) VALUES ('resign_days', '1')");
+    let calls = 0;
+    const attempt = withAudit(env.DB, NOW, [], async () => {
+      calls++;
+      await env.DB.batch(await entryAfter(await readHead(env.DB), `race-${calls}`));
+      return { result: undefined, change: { statements: [clash], entries: [mine] } };
+    });
+    await expect(attempt).rejects.toThrow(/audit chain violation/);
+    expect(calls).toBe(AUDIT_ATTEMPTS);
+  });
+
+  it("passes the caller's reads to build and writes nothing without a change", async () => {
+    const read = env.DB.prepare("SELECT value FROM settings WHERE key = 'resign_days'");
+    const value = await withAudit(env.DB, NOW, [read], ([result]) => ({
+      result: result?.results[0],
+    }));
+    expect(value).toEqual({ value: "30" });
+    expect(await auditRows()).toEqual([]);
+  });
+
+  it("refuses a change with no audit entry", async () => {
+    const change = { statements: [env.DB.prepare("DELETE FROM sessions")], entries: [] };
+    await expect(withAudit(env.DB, NOW, [], () => ({ result: undefined, change }))).rejects.toThrow(
+      /at least one entry/,
+    );
   });
 
   it("is append-only", async () => {
@@ -105,7 +135,7 @@ describe("audit chain", () => {
 
   it("verification reports where the chain breaks and how many rows passed", async () => {
     await record("a", "b", "c");
-    const rows = await allRows();
+    const rows = await auditRows();
     const tampered = rows.map((r) => (r.seq === 2 ? { ...r, data: '{"x":1}' } : r));
     expect(await verifyRows(tampered, GENESIS_HEAD)).toEqual({
       ok: false,

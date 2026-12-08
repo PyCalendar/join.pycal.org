@@ -1,0 +1,37 @@
+import { html } from "hono/html";
+import type { Child } from "hono/jsx";
+import { copy } from "../copy";
+
+/** A whole page. Minimal until the design slice brings the pycal.org layout. */
+export function page(title: string, body: Child) {
+  return html`<!DOCTYPE html>${(
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>
+          {title} · {copy.site}
+        </title>
+        <link rel="stylesheet" href="/assets/css/join.css" />
+      </head>
+      <body>
+        <main>{body}</main>
+      </body>
+    </html>
+  )}`;
+}
+
+/**
+ * Renders a copy string with its `{name}` placeholders filled, so values and links
+ * can sit inside a sentence that lives in copy.ts.
+ */
+export function fill(template: string, slots: Record<string, Child>): Child[] {
+  return template
+    .split(/\{([a-z-]+)\}/)
+    .map((part, i) => (i % 2 === 1 ? (slots[part] ?? `{${part}}`) : part));
+}
+
+/** "Version 2, published 2026-12-09" for a published document version. */
+export function versionLine(v: { version: number; published_at: string }): Child[] {
+  return fill(copy.version, { version: v.version, date: v.published_at.slice(0, 10) });
+}

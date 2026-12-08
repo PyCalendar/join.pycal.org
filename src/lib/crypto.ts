@@ -24,6 +24,13 @@ export async function sha256Base64url(input: string): Promise<string> {
   return toBase64url(await sha256(input));
 }
 
+export async function hmacSha256Hex(key: Uint8Array, message: string): Promise<string> {
+  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+  ]);
+  return toHex(await crypto.subtle.sign("HMAC", k, encoder.encode(message)));
+}
+
 /** A URL-safe random string carrying `bytes` bytes of entropy. */
 export function randomToken(bytes = 32): string {
   return toBase64url(crypto.getRandomValues(new Uint8Array(bytes)));

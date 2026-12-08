@@ -1,0 +1,8 @@
+/* Moves the honeypot field off-screen. Not display: none, which some bots skip. */
+.visually-gone {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

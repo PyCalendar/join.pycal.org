@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
+import { copy } from "./copy";
 import type { Env } from "./env";
-import { sessionUser } from "./lib/session";
 import { auth } from "./routes/auth";
+import { join } from "./routes/join";
+import { pages } from "./routes/pages";
 
 const SELF = ["'self'"];
 
@@ -29,17 +31,12 @@ app.use(
 // Refuses form posts that come from another site.
 app.use(csrf());
 
-app.get("/", async (c) => {
-  if ((await sessionUser(c, new Date())) === null) {
-    return c.html('<p><a href="/login">Sign in with GitHub</a></p>');
-  }
-  return c.html('<form method="post" action="/logout"><button>Sign out</button></form>');
-});
-
+app.route("/", pages);
+app.route("/", join);
 app.route("/", auth);
 
 // Cheap rejection: unknown paths never touch D1 or GitHub.
-app.notFound((c) => c.text("Not found", 404));
+app.notFound((c) => c.text(copy.notFound, 404));
 
 export default {
   fetch: app.fetch,

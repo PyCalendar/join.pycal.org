@@ -15,6 +15,10 @@ workers_dev = false
 # GitHub sends people back here after sign-in. `.dev.vars` sets it to http://localhost:8787.
 PUBLIC_ORIGIN = "https://join.pycal.org"
 
+# Served before the Worker runs, so static files never cost a D1 or GitHub call.
+[assets]
+directory = "public"
+
 [observability]
 enabled = false
 

@@ -1,4 +1,4 @@
--- join.pycal.org schema, as of plan revision 3.12 (and its addendum).
+-- join.pycal.org schema, as of plan revision 3.14.
 -- Privacy rule: a GitHub numeric id is kept long-term only in `subjects`.
 -- Everything else refers to people by `subjects.id` or by `pid`.
 
@@ -26,7 +26,7 @@ CREATE INDEX sessions_expires ON sessions (expires_at);
 
 CREATE TABLE document_versions (
   id               INTEGER PRIMARY KEY,
-  doc_id           TEXT NOT NULL CHECK (doc_id IN ('coc', 'ai-policy', 'membership-terms')),
+  doc_id           TEXT NOT NULL CHECK (doc_id IN ('coc', 'ai-policy', 'contributor-terms')),
   version          INTEGER NOT NULL,
   source_repo      TEXT NOT NULL,
   source_path      TEXT NOT NULL,
@@ -36,11 +36,11 @@ CREATE TABLE document_versions (
   min_read_seconds INTEGER NOT NULL,    -- shown as "about N minutes to read"; not a check
   material         INTEGER NOT NULL CHECK (material IN (0, 1)),
   resign_deadline  TEXT,
-  projects_sha256  TEXT,                -- project and guide list shown with membership-terms
+  projects_sha256  TEXT,                -- project and guide list shown with contributor-terms
   published_at     TEXT NOT NULL,
   published_by_pid TEXT NOT NULL,
   UNIQUE (doc_id, version),
-  CHECK ((doc_id = 'membership-terms') = (projects_sha256 IS NOT NULL))
+  CHECK ((doc_id = 'contributor-terms') = (projects_sha256 IS NOT NULL))
 );
 
 CREATE TABLE signatures (

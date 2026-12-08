@@ -1,8 +1,8 @@
 # join.pycal.org
 
-Membership for the [Python Calendaring Ecosystem](https://pycal.org).
+Contributor agreements for the [Python Calendaring Ecosystem](https://pycal.org).
 
-People join by logging in with GitHub and signing the pycal.org Code of Conduct, the AI policy and the membership terms. New issues, pull requests and discussions in PCE repositories are open to members. Anyone else's are closed with a short note pointing here.
+People sign in with GitHub and agree to the pycal.org Code of Conduct, the AI policy and the contributor terms. New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Anyone else's are closed with a short note pointing here.
 
 It runs on Cloudflare Workers with a D1 database, on the free plan.
 

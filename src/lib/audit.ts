@@ -3,7 +3,7 @@ import { sha256Hex } from "./crypto";
 export const GENESIS = "genesis-v1";
 
 /** How often withAudit tries its batch before giving up on a moving chain head. */
-const AUDIT_ATTEMPTS = 3;
+export const AUDIT_ATTEMPTS = 3;
 
 export type AuditValue =
   | string
@@ -58,26 +58,29 @@ function rowHash(r: Omit<AuditRow, "hash">): Promise<string> {
   );
 }
 
+const HEAD_SQL = "SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1";
+
+function headOf(result: D1Result): AuditHead {
+  return (result.results[0] as AuditHead | undefined) ?? { ...GENESIS_HEAD };
+}
+
 /** Reads the current head of the chain (seq 0 and the genesis value when empty). */
 export async function readHead(db: D1Database): Promise<AuditHead> {
-  const row = await db
-    .prepare("SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1")
-    .first<AuditHead>();
-  return row ?? { ...GENESIS_HEAD };
+  return headOf(await db.prepare(HEAD_SQL).all());
 }
 
 /**
  * Builds the INSERT statements for a run of audit entries following `head`.
- * They go into the same db.batch() as the state change they describe. If another
- * writer got there first, the audit_chain trigger aborts the whole batch and the
- * caller retries with a fresh head.
+ * They go into the same db.batch() as the state change they describe, ahead of it.
+ * If another writer got there first, the audit_chain trigger aborts the whole batch
+ * and the caller retries with a fresh head.
  */
 export async function auditStatements(
   db: D1Database,
   head: AuditHead,
   entries: AuditEntry[],
   ts: string,
-): Promise<{ statements: D1PreparedStatement[]; head: AuditHead }> {
+): Promise<D1PreparedStatement[]> {
   const statements: D1PreparedStatement[] = [];
   let { seq, hash } = head;
   for (const e of entries) {
@@ -101,7 +104,7 @@ export async function auditStatements(
     seq = row.seq;
     hash = h;
   }
-  return { statements, head: { seq, hash } };
+  return statements;
 }
 
 function isChainConflict(err: unknown): boolean {
@@ -111,25 +114,42 @@ function isChainConflict(err: unknown): boolean {
   );
 }
 
+/** State-change statements and the audit entries that describe them. */
+interface AuditedChange {
+  statements: D1PreparedStatement[];
+  entries: AuditEntry[];
+}
+
+/** What `build` decided: the result for the caller, and the change to write, if any. */
+export interface Decision<T> {
+  result: T;
+  change?: AuditedChange;
+}
+
 /**
- * Runs `build` (which returns the state-change statements plus audit entries)
- * in one batch, trying again with a fresh head if the audit chain moved underneath it.
+ * Reads the chain head together with `reads` in one batch, lets `build` decide from
+ * the read results, and writes its change in a second batch with the audit rows first.
+ * A concurrent writer that got there first makes the chain trigger abort the whole
+ * batch, before any state change runs, so every audited change is serialized by the
+ * chain. On that conflict it reads and decides again, up to AUDIT_ATTEMPTS times.
  */
-export async function withAudit(
+export async function withAudit<T>(
   db: D1Database,
   ts: string,
-  build: () =>
-    | { statements: D1PreparedStatement[]; entries: AuditEntry[] }
-    | Promise<{ statements: D1PreparedStatement[]; entries: AuditEntry[] }>,
-): Promise<AuditHead> {
+  reads: D1PreparedStatement[],
+  build: (results: D1Result[]) => Decision<T> | Promise<Decision<T>>,
+): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < AUDIT_ATTEMPTS; attempt++) {
-    const head = await readHead(db);
-    const { statements, entries } = await build();
-    const audit = await auditStatements(db, head, entries, ts);
+    const [headResult, ...results] = await db.batch([db.prepare(HEAD_SQL), ...reads]);
+    const { result, change } = await build(results);
+    if (!change) return result;
+    // Without an audit row the batch would not be serialized by the chain head.
+    if (change.entries.length === 0) throw new Error("an audited change needs at least one entry");
+    const audit = await auditStatements(db, headOf(headResult as D1Result), change.entries, ts);
     try {
-      await db.batch([...statements, ...audit.statements]);
-      return audit.head;
+      await db.batch([...audit, ...change.statements]);
+      return result;
     } catch (err) {
       if (!isChainConflict(err)) throw err;
       lastErr = err;

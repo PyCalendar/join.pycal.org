@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { get } from "./helpers";
+import { count, get, post, signIn } from "./helpers";
 
 describe("worker", () => {
   it("serves the home page with security headers", async () => {
@@ -13,5 +13,11 @@ describe("worker", () => {
     const res = await get("/wp-login.php");
     expect(res.status).toBe(404);
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+  });
+
+  it.each(["/logout", "/join"])("refuses a cross-site post to %s", async (path) => {
+    const res = await post(path, [["agree", "yes"]], await signIn(1), "https://evil.example");
+    expect(res.status).toBe(403);
+    expect(await count("sessions")).toBe(1);
   });
 });

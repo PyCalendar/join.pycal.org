@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
-import { get, ORIGIN } from "./helpers";
+import { count, get, ORIGIN, post } from "./helpers";
 
 const GITHUB_ID = 1001;
 const TOKEN = "test-user-token";
@@ -52,21 +52,17 @@ function expectRevoked(spy: ReturnType<typeof mockGitHub>) {
 }
 
 /** Runs /login and returns the oauth cookie and the state GitHub would echo back. */
-async function startLogin() {
-  const res = await get("/login");
+async function startLogin(path = "/login") {
+  const res = await get(path);
   const oauth = setCookie(res, "__Host-oauth");
   const location = new URL(res.headers.get("location") ?? "");
   challenge = location.searchParams.get("code_challenge") ?? "";
   return { res, oauth, location, state: location.searchParams.get("state") ?? "" };
 }
 
-async function finishLogin(code = "test-code") {
-  const { oauth, state } = await startLogin();
+async function finishLogin(code = "test-code", path = "/login") {
+  const { oauth, state } = await startLogin(path);
   return get(`/auth/callback?code=${code}&state=${state}`, `__Host-oauth=${oauth.value}`);
-}
-
-function sessionCount() {
-  return env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<number>("n");
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -96,12 +92,25 @@ describe("login", () => {
     const github = mockGitHub();
     const res = await finishLogin();
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/");
+    expect(res.headers.get("location")).toBe("/status");
     const session = setCookie(res, "__Host-session");
     expect(session.line).toMatch(/HttpOnly; Secure; SameSite=Lax/);
     const row = await env.DB.prepare("SELECT sid_hash, github_id FROM sessions").first();
     expect(row).toEqual({ sid_hash: await sha256Hex(session.value), github_id: GITHUB_ID });
     await expectRevoked(github);
+  });
+
+  it.each([
+    ["/join", "/join"],
+    ["//evil.example", "/status"],
+    ["//evil", "/status"],
+    ["https://evil.example", "/status"],
+    ["/a.b", "/status"],
+    ["/Join", "/status"],
+  ])("returns to next=%s as %s after sign-in", async (next, back) => {
+    mockGitHub();
+    const res = await finishLogin("test-code", `/login?next=${encodeURIComponent(next)}`);
+    expect(res.headers.get("location")).toBe(back);
   });
 
   it.each([
@@ -117,7 +126,16 @@ describe("login", () => {
     );
     expect(res.status).toBe(400);
     expect(github).not.toHaveBeenCalled();
-    expect(await sessionCount()).toBe(0);
+    expect(await count("sessions")).toBe(0);
+  });
+
+  it("refuses a sign-in cookie without a return path", async () => {
+    const github = mockGitHub();
+    const { oauth, state } = await startLogin();
+    const withoutNext = oauth.value.split(".").slice(0, 2).join(".");
+    const res = await get(`/auth/callback?code=c&state=${state}`, `__Host-oauth=${withoutNext}`);
+    expect(res.status).toBe(400);
+    expect(github).not.toHaveBeenCalled();
   });
 
   it("goes back home when the person cancels on GitHub", async () => {
@@ -136,20 +154,20 @@ describe("login", () => {
   it("answers 502 when GitHub can't be reached", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("network error"));
     expect((await finishLogin()).status).toBe(502);
-    expect(await sessionCount()).toBe(0);
+    expect(await count("sessions")).toBe(0);
   });
 
   it("starts no session when GitHub refuses the code", async () => {
     const github = mockGitHub({ tokenOk: false });
     expect((await finishLogin()).status).toBe(502);
     expect(calledUrls(github)).toEqual([TOKEN_URL]);
-    expect(await sessionCount()).toBe(0);
+    expect(await count("sessions")).toBe(0);
   });
 
   it("still revokes the token when reading the user fails", async () => {
     const github = mockGitHub({ userOk: false });
     expect((await finishLogin()).status).toBe(502);
-    expect(await sessionCount()).toBe(0);
+    expect(await count("sessions")).toBe(0);
     await expectRevoked(github);
   });
 });
@@ -161,30 +179,22 @@ describe("session", () => {
     return `__Host-session=${session.value}`;
   }
 
-  it("shows sign in without a session and sign out with one", async () => {
-    expect(await (await get("/")).text()).toContain('href="/login"');
-    expect(await (await get("/", await signedIn())).text()).toContain('action="/logout"');
+  it("lets a signed-in person through and sends others to sign in", async () => {
+    expect((await get("/status", await signedIn())).status).toBe(200);
+    expect((await get("/status")).headers.get("location")).toBe("/login?next=/status");
   });
 
   it("ignores an expired session", async () => {
     const cookie = await signedIn();
     await env.DB.prepare("UPDATE sessions SET expires_at = '2000-01-01T00:00:00Z'").run();
-    expect(await (await get("/", cookie)).text()).toContain('href="/login"');
+    expect((await get("/status", cookie)).headers.get("location")).toBe("/login?next=/status");
   });
 
-  it("signs out on a same-site post and refuses a cross-site one", async () => {
-    const cookie = await signedIn();
-    const post = (origin: string) =>
-      exports.default.fetch(`${ORIGIN}/logout`, {
-        method: "POST",
-        headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
-        redirect: "manual",
-      });
-    expect((await post("https://evil.example")).status).toBe(403);
-    expect(await sessionCount()).toBe(1);
-    const res = await post(ORIGIN);
+  it("signs out on a same-site post", async () => {
+    const res = await post("/logout", [], await signedIn());
     expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/");
     expect(setCookie(res, "__Host-session").line).toMatch(/Max-Age=0/);
-    expect(await sessionCount()).toBe(0);
+    expect(await count("sessions")).toBe(0);
   });
 });

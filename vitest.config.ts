@@ -16,6 +16,7 @@ export default defineConfig(async () => {
         },
       }),
     ],
-    test: { setupFiles: ["./test/apply-migrations.ts"] },
+    // `css: true` lets tests read join.css; Vitest otherwise imports CSS as an empty string.
+    test: { setupFiles: ["./test/apply-migrations.ts"], css: true },
   };
 });

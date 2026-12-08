@@ -1,24 +1,16 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { expectAppendOnly, NOW, settingValue } from "./helpers";
-
-function insertDoc(docId: string, version: number, projectsSha: string | null) {
-  return env.DB.prepare(
-    `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
-       content_sha256, html, min_read_seconds, material, published_at, published_by_pid, projects_sha256)
-     VALUES (?, ?, 'PyCalendar/pycal.org', 'x', 'abc', 'h', '<p>x</p>', 30, 0, ?, 'pid', ?)`,
-  )
-    .bind(docId, version, NOW, projectsSha)
-    .run();
-}
-
-function addSubject() {
-  return env.DB.prepare(
-    "INSERT INTO subjects (id, github_id, user_key, pid, created_at) VALUES (1, 42, x'00', 'p', ?)",
-  )
-    .bind(NOW)
-    .run();
-}
+import { REQUIRED_DOCS } from "../src/config";
+import {
+  addSubject,
+  count,
+  expectAppendOnly,
+  insertDocVersion,
+  NOW,
+  publishVersion,
+  settingValue,
+  signVersions,
+} from "./helpers";
 
 describe("schema", () => {
   it("seeds the published settings", async () => {
@@ -26,22 +18,16 @@ describe("schema", () => {
   });
 
   it("enforces foreign keys, so erasing a subject removes its signatures", async () => {
-    const sign = () =>
-      env.DB.prepare(
-        "INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (1, 1, ?)",
-      )
-        .bind(NOW)
-        .run();
-    await insertDoc("coc", 1, null);
-    await expect(sign()).rejects.toThrow(/FOREIGN KEY/);
-    await addSubject();
-    await sign();
+    const id = await publishVersion("coc");
+    await expect(signVersions([id])).rejects.toThrow(/FOREIGN KEY/);
+    await addSubject(42).run();
+    await signVersions([id]);
     await env.DB.prepare("DELETE FROM subjects").run();
-    expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM signatures").first("n")).toBe(0);
+    expect(await count("signatures")).toBe(0);
   });
 
   it("gives a removal reason exactly when a membership is removed", async () => {
-    await addSubject();
+    await addSubject(42).run();
     const setState = (state: string, reason: string | null) =>
       env.DB.prepare(
         `INSERT OR REPLACE INTO memberships (subject_id, state, state_since, removed_reason)
@@ -55,19 +41,19 @@ describe("schema", () => {
     await setState("left", null);
   });
 
-  it("only accepts the three signed documents", async () => {
-    await expect(insertDoc("contrib:icalendar", 1, null)).rejects.toThrow(/CHECK/);
-    await insertDoc("coc", 1, null);
+  it("accepts exactly the required documents", async () => {
+    await expect(insertDocVersion("contrib:icalendar", 1, null)).rejects.toThrow(/CHECK/);
+    for (const doc of REQUIRED_DOCS) await publishVersion(doc);
   });
 
-  it("requires a project list hash on membership terms and nowhere else", async () => {
-    await expect(insertDoc("membership-terms", 1, null)).rejects.toThrow(/CHECK/);
-    await expect(insertDoc("coc", 2, "abc")).rejects.toThrow(/CHECK/);
-    await insertDoc("membership-terms", 1, "abc");
+  it("requires a project list hash on contributor terms and nowhere else", async () => {
+    await expect(insertDocVersion("contributor-terms", 1, null)).rejects.toThrow(/CHECK/);
+    await expect(insertDocVersion("coc", 1, "abc")).rejects.toThrow(/CHECK/);
+    await insertDocVersion("contributor-terms", 1, "abc");
   });
 
   it("never changes or deletes a published document", async () => {
-    await insertDoc("ai-policy", 1, null);
+    await publishVersion("ai-policy");
     await expectAppendOnly("document_versions", "html");
   });
 

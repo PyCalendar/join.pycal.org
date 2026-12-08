@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { Env } from "../env";
 import { deleteHostCookie, getHostCookie, setHostCookie } from "./cookies";
 import { randomToken, sha256Hex } from "./crypto";
@@ -6,22 +7,33 @@ import { randomToken, sha256Hex } from "./crypto";
 const COOKIE = "session";
 const LIFETIME_SECONDS = 8 * 60 * 60;
 
-type Ctx = Context<{ Bindings: Env }>;
+// The helpers take any route context whose bindings are Env, with or without variables.
+type WithEnv = { Bindings: Env };
 
-/** Starts a session for a GitHub user and sets its cookie. D1 keeps only a hash of the session id. */
-export async function startSession(c: Ctx, githubId: number, now: Date): Promise<void> {
+/** Stores a new session for a GitHub user and returns its id. D1 keeps only a hash of the id. */
+export async function createSession(db: D1Database, githubId: number, now: Date): Promise<string> {
   const sid = randomToken();
   const expires = new Date(now.getTime() + LIFETIME_SECONDS * 1000);
-  await c.env.DB.prepare(
-    "INSERT INTO sessions (sid_hash, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-  )
+  await db
+    .prepare(
+      "INSERT INTO sessions (sid_hash, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+    )
     .bind(await sha256Hex(sid), githubId, now.toISOString(), expires.toISOString())
     .run();
-  setHostCookie(c, COOKIE, sid, LIFETIME_SECONDS);
+  return sid;
+}
+
+/** Starts a session for a GitHub user and sets its cookie. */
+export async function startSession<E extends WithEnv>(
+  c: Context<E>,
+  githubId: number,
+  now: Date,
+): Promise<void> {
+  setHostCookie(c, COOKIE, await createSession(c.env.DB, githubId, now), LIFETIME_SECONDS);
 }
 
 /** The GitHub id behind the request's session cookie, or null when there is none or it expired. */
-export async function sessionUser(c: Ctx, now: Date): Promise<number | null> {
+async function sessionUser<E extends WithEnv>(c: Context<E>, now: Date): Promise<number | null> {
   const sid = getHostCookie(c, COOKIE);
   if (!sid) return null;
   return c.env.DB.prepare("SELECT github_id FROM sessions WHERE sid_hash = ? AND expires_at > ?")
@@ -29,8 +41,26 @@ export async function sessionUser(c: Ctx, now: Date): Promise<number | null> {
     .first<number>("github_id");
 }
 
+/** Hono env for routes behind requireSession. */
+export interface SignedIn extends WithEnv {
+  Variables: { githubId: number };
+}
+
+/**
+ * Lets signed-in requests through with their GitHub id in `c.var.githubId`, and
+ * sends everyone else to sign in first, coming back here afterwards.
+ */
+export const requireSession = createMiddleware<SignedIn>(async (c, next) => {
+  const githubId = await sessionUser(c, new Date());
+  if (githubId === null) {
+    return c.redirect(`/login?next=${c.req.path}`, c.req.method === "GET" ? 302 : 303);
+  }
+  c.set("githubId", githubId);
+  await next();
+});
+
 /** Deletes the request's session, if any, and clears its cookie. */
-export async function endSession(c: Ctx): Promise<void> {
+export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void> {
   const sid = getHostCookie(c, COOKIE);
   if (sid) {
     await c.env.DB.prepare("DELETE FROM sessions WHERE sid_hash = ?")
