@@ -1,0 +1,24 @@
+name = "join-pycal-org"
+main = "src/index.ts"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+
+# Pinned on purpose: the deploying login can see more than one Cloudflare account.
+# Every wrangler command must hit this account and no other.
+account_id = "98fbc2df186a095859480b23d4475153"
+
+workers_dev = false
+# The custom domain is turned on at go-live:
+# routes = [{ pattern = "join.pycal.org", custom_domain = true }]
+
+[observability]
+enabled = false
+
+# The production database is created in the EU at go-live with
+#   wrangler d1 create join --jurisdiction=eu
+# and its id goes here. Tests and `wrangler dev` use a local database.
+[[d1_databases]]
+binding = "DB"
+database_name = "join"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"

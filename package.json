@@ -1,0 +1,28 @@
+{
+  "name": "join-pycal-org",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "check": "npm run lint && npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@cloudflare/vitest-plugin": "1.10.4",
+    "@cloudflare/workers-types": "5.20261207.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.1"
+  },
+  "dependencies": {
+    "hono": "5.0.0"
+  }
+}

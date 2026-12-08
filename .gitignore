@@ -1,0 +1,27 @@
+node_modules/
+dist/
+.wrangler/
+coverage/
+
+# Local secrets for wrangler dev. Never commit these.
+.dev.vars
+.dev.vars.*
+.env
+*.pem
+
+# Local tool files
+/.claude/
+/.codex/
+/.prompts/
+/AGENTS.md
+/.github/assistant-guidelines.md
+/.pre-commit-config.local.yaml
+
+# Editors and OS files
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
