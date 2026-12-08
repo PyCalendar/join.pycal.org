@@ -52,7 +52,7 @@ export function canonicalJson(value: AuditValue): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(value[k] as AuditValue)}`).join(",")}}`;
 }
 
-export function rowHash(r: Omit<AuditRow, "hash">): Promise<string> {
+function rowHash(r: Omit<AuditRow, "hash">): Promise<string> {
   return sha256Hex(
     [r.prev_hash, String(r.seq), r.ts, r.actor, r.action, r.subject ?? "", r.data].join("\n"),
   );
@@ -104,7 +104,7 @@ export async function auditStatements(
   return { statements, head: { seq, hash } };
 }
 
-export function isChainConflict(err: unknown): boolean {
+function isChainConflict(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err);
   return (
     msg.includes("audit chain violation") || msg.includes("UNIQUE constraint failed: audit_log")

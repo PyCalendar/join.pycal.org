@@ -1,0 +1,190 @@
+import { env } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
+import { get, ORIGIN } from "./helpers";
+
+const GITHUB_ID = 1001;
+const TOKEN = "test-user-token";
+const TOKEN_URL = "https://github.com/login/oauth/access_token";
+const REVOKE_URL = `https://api.github.com/applications/${env.GITHUB_CLIENT_ID}/token`;
+
+/** One cookie from a response's Set-Cookie headers: its value and the whole line. */
+function setCookie(res: Response, name: string) {
+  const line = res.headers.getSetCookie().find((h) => h.startsWith(`${name}=`));
+  if (line === undefined) throw new Error(`no ${name} cookie was set`);
+  return { value: line.slice(name.length + 1).split(";")[0] ?? "", line };
+}
+
+// The PKCE challenge of the last /login, which the mocked token endpoint checks like GitHub does.
+let challenge = "";
+
+/** Answers GitHub's token, user and revoke endpoints, and records what was called. */
+function mockGitHub({ tokenOk = true, userOk = true } = {}) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const req = new Request(input, init);
+    if (req.url === TOKEN_URL) {
+      const verifier = new URLSearchParams(await req.text()).get("code_verifier") ?? "";
+      if ((await sha256Base64url(verifier)) !== challenge) {
+        return Response.json({ error: "invalid_grant" }, { status: 400 });
+      }
+      return Response.json(tokenOk ? { access_token: TOKEN } : { error: "bad_verification_code" });
+    }
+    if (req.url === "https://api.github.com/user") {
+      return userOk
+        ? Response.json({ id: GITHUB_ID, type: "User", login: "example-contributor" })
+        : new Response(null, { status: 500 });
+    }
+    if (req.url === REVOKE_URL && req.method === "DELETE") {
+      return new Response(null, { status: 204 });
+    }
+    throw new Error(`unexpected fetch ${req.url}`);
+  });
+}
+
+function calledUrls(spy: ReturnType<typeof mockGitHub>) {
+  return spy.mock.calls.map(([input]) => new Request(input).url);
+}
+
+/** The revoke runs in waitUntil, after the response, so it is awaited separately. */
+function expectRevoked(spy: ReturnType<typeof mockGitHub>) {
+  return vi.waitFor(() => expect(calledUrls(spy)).toContain(REVOKE_URL));
+}
+
+/** Runs /login and returns the oauth cookie and the state GitHub would echo back. */
+async function startLogin() {
+  const res = await get("/login");
+  const oauth = setCookie(res, "__Host-oauth");
+  const location = new URL(res.headers.get("location") ?? "");
+  challenge = location.searchParams.get("code_challenge") ?? "";
+  return { res, oauth, location, state: location.searchParams.get("state") ?? "" };
+}
+
+async function finishLogin(code = "test-code") {
+  const { oauth, state } = await startLogin();
+  return get(`/auth/callback?code=${code}&state=${state}`, `__Host-oauth=${oauth.value}`);
+}
+
+function sessionCount() {
+  return env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<number>("n");
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("login", () => {
+  it("sends the user to GitHub with PKCE and no scopes", async () => {
+    const { res, oauth, location } = await startLogin();
+    expect(res.status).toBe(302);
+    expect(location.origin + location.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(location.searchParams.get("client_id")).toBe(env.GITHUB_CLIENT_ID);
+    expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
+    expect(location.searchParams.has("scope")).toBe(false);
+    expect(location.searchParams.get("code_challenge_method")).toBe("S256");
+    const [state, verifier] = oauth.value.split(".");
+    expect(location.searchParams.get("state")).toBe(state);
+    expect(location.searchParams.get("code_challenge")).toBe(await sha256Base64url(verifier ?? ""));
+    expect(oauth.line).toMatch(/Path=\/; .*HttpOnly; Secure; SameSite=Lax/);
+  });
+
+  it("sends GitHub back to the public origin whatever host the request used", async () => {
+    const res = await exports.default.fetch("https://other.example/login", { redirect: "manual" });
+    const location = new URL(res.headers.get("location") ?? "");
+    expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
+  });
+
+  it("starts a session, keeps only the id, and revokes the token", async () => {
+    const github = mockGitHub();
+    const res = await finishLogin();
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/");
+    const session = setCookie(res, "__Host-session");
+    expect(session.line).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+    const row = await env.DB.prepare("SELECT sid_hash, github_id FROM sessions").first();
+    expect(row).toEqual({ sid_hash: await sha256Hex(session.value), github_id: GITHUB_ID });
+    await expectRevoked(github);
+  });
+
+  it.each([
+    ["the state doesn't match", "?code=c&state=wrong", true],
+    ["there is no oauth cookie", "?code=c&state=x", false],
+    ["there is no code", "?state=x", true],
+  ])("refuses the callback when %s", async (_why, query, withCookie) => {
+    const github = mockGitHub();
+    const { oauth } = await startLogin();
+    const res = await get(
+      `/auth/callback${query}`,
+      withCookie ? `__Host-oauth=${oauth.value}` : "",
+    );
+    expect(res.status).toBe(400);
+    expect(github).not.toHaveBeenCalled();
+    expect(await sessionCount()).toBe(0);
+  });
+
+  it("goes back home when the person cancels on GitHub", async () => {
+    const github = mockGitHub();
+    const { oauth, state } = await startLogin();
+    const res = await get(
+      `/auth/callback?error=access_denied&state=${state}`,
+      `__Host-oauth=${oauth.value}`,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/");
+    expect(setCookie(res, "__Host-oauth").line).toMatch(/Max-Age=0/);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("answers 502 when GitHub can't be reached", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("network error"));
+    expect((await finishLogin()).status).toBe(502);
+    expect(await sessionCount()).toBe(0);
+  });
+
+  it("starts no session when GitHub refuses the code", async () => {
+    const github = mockGitHub({ tokenOk: false });
+    expect((await finishLogin()).status).toBe(502);
+    expect(calledUrls(github)).toEqual([TOKEN_URL]);
+    expect(await sessionCount()).toBe(0);
+  });
+
+  it("still revokes the token when reading the user fails", async () => {
+    const github = mockGitHub({ userOk: false });
+    expect((await finishLogin()).status).toBe(502);
+    expect(await sessionCount()).toBe(0);
+    await expectRevoked(github);
+  });
+});
+
+describe("session", () => {
+  async function signedIn() {
+    mockGitHub();
+    const session = setCookie(await finishLogin(), "__Host-session");
+    return `__Host-session=${session.value}`;
+  }
+
+  it("shows sign in without a session and sign out with one", async () => {
+    expect(await (await get("/")).text()).toContain('href="/login"');
+    expect(await (await get("/", await signedIn())).text()).toContain('action="/logout"');
+  });
+
+  it("ignores an expired session", async () => {
+    const cookie = await signedIn();
+    await env.DB.prepare("UPDATE sessions SET expires_at = '2000-01-01T00:00:00Z'").run();
+    expect(await (await get("/", cookie)).text()).toContain('href="/login"');
+  });
+
+  it("signs out on a same-site post and refuses a cross-site one", async () => {
+    const cookie = await signedIn();
+    const post = (origin: string) =>
+      exports.default.fetch(`${ORIGIN}/logout`, {
+        method: "POST",
+        headers: { cookie, origin, "content-type": "application/x-www-form-urlencoded" },
+        redirect: "manual",
+      });
+    expect((await post("https://evil.example")).status).toBe(403);
+    expect(await sessionCount()).toBe(1);
+    const res = await post(ORIGIN);
+    expect(res.status).toBe(302);
+    expect(setCookie(res, "__Host-session").line).toMatch(/Max-Age=0/);
+    expect(await sessionCount()).toBe(0);
+  });
+});

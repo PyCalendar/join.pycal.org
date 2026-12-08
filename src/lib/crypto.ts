@@ -1,11 +1,30 @@
 const encoder = new TextEncoder();
 
+function sha256(input: string): Promise<ArrayBuffer> {
+  return crypto.subtle.digest("SHA-256", encoder.encode(input));
+}
+
 function toHex(bytes: ArrayBuffer): string {
   let out = "";
   for (const b of new Uint8Array(bytes)) out += b.toString(16).padStart(2, "0");
   return out;
 }
 
+function toBase64url(bytes: ArrayBuffer | Uint8Array): string {
+  let bin = "";
+  for (const b of new Uint8Array(bytes)) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 export async function sha256Hex(input: string): Promise<string> {
-  return toHex(await crypto.subtle.digest("SHA-256", encoder.encode(input)));
+  return toHex(await sha256(input));
+}
+
+export async function sha256Base64url(input: string): Promise<string> {
+  return toBase64url(await sha256(input));
+}
+
+/** A URL-safe random string carrying `bytes` bytes of entropy. */
+export function randomToken(bytes = 32): string {
+  return toBase64url(crypto.getRandomValues(new Uint8Array(bytes)));
 }

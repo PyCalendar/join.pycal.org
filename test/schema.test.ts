@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { NOW, settingValue } from "./helpers";
+import { expectAppendOnly, NOW, settingValue } from "./helpers";
 
 function insertDoc(docId: string, version: number, projectsSha: string | null) {
   return env.DB.prepare(
@@ -68,12 +68,7 @@ describe("schema", () => {
 
   it("never changes or deletes a published document", async () => {
     await insertDoc("ai-policy", 1, null);
-    await expect(env.DB.prepare("UPDATE document_versions SET html = 'y'").run()).rejects.toThrow(
-      /append-only/,
-    );
-    await expect(env.DB.prepare("DELETE FROM document_versions").run()).rejects.toThrow(
-      /append-only/,
-    );
+    await expectAppendOnly("document_versions", "html");
   });
 
   it("drops the review queue, applications and signal settings", async () => {

@@ -15,7 +15,6 @@ coverage/
 /.prompts/
 /AGENTS.md
 /.github/assistant-guidelines.md
-/.pre-commit-config.local.yaml
 
 # Editors and OS files
 .vscode/

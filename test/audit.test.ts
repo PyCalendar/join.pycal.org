@@ -11,7 +11,7 @@ import {
   verifyRows,
   withAudit,
 } from "../src/lib/audit";
-import { NOW, settingValue } from "./helpers";
+import { expectAppendOnly, NOW, settingValue } from "./helpers";
 
 async function allRows(): Promise<AuditRow[]> {
   const { results } = await env.DB.prepare("SELECT * FROM audit_log ORDER BY seq").all<AuditRow>();
@@ -100,10 +100,7 @@ describe("audit chain", () => {
 
   it("is append-only", async () => {
     await record("a");
-    await expect(env.DB.prepare("UPDATE audit_log SET action = 'b'").run()).rejects.toThrow(
-      /append-only/,
-    );
-    await expect(env.DB.prepare("DELETE FROM audit_log").run()).rejects.toThrow(/append-only/);
+    await expectAppendOnly("audit_log", "action");
   });
 
   it("verification reports where the chain breaks and how many rows passed", async () => {

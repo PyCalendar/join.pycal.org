@@ -18,6 +18,8 @@ npm run check        # lint, typecheck and tests, as CI runs them
 npm run dev          # local server with a local database
 ```
 
+Signing in locally uses the PyCal Sign-in GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `GITHUB_CLIENT_ID`, a client secret as `GITHUB_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
+
 Contributions follow the [PCE AI policy](https://pycal.org/ai-policy) and the [Code of Conduct](https://pycal.org/code-of-conduct).
 
 ## License

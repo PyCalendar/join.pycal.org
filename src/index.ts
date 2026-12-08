@@ -1,24 +1,42 @@
 import { Hono } from "hono";
+import { csrf } from "hono/csrf";
+import { secureHeaders } from "hono/secure-headers";
 import type { Env } from "./env";
+import { sessionUser } from "./lib/session";
+import { auth } from "./routes/auth";
 
-const SECURITY_HEADERS: Record<string, string> = {
-  "content-security-policy":
-    "default-src 'self'; script-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self' https://github.com; frame-ancestors 'none'; base-uri 'none'",
-  "referrer-policy": "no-referrer",
-  "strict-transport-security": "max-age=31536000; includeSubDomains",
-  "x-content-type-options": "nosniff",
-  "cross-origin-opener-policy": "same-origin",
-  "permissions-policy": "camera=(), microphone=(), geolocation=()",
-};
+const SELF = ["'self'"];
 
 const app = new Hono<{ Bindings: Env }>();
 
-app.use("*", async (c, next) => {
-  await next();
-  for (const [k, v] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(k, v);
+// Hono's defaults already send no-referrer, nosniff and same-origin opener and resource policies.
+app.use(
+  secureHeaders({
+    contentSecurityPolicy: {
+      defaultSrc: SELF,
+      scriptSrc: ["'none'"],
+      imgSrc: SELF,
+      styleSrc: SELF,
+      fontSrc: SELF,
+      formAction: SELF,
+      frameAncestors: ["'none'"],
+      baseUri: ["'none'"],
+    },
+    strictTransportSecurity: "max-age=31536000; includeSubDomains",
+    permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
+  }),
+);
+// Refuses form posts that come from another site.
+app.use(csrf());
+
+app.get("/", async (c) => {
+  if ((await sessionUser(c, new Date())) === null) {
+    return c.html('<p><a href="/login">Sign in with GitHub</a></p>');
+  }
+  return c.html('<form method="post" action="/logout"><button>Sign out</button></form>');
 });
 
-app.get("/", (c) => c.text("join.pycal.org is being built."));
+app.route("/", auth);
 
 // Cheap rejection: unknown paths never touch D1 or GitHub.
 app.notFound((c) => c.text("Not found", 404));

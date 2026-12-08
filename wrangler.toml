@@ -11,6 +11,10 @@ workers_dev = false
 # The custom domain is turned on at go-live:
 # routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 
+[vars]
+# GitHub sends people back here after sign-in. `.dev.vars` sets it to http://localhost:8787.
+PUBLIC_ORIGIN = "https://join.pycal.org"
+
 [observability]
 enabled = false
 
