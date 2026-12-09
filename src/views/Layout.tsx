@@ -1,7 +1,7 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
 import { CONTACT_EMAIL, PATHS } from "../config";
-import { copy } from "../copy";
+import { copy, PLACEHOLDER } from "../copy";
 import { utcDay } from "../lib/time";
 
 /** `items` on one line, with a dot between each. */
@@ -36,9 +36,6 @@ export function page(title: string, body: Child) {
     </html>
   )}`;
 }
-
-/** A `{name}` placeholder in a copy string. */
-export const PLACEHOLDER = /\{([a-z-]+)\}/g;
 
 /**
  * Renders a copy string with its `{name}` placeholders filled, so values and links

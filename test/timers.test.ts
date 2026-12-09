@@ -1,33 +1,31 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { copy } from "../src/copy";
+import { copy, fillText } from "../src/copy";
 import { runTimers, TIMERS_PER_RUN } from "../src/cron/timers";
 import worker from "../src/index";
 import { countActive, dueDocs, hasAgreed, readStanding } from "../src/lib/agreement";
 import { LIFETIME_SECONDS } from "../src/lib/session";
 import { DAY_MS, HOUR_MS, utcDateTime } from "../src/lib/time";
 import {
-  addMembership,
-  addSubject,
+  agreedPeople,
   agreeForm,
   auditRows,
   count,
   countingD1,
+  D1_STATEMENTS,
   escaped,
-  expectD1Budget,
-  filled,
   get,
   graceMs,
   insertDocVersion,
   iso,
   LONG_AGO,
+  materialChange,
   membership,
   mockFetch,
   PERSON_ID,
   post,
   publishAll,
   publishVersion,
-  signatureRows,
   signIn,
   signVersions,
 } from "./helpers";
@@ -36,27 +34,6 @@ import {
 const T0 = Date.parse("2027-01-01T00:00:00.000Z");
 /** The window to agree again that `resign_days` gives by default. */
 const WINDOW_MS = 30 * DAY_MS;
-
-/** `people` people (subjects 1 to `people`) who agreed to versions `ids`, active since long ago. */
-async function agreedPeople(ids: number[], people = 1) {
-  const statements = [];
-  for (let n = 1; n <= people; n++) {
-    statements.push(
-      addSubject(PERSON_ID + n - 1, n),
-      addMembership(n, "active"),
-      ...signatureRows(ids, n, LONG_AGO),
-    );
-  }
-  await env.DB.batch(statements);
-}
-
-/** Version 1 of everything agreed by `people`, then a material coc version 2 due at `deadline`. */
-async function materialChange(deadline: number, people = 1) {
-  const ids = await publishAll();
-  await agreedPeople(ids, people);
-  const v2 = await insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
-  return { ids, v2 };
-}
 
 function setState(subjectId: number, state: string, reason: string | null = null) {
   return env.DB.prepare(
@@ -293,7 +270,8 @@ describe("the timers job", () => {
     const github = mockFetch({});
     const { db, counts } = countingD1(env.DB);
     await worker.scheduled(CONTROLLER, { ...env, DB: db });
-    expectD1Budget(counts);
+    // The jobs share the invocation's statements; each job's round trips are tested on its own.
+    expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
     expect(github).not.toHaveBeenCalled();
     expect(await count("audit_log")).toBe(TIMERS_PER_RUN);
     expect(await sessionIds()).toEqual(["live"]);
@@ -327,7 +305,7 @@ describe("agreeing again", () => {
     const { deadline, form, cookie } = await changedRules(WINDOW_MS);
     const status = await (await get("/status", cookie)).text();
     expect(status).toContain(
-      escaped(filled(copy.status.resign, { date: utcDateTime(iso(deadline)) })),
+      escaped(fillText(copy.status.resign, { date: utcDateTime(iso(deadline)) })),
     );
     expect(status).toContain('href="/agreements/coc/v/2"');
     expect((await get("/join", cookie)).status).toBe(200);
@@ -357,7 +335,7 @@ describe("agreeing again", () => {
     const { deadline, form, cookie } = await changedRules(-DAY_MS);
     const lapse = iso(deadline + (await graceMs()));
     const status = await (await get("/status", cookie)).text();
-    expect(status).toContain(escaped(filled(copy.status.grace, { date: utcDateTime(lapse) })));
+    expect(status).toContain(escaped(fillText(copy.status.grace, { date: utcDateTime(lapse) })));
     expect((await get("/join", cookie)).status).toBe(200);
     expect((await post("/join", form, cookie)).status).toBe(303);
     expect((await membership())?.state).toBe("active");

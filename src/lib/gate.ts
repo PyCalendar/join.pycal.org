@@ -1,7 +1,23 @@
 import { BOTS, KINDS, type Kind, PROJECTS } from "../config";
 import type { Env } from "../env";
-import { hasAgreed, standing, standingReads } from "./agreement";
+import {
+  type Agreement,
+  hasAgreed,
+  hasLapsed,
+  type Standing,
+  standing,
+  standingReads,
+} from "./agreement";
 import { type AuditEntry, type Decision, withAudit } from "./audit";
+import {
+  cancelQueued,
+  GATE_ACTOR,
+  type GateAction,
+  gateAction,
+  leaseEnd,
+  queueAction,
+  type Variant,
+} from "./enforce";
 import {
   type Clock,
   canWrite,
@@ -10,51 +26,70 @@ import {
   type Repo,
 } from "./github-app";
 import { ensureSubject, pidOf, pidRead } from "./subjects";
+import { utcDay } from "./time";
 
 /** The repos the gate may watch: those of ORG's projects. Outside repos come with their own slice. */
 const GATEABLE = new Set(PROJECTS.filter((p) => !p.external).flatMap((p) => p.repos));
 
-function isGateable(fullName: string): boolean {
+export function isGateable(fullName: string): boolean {
   return GATEABLE.has(fullName);
 }
 
-/** The modes an admin can set. `enforce` waits for its own slice (plan 3.20, 6). */
-export const SETTABLE_MODES = ["off", "observe"] as const;
+/** The modes an admin can set for a repo's kind. The schema CHECK repeats this list. */
+export const MODES = ["off", "observe", "enforce"] as const;
 
-export type SettableMode = (typeof SETTABLE_MODES)[number];
+export type Mode = (typeof MODES)[number];
 
-/** Every mode a repo can have for a kind. The schema CHECK repeats this list. */
-export type Mode = SettableMode | "enforce";
-
-export function isSettableMode(value: string): value is SettableMode {
-  return (SETTABLE_MODES as readonly string[]).includes(value);
+export function isMode(value: string): value is Mode {
+  return (MODES as readonly string[]).includes(value);
 }
 
-/** What observing an item can count, in the order the admin page shows them. */
-export const OUTCOMES = ["compliant", "observed", "skipped_transfer"] as const;
+/** What the gate counts for new items, in the order the admin page shows them. */
+export const OUTCOMES = [
+  "compliant",
+  "observed",
+  "closed",
+  "missed_caught",
+  "skipped_transfer",
+] as const;
 
 export type Outcome = (typeof OUTCOMES)[number];
 
-interface Account {
+/** What the gate decided about an item it saw. The gate_items CHECK repeats this list. */
+export type ItemOutcome = "compliant" | "observed" | "closed" | "overridden" | "skipped_transfer";
+
+export interface Account {
   id: number;
   login: string;
 }
 
-/** A new issue, pull request or discussion, as its event brings it. */
-export interface NewItem {
+/** An issue, pull request or discussion, as its event brings it. */
+export interface Item {
   kind: Kind;
   repo: Repo;
   installationId: number;
+  number: number;
+  /** The GraphQL id, which discussions are closed and locked by. */
+  nodeId: string;
+  createdAt: string;
   author: Account;
-  /** Moved here from another repo, which needs write on both (plan 3.12, F118). */
+}
+
+/** A new item. A transferred one needs write on both repos (plan 3.12, F118). */
+export interface NewItem extends Item {
   transferred: boolean;
 }
 
-/** The event and action that bring a new item of each kind, and the payload field that holds it. */
-const NEW_ITEMS = new Map<string, { action: string; kind: Kind; field: string }>([
-  ["issues", { action: "opened", kind: "issue", field: "issue" }],
-  ["pull_request", { action: "opened", kind: "pr", field: "pull_request" }],
-  ["discussion", { action: "created", kind: "discussion", field: "discussion" }],
+/** What an item event brings: a new item, or a closed one someone reopened (plan 3.22, 2.6). */
+export type ItemEvent =
+  | { type: "new"; item: NewItem }
+  | { type: "reopened"; item: Item; sender: Account };
+
+/** The event for each kind, the payload field that holds the item, and the action that makes one. */
+const ITEM_EVENTS = new Map<string, { kind: Kind; field: string; created: string }>([
+  ["issues", { kind: "issue", field: "issue", created: "opened" }],
+  ["pull_request", { kind: "pr", field: "pull_request", created: "opened" }],
+  ["discussion", { kind: "discussion", field: "discussion", created: "created" }],
 ]);
 
 /** The parts of a payload the gate reads. GitHub signed it, so its shape is GitHub's. */
@@ -62,6 +97,7 @@ interface Payload {
   action?: string;
   installation: { id: number };
   repository: Repo;
+  sender?: Account;
   changes?: { old_issue?: unknown };
   repositories?: Repo[];
   repositories_added?: Repo[];
@@ -69,55 +105,368 @@ interface Payload {
   [field: string]: unknown;
 }
 
-/** The new item an event brings, or null for every other event and action (plan 3.19 a). */
-export function newItem(event: string, payload: Payload): NewItem | null {
-  const wanted = NEW_ITEMS.get(event);
-  if (wanted === undefined || payload.action !== wanted.action) return null;
-  const { user } = payload[wanted.field] as { user: Account };
-  return {
+/** The item event a delivery brings, or null for every other event and action (plan 3.19 a). */
+export function itemEvent(event: string, payload: Payload): ItemEvent | null {
+  const wanted = ITEM_EVENTS.get(event);
+  if (wanted === undefined) return null;
+  const reopened = payload.action === "reopened";
+  if (!reopened && payload.action !== wanted.created) return null;
+  const raw = payload[wanted.field] as {
+    number: number;
+    node_id: string;
+    created_at: string;
+    user: Account;
+  };
+  const item: Item = {
     kind: wanted.kind,
     repo: { id: payload.repository.id, full_name: payload.repository.full_name },
     installationId: payload.installation.id,
-    author: { id: user.id, login: user.login },
-    transferred: payload.changes?.old_issue !== undefined,
+    number: raw.number,
+    nodeId: raw.node_id,
+    createdAt: raw.created_at,
+    author: { id: raw.user.id, login: raw.user.login },
   };
+  if (reopened) {
+    const sender = payload.sender as Account;
+    return { type: "reopened", item, sender: { id: sender.id, login: sender.login } };
+  }
+  return { type: "new", item: { ...item, transferred: payload.changes?.old_issue !== undefined } };
 }
 
-function allowedBot(fullName: string, id: number): boolean {
+export function allowedBot(fullName: string, id: number): boolean {
   return [...BOTS.default, ...(BOTS.perRepo[fullName] ?? [])].some((bot) => bot.id === id);
 }
 
-/**
- * Observes a new item (plan 3.19): step 0a, then 2 (allowed bot), 3 (has agreed) and
- * 4 (can write, asked live), in one D1 read batch and at most a token and one GitHub
- * read. Returns what to count, or null when the gate doesn't watch the item. Throws
- * GitHubError when GitHub can't answer step 4.
- */
-export async function observe(env: Env, item: NewItem, clock: Clock): Promise<Outcome | null> {
-  if (!isGateable(item.repo.full_name) || item.author.id === BOTS.self.id) return null;
-  const db = env.DB;
-  const [modeResult, ...person] = await db.batch([
-    db
-      .prepare("SELECT mode FROM gate_modes WHERE repo_id = ? AND kind = ?")
-      .bind(item.repo.id, item.kind),
-    ...standingReads(db, item.author.id, clock.now.toISOString()),
-  ]);
-  if ((modeResult?.results[0] as { mode: string } | undefined)?.mode !== "observe") return null;
-  if (item.transferred) return "skipped_transfer";
-  if (allowedBot(item.repo.full_name, item.author.id) || hasAgreed(standing(person))) {
-    return "compliant";
-  }
-  const app = gateInstallation(env, item.installationId);
-  return (await canWrite(app, item.repo.full_name, item.author.login, clock))
-    ? "compliant"
-    : "observed";
+/** An item by its repo, kind and number, as tables and payloads store it. */
+export interface ItemRef {
+  repo_id: number;
+  kind: string;
+  number: number;
 }
 
-/** Counts an observed item for its UTC day. */
+/** A repo's kind as a set key. */
+export function modeKey(r: Pick<ItemRef, "repo_id" | "kind">): string {
+  return `${r.repo_id} ${r.kind}`;
+}
+
+/** An item as a set key. */
+export function itemKey(r: ItemRef): string {
+  return `${modeKey(r)} ${r.number}`;
+}
+
+/** The repo's mode for an item's kind, and since when it enforces. */
+interface ModeRow {
+  mode: Mode;
+  enforce_since: string | null;
+}
+
+/** Whether a repo's mode reaches an item: enforce only reaches items created since it began. */
+function reaches(row: ModeRow | undefined, createdAt: string): row is ModeRow {
+  if (row === undefined || row.mode === "off") return false;
+  return row.mode !== "enforce" || Date.parse(createdAt) >= Date.parse(row.enforce_since ?? "");
+}
+
+/** A delivery past the action filter: its GUID, its UTC day and its size. */
+export interface Delivery {
+  id: string;
+  ts: string;
+  bytes: number;
+}
+
+/** Records a delivery: its GUID, so it's handled once, and the day's count. */
+export function deliveryStatements(db: D1Database, d: Delivery): D1PreparedStatement[] {
+  return [
+    db
+      .prepare("INSERT INTO gate_deliveries (delivery_id, received_at) VALUES (?, ?)")
+      .bind(d.id, d.ts),
+    countDelivery(db, utcDay(d.ts), d.bytes),
+  ];
+}
+
+/**
+ * Whether a write failed because something else handled the same thing first: another
+ * copy of the delivery, or the safety pass deciding the same item. The reads skip what
+ * was already handled, so only two writers at once end up here.
+ */
+export function isAlreadyHandled(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    ["gate_deliveries", "gate_items"].some((t) =>
+      err.message.includes(`UNIQUE constraint failed: ${t}`),
+    )
+  );
+}
+
+/** Whether a delivery was already handled. */
+function seenRead(db: D1Database, d: Delivery): D1PreparedStatement {
+  return db.prepare("SELECT 1 FROM gate_deliveries WHERE delivery_id = ?").bind(d.id);
+}
+
+/** The rows `table` holds for `items`, keyed by repo, kind and number, for a batch. */
+export function heldIn(
+  db: D1Database,
+  table: "gate_items" | "gate_commented",
+  items: Item[],
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `SELECT t.* FROM ${table} t JOIN json_each(?) j
+       ON t.repo_id = json_extract(j.value, '$[0]') AND t.kind = json_extract(j.value, '$[1]')
+         AND t.number = json_extract(j.value, '$[2]')`,
+    )
+    .bind(JSON.stringify(items.map((i) => [i.repo.id, i.kind, i.number])));
+}
+
+/** The reads every item decision starts with, for one batch. */
+function decisionReads(db: D1Database, d: Delivery, item: Item): D1PreparedStatement[] {
+  return [
+    seenRead(db, d),
+    db
+      .prepare("SELECT mode, enforce_since FROM gate_modes WHERE repo_id = ? AND kind = ?")
+      .bind(item.repo.id, item.kind),
+    heldIn(db, "gate_items", [item]),
+    heldIn(db, "gate_commented", [item]),
+    ...standingReads(db, item.author.id, d.ts),
+  ];
+}
+
+/** What an item's reads found. */
+interface Found {
+  seen: boolean;
+  mode: ModeRow | undefined;
+  outcome: ItemOutcome | undefined;
+  commented: boolean;
+  author: Standing;
+}
+
+function found([seen, mode, outcome, commented, ...person]: D1Result[]): Found {
+  return {
+    seen: (seen?.results.length ?? 0) > 0,
+    mode: mode?.results[0] as ModeRow | undefined,
+    outcome: (outcome?.results[0] as { outcome: ItemOutcome } | undefined)?.outcome,
+    commented: (commented?.results.length ?? 0) > 0,
+    author: standing(person),
+  };
+}
+
+/**
+ * Records what the gate decided about an item it sees for the first time. A second
+ * writer that decided the same item at once fails here, so only one decision counts.
+ */
+export function seeItem(db: D1Database, item: Item, outcome: ItemOutcome, ts: string) {
+  return db
+    .prepare(
+      "INSERT INTO gate_items (repo_id, kind, number, outcome, seen_at) VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(item.repo.id, item.kind, item.number, outcome, ts);
+}
+
+/** Records a new decision about an item the gate already saw. */
+function decideAgain(db: D1Database, item: Item, outcome: ItemOutcome) {
+  return db
+    .prepare("UPDATE gate_items SET outcome = ? WHERE repo_id = ? AND kind = ? AND number = ?")
+    .bind(outcome, item.repo.id, item.kind, item.number);
+}
+
+/**
+ * A live "can this login write to this repo?" check that asks GitHub once per login and
+ * repo for whoever holds it: `withAudit` decides again after a chain conflict, and a
+ * second decision mustn't ask GitHub again. It asks GitHub at most `limit` times and
+ * answers undefined for a login it would have to ask about beyond that.
+ */
+export function writeChecks(env: Env, clock: Clock, limit = Number.POSITIVE_INFINITY) {
+  const asked = new Map<string, Promise<boolean>>();
+  return (
+    installationId: number,
+    fullName: string,
+    login: string,
+  ): Promise<boolean> | undefined => {
+    const key = `${installationId} ${fullName} ${login}`;
+    let answer = asked.get(key);
+    if (answer === undefined && asked.size < limit) {
+      answer = canWrite(gateInstallation(env, installationId), fullName, login, clock);
+      asked.set(key, answer);
+    }
+    return answer;
+  };
+}
+
+export type WriteCheck = ReturnType<typeof writeChecks>;
+
+/**
+ * Queues closing and locking `item`, with a comment unless it already `commented`, and
+ * returns the statements, the audit entry and the op to send (plan 3.22, 2.2). The
+ * comment greets people who lapsed differently from people who never agreed. The caller
+ * records the item's outcome, since only it knows whether the gate saw the item before.
+ */
+export function queueClose(
+  db: D1Database,
+  item: Item,
+  commented: boolean,
+  author: Agreement,
+  ts: string,
+  nextAt: string,
+) {
+  const comment: Variant | null = commented ? null : hasLapsed(author) ? "lapsed" : "first";
+  const action = gateAction(item, comment);
+  const statements = [
+    queueAction(db, action, nextAt, ts),
+    ...(comment === null
+      ? []
+      : [
+          db
+            .prepare(
+              "INSERT OR IGNORE INTO gate_commented (repo_id, kind, number, commented_at) VALUES (?, ?, ?, ?)",
+            )
+            .bind(item.repo.id, item.kind, item.number, ts),
+        ]),
+  ];
+  const entry: AuditEntry = {
+    actor: GATE_ACTOR,
+    action: "gate.close_queued",
+    data: { repo_id: item.repo.id, kind: item.kind, number: item.number, variant: comment },
+  };
+  return { statements, entry, action };
+}
+
+/** What handling an item event leaves to do after the write: the op to send now, if any. */
+export type Handled = GateAction | null;
+
+/**
+ * Decides a new item (plan 3.19 and 3.22): step 0a, then 2 (allowed bot), 3 (has
+ * agreed) and 4 (can write, asked live). Observe counts what it would close; enforce
+ * queues closing it, in one audited write. Everything is written with the delivery's
+ * GUID, so a redelivery changes nothing. Throws GitHubError when GitHub can't answer
+ * step 4, writing nothing, so GitHub can deliver it again.
+ */
+export async function handleNew(
+  env: Env,
+  item: NewItem,
+  d: Delivery,
+  clock: Clock,
+): Promise<Handled> {
+  const db = env.DB;
+  const record = deliveryStatements(db, d);
+  // Nothing to read for an item the gate never watches; a redelivery fails on its GUID.
+  if (!isGateable(item.repo.full_name) || item.author.id === BOTS.self.id) {
+    await db.batch(record);
+    return null;
+  }
+  const canWriteNow = writeChecks(env, clock);
+  return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
+    const f = found(results);
+    // An item already decided is decided once: a redelivery, or one the safety pass caught
+    // first. A redelivery of anything else fails on its GUID when it's written.
+    if (f.outcome !== undefined || !reaches(f.mode, item.createdAt)) return { write: record };
+    const outcome = await judge(item, f.mode, f.author, canWriteNow);
+    const counted = [seeItem(db, item, outcome, d.ts), countItem(db, utcDay(d.ts), item, outcome)];
+    if (outcome !== "closed") return { write: [...counted, ...record] };
+    const close = queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts));
+    return {
+      audited: { statements: [...close.statements, ...counted, ...record], entry: close.entry },
+      action: close.action,
+    };
+  });
+}
+
+/** Steps 0a (transfers) to 4 for a new item `mode` reaches. */
+async function judge(
+  item: NewItem,
+  mode: ModeRow,
+  author: Standing,
+  canWriteNow: WriteCheck,
+): Promise<"compliant" | "observed" | "closed" | "skipped_transfer"> {
+  if (item.transferred) return "skipped_transfer";
+  if (allowedBot(item.repo.full_name, item.author.id) || hasAgreed(author)) return "compliant";
+  if (await canWriteNow(item.installationId, item.repo.full_name, item.author.login)) {
+    return "compliant";
+  }
+  return mode.mode === "enforce" ? "closed" : "observed";
+}
+
+/**
+ * Decides a reopened item the gate closed (plan 3.22, 2.6). Only enforce looks at
+ * reopens. A sender who can write overrides the gate: the item stays open and any close
+ * still queued is cancelled. An author who has agreed by now keeps it open. Anyone else
+ * gets it closed and locked again, without a second comment.
+ */
+export function handleReopened(
+  env: Env,
+  item: Item,
+  sender: Account,
+  d: Delivery,
+  clock: Clock,
+): Promise<Handled> {
+  const db = env.DB;
+  const record = deliveryStatements(db, d);
+  const canWriteNow = writeChecks(env, clock);
+  return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
+    const f = found(results);
+    if (f.seen || f.mode?.mode !== "enforce") return { write: [] };
+    if (f.outcome !== "closed" || sender.id === BOTS.self.id) return { write: record };
+    if (await canWriteNow(item.installationId, item.repo.full_name, sender.login)) {
+      return {
+        audited: {
+          statements: [
+            decideAgain(db, item, "overridden"),
+            cancelQueued(db, item, "overridden", d.ts),
+            ...record,
+          ],
+          entry: {
+            actor: GATE_ACTOR,
+            action: "gate.overridden",
+            data: { repo_id: item.repo.id, kind: item.kind, number: item.number },
+          },
+        },
+      };
+    }
+    if (hasAgreed(f.author)) return { write: [decideAgain(db, item, "compliant"), ...record] };
+    const close = queueClose(db, item, true, f.author, d.ts, leaseEnd(d.ts));
+    const counted = [countItem(db, utcDay(d.ts), item, "closed"), ...record];
+    return {
+      audited: { statements: [...close.statements, ...counted], entry: close.entry },
+      action: close.action,
+    };
+  });
+}
+
+/** What a decision writes: plain statements, or an audited change and the op it queues, if any. */
+type Write =
+  | { write: D1PreparedStatement[] }
+  | {
+      audited: { statements: D1PreparedStatement[]; entry: AuditEntry };
+      action?: GateAction;
+    };
+
+/**
+ * Reads `reads` with the audit head, decides, and writes: an audited change in the
+ * batch `withAudit` writes, anything else in one batch of its own. Returns the op to send.
+ */
+async function decideAndWrite(
+  db: D1Database,
+  d: Delivery,
+  reads: D1PreparedStatement[],
+  decide: (results: D1Result[]) => Promise<Write>,
+): Promise<Handled> {
+  const plain = await withAudit(db, d.ts, reads, async (results) => {
+    const w = await decide(results);
+    if ("audited" in w) {
+      return {
+        result: { write: [] as D1PreparedStatement[], action: w.action ?? null },
+        change: { statements: w.audited.statements, entries: [w.audited.entry] },
+      };
+    }
+    return { result: { write: w.write, action: null } };
+  });
+  if (plain.write.length > 0) await db.batch(plain.write);
+  return plain.action;
+}
+
+/** Counts an item for its UTC day. */
 export function countItem(
   db: D1Database,
   day: string,
-  item: NewItem,
+  item: Item,
   outcome: Outcome,
 ): D1PreparedStatement {
   return db
@@ -129,7 +478,7 @@ export function countItem(
 }
 
 /** Counts a delivery past the action filter for its UTC day, keeping the largest body (plan 3.3). */
-export function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedStatement {
+function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO webhook_daily (day, app, events, max_bytes) VALUES (?, 'gate', 1, ?)
@@ -365,12 +714,12 @@ export function refreshChanges(
   ];
 }
 
-export type ModeOutcome = "saved" | "missing" | "not-gateable";
+export type ModeOutcome = "saved" | "missing" | "not-gateable" | "no-write";
 
 export interface ModeRequest {
   repoId: number;
   kind: Kind;
-  mode: SettableMode;
+  mode: Mode;
   githubId: number;
   ts: string;
 }
@@ -395,28 +744,42 @@ export function modeReads(db: D1Database, { repoId, kind, githubId }: ModeReques
   return [
     db
       .prepare(
-        `SELECT r.full_name, m.mode FROM gate_modes m JOIN gate_repos r ON r.repo_id = m.repo_id
-         WHERE m.repo_id = ? AND m.kind = ?`,
+        `SELECT r.full_name, r.installation_id, m.mode FROM gate_modes m
+         JOIN gate_repos r ON r.repo_id = m.repo_id WHERE m.repo_id = ? AND m.kind = ?`,
       )
       .bind(repoId, kind),
     pidRead(db, githubId),
   ];
 }
 
-/** Decides an admin's mode change: nothing when it's the same, otherwise the change and `gate.mode_changed`. */
+/**
+ * Decides an admin's mode change: nothing when it's the same, otherwise the change and
+ * `gate.mode_changed`. Switching to enforce needs `canEnforce` to confirm the
+ * installation may write (plan 3.22, 2.1), and starts enforcing from now.
+ */
 export async function decideMode(
   db: D1Database,
   req: ModeRequest,
   [current, pidResult]: D1Result[],
+  canEnforce: (installationId: number) => Promise<boolean>,
 ): Promise<Decision<ModeOutcome>> {
-  const row = current?.results[0] as { full_name: string; mode: string } | undefined;
+  const row = current?.results[0] as
+    | { full_name: string; installation_id: number; mode: string }
+    | undefined;
   if (row === undefined) return { result: "missing" };
   if (req.mode !== "off" && !isGateable(row.full_name)) return { result: "not-gateable" };
   if (row.mode === req.mode) return { result: "saved" };
+  if (req.mode === "enforce" && !(await canEnforce(row.installation_id))) {
+    return { result: "no-write" };
+  }
   const { pid, statements } = await ensureSubject(db, req.githubId, pidOf(pidResult), req.ts);
   statements.push(
     db
-      .prepare("UPDATE gate_modes SET mode = ?, updated_at = ? WHERE repo_id = ? AND kind = ?")
+      .prepare(
+        `UPDATE gate_modes SET mode = ?1, updated_at = ?2,
+           enforce_since = CASE WHEN ?1 = 'enforce' THEN ?2 ELSE enforce_since END
+         WHERE repo_id = ?3 AND kind = ?4`,
+      )
       .bind(req.mode, req.ts, req.repoId, req.kind),
   );
   const entry: AuditEntry = {

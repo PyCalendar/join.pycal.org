@@ -20,11 +20,14 @@ export type Step = "token" | "user" | "app-token" | "owner" | "source" | "gate";
 export class GitHubError extends Error {
   /** The HTTP status GitHub answered with, or undefined when it couldn't be reached. */
   readonly status: number | undefined;
+  /** Why, in a few words: `HTTP 422`, `unreachable` or a GraphQL error type. Holds no personal data. */
+  readonly reason: string;
 
   constructor(step: Step, reason: string, status?: number) {
     super(`GitHub ${step} request failed: ${reason}`);
     this.name = "GitHubError";
     this.status = status;
+    this.reason = reason;
   }
 }
 

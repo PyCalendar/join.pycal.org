@@ -2,38 +2,50 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifestJson from "../docs/apps/pycal-gate.json?raw";
-import { BOTS, KINDS, type Kind, ORG, PATHS, PROJECTS } from "../src/config";
-import { copy } from "../src/copy";
-import { hmacSha256Hex } from "../src/lib/crypto";
-import type { Mode } from "../src/lib/gate";
+import { BOTS, KINDS, ORG, PATHS, PROJECTS } from "../src/config";
+import { copy, fillText } from "../src/copy";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache } from "../src/lib/github-app";
 import { DAY_MS, HOUR_MS, utcDay } from "../src/lib/time";
 import { WEEK_DAYS } from "../src/routes/admin/gate";
 import { MAX_BODY_BYTES } from "../src/routes/webhooks/gate";
 import {
+  AUTHOR,
+  asOwner,
+  counted,
+  deliver,
+  deliveries,
+  everyKind,
+  expectWithinBudget,
+  GATE_TOKEN_URL,
+  INSTALLATION,
+  installationEvent,
+  modes,
+  NOT_A_PROJECT,
+  newItem,
+  OTHER_REPO,
+  permission,
+  permissionCheck,
+  permissionUrl,
+  REPO,
+  setMode,
+  watch,
+} from "./gate-fixtures";
+import {
   ADMIN_ID,
   APP_TOKEN_URL,
   activeOwner,
-  addGateRepo,
   agree,
   appToken,
   auditRows,
-  calledRequests,
   calledUrls,
-  type D1Counts,
   escaped,
-  expectD1Budget,
-  type FetchSpy,
-  fetchCounted,
-  filled,
   get,
   graceMs,
   insertDocVersion,
   iso,
   mockFetch,
   notFound,
-  ORIGIN,
   ownerCheck,
   pidOf,
   post,
@@ -41,137 +53,6 @@ import {
   SOURCES,
   signIn,
 } from "./helpers";
-
-// Placeholder ids and logins, shaped like the sandbox captures (plan 3.19 g).
-const REPO = { id: 101, full_name: `${ORG}/icalendar` };
-const OTHER_REPO = { id: 102, full_name: `${ORG}/ical2jcal` };
-const NOT_A_PROJECT = { id: 103, full_name: `${ORG}/join.pycal.org` };
-const INSTALLATION = 501;
-const AUTHOR = { id: 9001, login: "example-contributor" };
-
-const GATE_TOKEN_URL = `${API_BASE}/app/installations/${INSTALLATION}/access_tokens`;
-const permissionUrl = (login: string, repo = REPO) =>
-  `${API_BASE}/repos/${repo.full_name}/collaborators/${encodeURIComponent(login)}/permission`;
-
-/** How GitHub sends a new item of each kind: event, action and the payload field. */
-const NEW_ITEM: Record<Kind, [string, string, string]> = {
-  issue: ["issues", "opened", "issue"],
-  pr: ["pull_request", "opened", "pull_request"],
-  discussion: ["discussion", "created", "discussion"],
-};
-
-interface ItemOptions {
-  author?: { id: number; login: string };
-  association?: string;
-  repo?: { id: number; full_name: string };
-  extra?: Record<string, unknown>;
-}
-
-/** The event and payload for a new item of `kind`. */
-function newItem(
-  kind: Kind,
-  { author = AUTHOR, association = "NONE", repo = REPO, extra = {} }: ItemOptions = {},
-): [string, Record<string, unknown>] {
-  const [event, action, field] = NEW_ITEM[kind];
-  return [
-    event,
-    {
-      action,
-      installation: { id: INSTALLATION },
-      repository: repo,
-      [field]: { number: 7, user: { ...author, type: "User" }, author_association: association },
-      ...extra,
-    },
-  ];
-}
-
-function installationEvent(action: string, fields: Record<string, unknown> = {}) {
-  return { action, installation: { id: INSTALLATION }, ...fields };
-}
-
-interface DeliveryOptions {
-  method?: string;
-  secret?: string;
-  signature?: string;
-  contentType?: string;
-  /** Sent instead of the JSON payload. */
-  body?: BodyInit;
-  headers?: Record<string, string>;
-  bindings?: Partial<typeof env>;
-}
-
-/** Sends a delivery to the webhook as GitHub would, signed unless told otherwise, counting D1 work. */
-async function deliver(event: string, payload: unknown, options: DeliveryOptions = {}) {
-  const json = JSON.stringify(payload);
-  const signed = typeof options.body === "string" ? options.body : json;
-  const signature =
-    options.signature ??
-    `sha256=${await hmacSha256Hex(new TextEncoder().encode(options.secret ?? env.GATE_WEBHOOK_SECRET), signed)}`;
-  const method = options.method ?? "POST";
-  return fetchCounted(
-    new Request(`${ORIGIN}${PATHS.gateWebhook}`, {
-      method,
-      body: method === "POST" ? (options.body ?? json) : null,
-      headers: {
-        "content-type": options.contentType ?? "application/json",
-        "x-github-event": event,
-        "x-github-delivery": "00000000-0000-0000-0000-000000000000",
-        "x-hub-signature-256": signature,
-        ...options.headers,
-      },
-    }),
-    options.bindings,
-  );
-}
-
-/** Puts REPO in gate_repos with each kind in the given mode, observe unless said otherwise. */
-function watch(modes: Partial<Record<Kind, Mode>> = {}) {
-  return addGateRepo(REPO, INSTALLATION, { observe: true, ...modes });
-}
-
-/** GitHub answering the gate's permission check for `login` with `answer`. */
-function permissionCheck(answer: Route, login = AUTHOR.login): Record<string, Route> {
-  return { [`POST ${GATE_TOKEN_URL}`]: appToken, [`GET ${permissionUrl(login)}`]: answer };
-}
-
-const permission =
-  (level: string, role = level): Route =>
-  () =>
-    Response.json({ permission: level, role_name: role });
-
-async function counted() {
-  const { results } = await env.DB.prepare(
-    "SELECT repo_id, kind, subject, outcome, n FROM gate_daily ORDER BY kind, outcome",
-  ).all();
-  return results;
-}
-
-async function deliveries() {
-  return env.DB.prepare("SELECT events, max_bytes FROM webhook_daily WHERE app = 'gate'").first();
-}
-
-async function modes() {
-  const { results } = await env.DB.prepare(
-    "SELECT repo_id, kind, mode FROM gate_modes ORDER BY repo_id, kind",
-  ).all();
-  return results;
-}
-
-/** What modes() reads for a repo with every kind in `mode`. */
-function everyKind(repoId: number, mode: string) {
-  return [...KINDS].sort().map((kind) => ({ repo_id: repoId, kind, mode }));
-}
-
-/** Checks a delivery kept to plan 3.19 f: ≤ 3 D1 round trips, ≤ 50 statements, ≤ 2 reads of GitHub. */
-function expectWithinBudget(d1: D1Counts, github: FetchSpy) {
-  expectD1Budget(d1);
-  const requests = calledRequests(github);
-  expect(requests.length).toBeLessThanOrEqual(2);
-  for (const req of requests) {
-    expect(req.url.startsWith(`${API_BASE}/`)).toBe(true);
-    expect(req.method === "GET" || req.url.endsWith("/access_tokens")).toBe(true);
-  }
-}
 
 describe("gate webhook", () => {
   it("answers anything but a POST with 405, touching nothing", async () => {
@@ -245,7 +126,6 @@ describe("gate webhook", () => {
 
   it.each([
     ["ping", { zen: "Keep it logically awesome.", hook_id: 1 }],
-    ["issues", { ...newItem("issue")[1], action: "reopened" }],
     ["issues", { ...newItem("issue")[1], action: "status_changed" }],
     ["issues", { ...newItem("issue")[1], action: "edited" }],
     ["pull_request", { ...newItem("pr")[1], action: "closed" }],
@@ -368,7 +248,9 @@ describe("observing new items", () => {
 
   it("lets allowed bots through by id, without asking GitHub", async () => {
     const github = mockFetch({});
-    for (const bot of BOTS.default) await deliver(...newItem("pr", { author: bot }));
+    for (const [number, bot] of BOTS.default.entries()) {
+      await deliver(...newItem("pr", { author: bot, number }));
+    }
     expect(await counted()).toMatchObject([{ outcome: "compliant", n: BOTS.default.length }]);
     expect(github).not.toHaveBeenCalled();
   });
@@ -423,10 +305,10 @@ describe("observing new items", () => {
 
   it("decides the same, with the same calls, whatever author_association says", async () => {
     const seen: unknown[] = [];
-    for (const association of ["NONE", "MEMBER", "OWNER"]) {
+    for (const [number, association] of ["NONE", "MEMBER", "OWNER"].entries()) {
       isolateCache.tokens.clear();
       const github = mockFetch(permissionCheck(permission("read")));
-      await deliver(...newItem("issue", { association }));
+      await deliver(...newItem("issue", { association, number }));
       seen.push(calledUrls(github));
       vi.restoreAllMocks();
     }
@@ -578,26 +460,6 @@ describe("installation events", () => {
 });
 
 describe("/admin/gate", () => {
-  /** GitHub saying ADMIN_ID owns the org, plus `routes`. */
-  const asOwner = (routes: Record<string, Route> = {}) =>
-    mockFetch({
-      [`POST ${APP_TOKEN_URL}`]: appToken,
-      ...ownerCheck(ADMIN_ID, activeOwner),
-      ...routes,
-    });
-
-  function setMode(cookie: string, mode: string, kind = "issue", repoId = String(REPO.id)) {
-    return post(
-      `${PATHS.gate}/mode`,
-      [
-        ["repo_id", repoId],
-        ["kind", kind],
-        ["mode", mode],
-      ],
-      cookie,
-    );
-  }
-
   it("sends signed-out people to sign in, and refuses someone who doesn't own the org", async () => {
     const res = await get(PATHS.gate);
     expect([res.status, res.headers.get("location")]).toEqual([302, `/login?next=${PATHS.gate}`]);
@@ -626,15 +488,14 @@ describe("/admin/gate", () => {
       new RegExp(`id="mode-${REPO.id}-issue"[^]*?<option value="observe" selected`),
     );
     expect(body).toMatch(new RegExp(`id="mode-${REPO.id}-pr"[^]*?<option value="off" selected`));
-    expect(body).not.toContain('value="enforce"');
-    const line = filled(copy.gate.count, {
+    const line = fillText(copy.gate.count, {
       outcome: copy.gate.outcomes.observed,
       today: 2,
       week: 5,
       days: WEEK_DAYS,
     });
     expect(body).toContain(escaped(line));
-    const sent = filled(copy.gate.deliveries, { days: WEEK_DAYS, events: 5, bytes: 9950 });
+    const sent = fillText(copy.gate.deliveries, { days: WEEK_DAYS, events: 5, bytes: 9950 });
     expect(body).toContain(escaped(sent));
   });
 
@@ -665,7 +526,6 @@ describe("/admin/gate", () => {
   });
 
   it.each([
-    ["enforce", "enforce", "issue"],
     ["an unknown mode", "sweep", "issue"],
     ["an unknown kind", "observe", "comment"],
   ])("refuses %s with 400, changing nothing", async (_, mode, kind) => {
@@ -781,12 +641,12 @@ describe("/admin/gate", () => {
 describe("PyCal Gate registration", () => {
   const manifest = JSON.parse(manifestJson);
 
-  it("is private and read-only, and sends new items to the webhook", () => {
+  it("is private, may close and lock items, and sends new items to the webhook", () => {
     expect(manifest.public).toBe(false);
     expect(manifest.default_permissions).toEqual({
-      issues: "read",
-      pull_requests: "read",
-      discussions: "read",
+      issues: "write",
+      pull_requests: "write",
+      discussions: "write",
       metadata: "read",
     });
     expect(manifest.default_events).toEqual(["issues", "pull_request", "discussion"]);

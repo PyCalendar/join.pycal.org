@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
-import { copy } from "../src/copy";
+import { copy, fillText } from "../src/copy";
 import { FRESH_SIGN_IN_MS } from "../src/lib/admin";
 import { GENESIS_HEAD, verifyRows } from "../src/lib/audit";
 import { sha256Hex } from "../src/lib/crypto";
@@ -20,7 +20,6 @@ import {
   calledUrls,
   count,
   escaped,
-  filled,
   get,
   graceMs,
   insertDocVersion,
@@ -319,9 +318,9 @@ describe("publishing", () => {
     const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
     expect(check).toContain(sourceText("coc"));
     expect(check).not.toContain("<nav>");
-    expect(check).toContain(filled(copy.admin.publish, { version: 1 }));
+    expect(check).toContain(fillText(copy.admin.publish, { version: 1 }));
     expect(check).not.toContain('name="kind"');
-    expect(check).toContain(filled(copy.admin.readingTime, { minutes: 1 }));
+    expect(check).toContain(fillText(copy.admin.readingTime, { minutes: 1 }));
 
     const res = await publish("coc", cookie, await checked("coc", cookie));
     expect([res.status, res.headers.get("location")]).toEqual([303, PATHS.admin]);
@@ -375,7 +374,7 @@ describe("publishing", () => {
     await publish("coc", cookie, form);
     commit = "c2";
     const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
-    expect(check).toContain(escaped(filled(copy.admin.unchanged, { version: 1 })));
+    expect(check).toContain(escaped(fillText(copy.admin.unchanged, { version: 1 })));
     expect(check).not.toContain("<form");
     const again = await publish("coc", cookie, await checked("coc", cookie));
     expect(again.status).toBe(409);
@@ -395,8 +394,8 @@ describe("publishing", () => {
     expect(check).toContain(`/compare/c1...c2"`);
     expect(check).toContain("committed 9 December 2026, 10:42 UTC");
     expect(check).toContain('value="minor" checked');
-    expect(check).toContain(escaped(filled(copy.admin.materialMoves, { count: 0 })));
-    expect(check).toContain(filled(copy.admin.publish, { version: 2 }));
+    expect(check).toContain(escaped(fillText(copy.admin.materialMoves, { count: 0 })));
+    expect(check).toContain(fillText(copy.admin.publish, { version: 2 }));
 
     const form = await checked("ai-policy", cookie);
     expect((await publish("ai-policy", cookie, [...form, ["kind", kind]])).status).toBe(303);

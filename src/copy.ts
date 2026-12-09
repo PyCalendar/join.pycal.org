@@ -1,5 +1,16 @@
 import type { Clause, DocId, Kind } from "./config";
-import type { InstallStatus, Mode, Outcome, SettableMode } from "./lib/gate";
+import type { CancelReason } from "./lib/enforce";
+import type { InstallStatus, Mode, Outcome } from "./lib/gate";
+
+/** A `{name}` placeholder in a copy string. */
+export const PLACEHOLDER = /\{([a-z-]+)\}/g;
+
+/** A copy string with its `{name}` placeholders filled, as text; a name without a slot stays. */
+export function fillText(template: string, slots: Record<string, string | number>): string {
+  return template.replace(PLACEHOLDER, (all, name: string) =>
+    name in slots ? String(slots[name]) : all,
+  );
+}
 
 // Every user-facing string. Public copy says "agree to the rules to contribute"
 // and never calls people members (plan 3.14); test/wording.test.ts checks it.
@@ -68,6 +79,24 @@ export const copy = {
     ours: "PyCalendar project",
     outside: "Outside project",
     footnote: "This list is part of the {terms}.",
+  },
+  // What PyCal Gate writes on an item it closes (plan 3.22, 2.5). `why` is the docs lead's
+  // paragraph, word for word, and goes only with `first`.
+  gateComment: {
+    first:
+      "Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, you're welcome to {new}.",
+    why: "GitHub has not provided adequate tools to protect open source software contributors from automated bots and AI slop. The PyCalendar Team has taken steps to remedy that problem with this attestation process. Together we'll maintain a safe and welcoming community, free of bot and AI slop, to learn, develop, and grow.",
+    lapsed:
+      "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, you're welcome to {new}.",
+    kinds: { issue: "issues", pr: "pull requests", discussion: "discussions" } satisfies Record<
+      Kind,
+      string
+    >,
+    new: {
+      issue: "open a new issue",
+      pr: "open a new pull request",
+      discussion: "start a new discussion",
+    } satisfies Record<Kind, string>,
   },
   problem: "There is a problem",
   signIn: {
@@ -141,7 +170,7 @@ export const copy = {
   gate: {
     title: "Gate",
     intro:
-      "PyCal Gate watches new issues, pull requests and discussions in the project repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub.",
+      "PyCal Gate watches new issues, pull requests and discussions in the project repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment.",
     none: "PyCal Gate isn't watching any project repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.",
     notInstalled: "PyCal Gate isn't installed on the PyCalendar organization.",
     refresh: "Refresh from GitHub",
@@ -151,16 +180,36 @@ export const copy = {
       InstallStatus,
       string
     >,
-    modes: { off: "Off", observe: "Observe" } satisfies Record<SettableMode, string>,
+    modes: { off: "Off", observe: "Observe", enforce: "Enforce" } satisfies Record<Mode, string>,
+    since: "Enforcing since {date}",
     save: "Save",
     outcomes: {
       compliant: "Let through",
       observed: "Would close",
+      closed: "Closed",
+      missed_caught: "Closed by the hourly check",
       skipped_transfer: "Transferred, skipped",
     } satisfies Record<Outcome, string>,
+    overridden: "Reopened by a maintainer in the last {days} days: {count}",
+    opsTitle: "Closing on GitHub",
+    queued: "Waiting to be sent: {count}. The oldest is due {date}.",
+    noneQueued: "Nothing is waiting to be sent.",
+    failedTitle: "Failed",
+    failedRecently: "Some closes failed in the last day. Check them below.",
+    failed: "{item}: {attempts} tries, the last error was {error}",
+    retry: "Retry now",
+    cancelledTitle: "Cancelled",
+    cancelled: "{item}: cancelled because {reason}",
+    cancelReasons: {
+      overridden: "a maintainer reopened it",
+      agreed: "the author agreed to the rules",
+      "not-enforced": "the repo stopped enforcing",
+    } satisfies Record<CancelReason, string>,
+    noneFailed: "None.",
+    enforceRefused: "Approve PyCal Gate's write permissions first.",
     count: "{outcome}: {today} today, {week} in the last {days} days",
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
-    modeRefused: "That mode can't be set yet.",
+    modeRefused: "That isn't a mode PyCal Gate has.",
     notGateable: "This repo isn't one of the PyCalendar projects, so it stays off.",
   },
 } as const;

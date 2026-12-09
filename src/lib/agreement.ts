@@ -26,6 +26,8 @@ type DueDoc = { doc: DocId; version: number };
 
 interface TimingColumns {
   state: string;
+  /** Why a `removed` person was removed: `lapsed` is the only reason so far. */
+  removed_reason: string | null;
   /**
    * The deadline of the oldest material version of each document they haven't signed,
    * the earliest across documents.
@@ -133,14 +135,14 @@ export function derivedStates(scope: string): string {
       FROM outdated GROUP BY subject_id
     ),
     timed AS (
-      SELECT m.subject_id, m.state, due.deadline, due.docs,
+      SELECT m.subject_id, m.state, m.removed_reason, due.deadline, due.docs,
         ${isoTime("due.deadline", "'+' || (SELECT value FROM settings WHERE key = 'grace_days') || ' days'")}
           AS lapse_at
-      FROM (SELECT subject_id, state FROM memberships WHERE ${scope}) m
+      FROM (SELECT subject_id, state, removed_reason FROM memberships WHERE ${scope}) m
       LEFT JOIN due ON due.subject_id = m.subject_id
     ),
     states AS (
-      SELECT subject_id, state, deadline, lapse_at, docs, CASE
+      SELECT subject_id, state, removed_reason, deadline, lapse_at, docs, CASE
         WHEN state NOT IN (${sqlList(ENTITLED)}) THEN state
         WHEN deadline IS NULL THEN 'active'
         WHEN ?1 < deadline THEN 'resign_required'
@@ -153,6 +155,21 @@ export function derivedStates(scope: string): string {
 /** The timer rule for the person whose GitHub id is bound at `?2`. */
 const PERSON = derivedStates(`subject_id = ${subjectOf("?2")}`);
 
+/** The newest version of each document, for a batch. */
+function versionsRead(db: D1Database): D1PreparedStatement {
+  return db.prepare(
+    `SELECT id, doc_id, version, content_sha256, published_at FROM document_versions d
+     WHERE ${IS_NEWEST}`,
+  );
+}
+
+/** The current versions in REQUIRED_DOCS order, or null while any document is unpublished. */
+function currentVersions(result: D1Result | undefined): CurrentVersion[] | null {
+  const rows = (result?.results ?? []) as unknown as CurrentVersion[];
+  const ordered = REQUIRED_DOCS.map((doc) => rows.find((r) => r.doc_id === doc));
+  return ordered.every((v) => v !== undefined) ? ordered : null;
+}
+
 /** The reads `standing` needs at `now`, for one batch. */
 export function standingReads(
   db: D1Database,
@@ -160,13 +177,10 @@ export function standingReads(
   now: string,
 ): D1PreparedStatement[] {
   return [
-    db.prepare(
-      `SELECT id, doc_id, version, content_sha256, published_at FROM document_versions d
-       WHERE ${IS_NEWEST}`,
-    ),
+    versionsRead(db),
     db
       .prepare(
-        `${PERSON} SELECT s.pid, t.state, t.derived, t.deadline, t.lapse_at, t.docs
+        `${PERSON} SELECT s.pid, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
          FROM subjects s LEFT JOIN states t ON t.subject_id = s.id WHERE s.github_id = ?2`,
       )
       .bind(now, githubId),
@@ -181,9 +195,7 @@ export function standingReads(
 }
 
 export function standing([versions, person, signed]: D1Result[]): Standing {
-  const rows = (versions?.results ?? []) as unknown as CurrentVersion[];
-  const ordered = REQUIRED_DOCS.map((doc) => rows.find((r) => r.doc_id === doc));
-  const current = ordered.every((v) => v !== undefined) ? ordered : null;
+  const current = currentVersions(versions);
   const newest = (signed?.results ?? []) as (SignedVersion & { id: number })[];
   // A current version is the newest of its document, so it's signed exactly when it's
   // the newest one signed.
@@ -211,14 +223,56 @@ export async function readStanding(
   return standing(await db.batch(standingReads(db, githubId, now)));
 }
 
+/** What deciding whether someone has agreed, or lapsed, needs. */
+export type Agreement = Pick<Standing, "versions" | "timing">;
+
+/** The people whose GitHub ids are bound at `?2`, as a JSON array. */
+const PEOPLE = derivedStates(
+  "subject_id IN (SELECT id FROM subjects WHERE github_id IN (SELECT value FROM json_each(?2)))",
+);
+
+/**
+ * The reads `agreementsOf` needs at `now`, for one batch: for jobs that judge several
+ * authors at once (plan 3.22, 2.3 and 2.7).
+ */
+export function agreementReads(
+  db: D1Database,
+  githubIds: number[],
+  now: string,
+): D1PreparedStatement[] {
+  return [
+    versionsRead(db),
+    db
+      .prepare(
+        `${PEOPLE} SELECT s.github_id, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
+         FROM states t JOIN subjects s ON s.id = t.subject_id`,
+      )
+      .bind(now, JSON.stringify(githubIds)),
+  ];
+}
+
+/** Each person's agreement by GitHub id, from `agreementReads`. */
+export function agreementsOf([versions, people]: D1Result[]): (githubId: number) => Agreement {
+  const current = currentVersions(versions);
+  const rows = (people?.results ?? []) as unknown as (Timing & { github_id: number })[];
+  const byId = new Map(rows.map(({ github_id, ...t }) => [github_id, t as Timing]));
+  return (githubId) => ({ versions: current, timing: byId.get(githubId) ?? null });
+}
+
 /** Whether the person may contribute: in the re-sign window and grace too (plan 3.20). */
-export function hasAgreed(s: Standing): boolean {
+export function hasAgreed(s: Agreement): boolean {
   const derived = s.timing?.derived;
   return (
     s.versions !== null &&
     derived !== undefined &&
     (ENTITLED as readonly string[]).includes(derived)
   );
+}
+
+/** Whether the person agreed once and the rules have since moved on without them (plan 3.22, 2.5). */
+export function hasLapsed(s: Agreement): boolean {
+  const t = s.timing;
+  return t?.derived === "lapsed" || (t?.state === "removed" && t.removed_reason === "lapsed");
 }
 
 /** How many people have agreed with nothing to agree to again: whom a material version moves. */

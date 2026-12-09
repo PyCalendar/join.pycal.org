@@ -1,14 +1,17 @@
 import { BEHIND, derivedStates, type Timing, transition } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
 
-/** Transitions stored per run, keeping a run within the free plan's limits (plan 3.20, 3.4). */
-export const TIMERS_PER_RUN = 20;
+/**
+ * Transitions stored per run, each an UPDATE and an audit row, keeping the job within its
+ * share of the cron's D1 statements (plan 3.22 addendum A).
+ */
+export const TIMERS_PER_RUN = 7;
 
 /** A person whose stored state is behind the derived one. */
 type Due = Timing & { subject_id: number; pid: string };
 
 const DUE = `${derivedStates("1")}
-  SELECT t.subject_id, s.pid, t.state, t.derived, t.deadline, t.lapse_at, t.docs
+  SELECT t.subject_id, s.pid, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
   FROM states t JOIN subjects s ON s.id = t.subject_id
   WHERE ${BEHIND}
   ORDER BY t.subject_id LIMIT ?2`;

@@ -1,16 +1,16 @@
 /// <reference types="vite/client" />
-import { createExecutionContext, env } from "cloudflare:test";
+import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { escapeToBuffer } from "hono/utils/html";
 import { expect, vi } from "vitest";
 import { CONTACT_EMAIL, type DocId, KINDS, type Kind, ORG, REQUIRED_DOCS } from "../src/config";
+import { PLACEHOLDER } from "../src/copy";
 import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
 import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { createSession } from "../src/lib/session";
 import { DAY_MS } from "../src/lib/time";
-import { PLACEHOLDER } from "../src/views/Layout";
 
 export const NOW = "2026-12-03T12:00:00Z";
 /** A time before anything in a test happened. */
@@ -46,9 +46,9 @@ async function tableNames() {
 
 /** The tables that hold at least one row. */
 export async function filledTables() {
-  const filled: string[] = [];
-  for (const name of await tableNames()) if (await count(name)) filled.push(name);
-  return filled;
+  const fillText: string[] = [];
+  for (const name of await tableNames()) if (await count(name)) fillText.push(name);
+  return fillText;
 }
 
 /** The tables with a row where some column equals `value`. */
@@ -107,10 +107,14 @@ export const SOURCES = Object.values(
   import.meta.glob<string>("../src/**/*", { query: "?raw", import: "default", eager: true }),
 );
 
+/** Plan 3.8's D1 budget per invocation, or per cron job (plan 3.22, 2.9). */
+export const D1_ROUND_TRIPS = 3;
+export const D1_STATEMENTS = 50;
+
 /** Checks D1 work kept to plan 3.8: at most 3 round trips and 50 statements. */
 export function expectD1Budget(counts: D1Counts) {
-  expect(counts.roundTrips).toBeLessThanOrEqual(3);
-  expect(counts.statements).toBeLessThanOrEqual(50);
+  expect(counts.roundTrips).toBeLessThanOrEqual(D1_ROUND_TRIPS);
+  expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
 }
 
 /** How much D1 work a request did: round trips, and statements across them. */
@@ -174,6 +178,7 @@ export function calledUrls(spy: FetchSpy) {
 /**
  * Puts `repo` in gate_repos under `installationId`, each kind in the mode `modes` gives
  * it. `observe: true` makes observe the mode for kinds not named; otherwise they're off.
+ * A kind set to enforce has enforced since NOW.
  */
 export async function addGateRepo(
   repo: { id: number; full_name: string },
@@ -186,23 +191,25 @@ export async function addGateRepo(
     ).bind(repo.id, repo.full_name, installationId, NOW),
     ...KINDS.map((kind) =>
       env.DB.prepare(
-        "INSERT INTO gate_modes (repo_id, kind, mode, updated_at) VALUES (?, ?, ?, ?)",
+        `INSERT INTO gate_modes (repo_id, kind, mode, enforce_since, updated_at)
+         VALUES (?1, ?2, ?3, CASE WHEN ?3 = 'enforce' THEN ?4 END, ?4)`,
       ).bind(repo.id, kind, modes[kind] ?? (observe ? "observe" : "off"), NOW),
     ),
   ]);
 }
 
-/** Sends `request` to the worker with its D1 work counted, and `bindings` over the test env. */
+/**
+ * Sends `request` to the worker with its D1 work counted, and `bindings` over the test
+ * env, and waits for the work it left running after its response.
+ */
 export async function fetchCounted(
   request: Request,
   bindings: Partial<typeof env> = {},
 ): Promise<{ res: Response; d1: D1Counts }> {
   const { db, counts } = countingD1(env.DB);
-  const res = await worker.fetch(
-    request,
-    { ...env, ...bindings, DB: db },
-    createExecutionContext(),
-  );
+  const ctx = createExecutionContext();
+  const res = await worker.fetch(request, { ...env, ...bindings, DB: db }, ctx);
+  await waitOnExecutionContext(ctx);
   return { res, d1: counts };
 }
 
@@ -301,6 +308,27 @@ export function addMembership(subjectId: number, state: string, reason: string |
   ).bind(subjectId, state, LONG_AGO, reason);
 }
 
+/** `people` people (subjects 1 to `people`) who agreed to versions `ids`, active since long ago. */
+export async function agreedPeople(ids: number[], people = 1) {
+  const statements = [];
+  for (let n = 1; n <= people; n++) {
+    statements.push(
+      addSubject(PERSON_ID + n - 1, n),
+      addMembership(n, "active"),
+      ...signatureRows(ids, n, LONG_AGO),
+    );
+  }
+  await env.DB.batch(statements);
+}
+
+/** Version 1 of everything agreed by `people`, then a material coc version 2 due at `deadline`. */
+export async function materialChange(deadline: number, people = 1) {
+  const ids = await publishAll();
+  await agreedPeople(ids, people);
+  const v2 = await insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
+  return { ids, v2 };
+}
+
 /** Subject `subjectId`'s membership row. */
 export function membership(subjectId = 1) {
   return env.DB.prepare(
@@ -320,13 +348,6 @@ export function pidOf(githubId: number) {
   return env.DB.prepare("SELECT pid FROM subjects WHERE github_id = ?")
     .bind(githubId)
     .first<string>("pid");
-}
-
-/** A copy string with its `{name}` placeholders filled, as text. */
-export function filled(template: string, slots: Record<string, string | number>) {
-  return template.replace(PLACEHOLDER, (all, name: string) =>
-    name in slots ? String(slots[name]) : all,
-  );
 }
 
 /** A copy string as a page renders it: text escaped, each slot's HTML as given. */

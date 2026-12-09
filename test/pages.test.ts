@@ -12,7 +12,7 @@ import {
   PROJECTS,
   REQUIRED_DOCS,
 } from "../src/config";
-import { copy } from "../src/copy";
+import { copy, fillText } from "../src/copy";
 import { utcDate, utcDateTime, utcDay } from "../src/lib/time";
 import {
   addGateRepo,
@@ -23,7 +23,6 @@ import {
   EMAIL_HTML,
   escaped,
   fetchCounted,
-  filled,
   get,
   mockFetch,
   NOW,
@@ -68,7 +67,7 @@ describe("status", () => {
     );
     const body = await (await get("/status", cookie)).text();
     for (const doc of REQUIRED_DOCS) {
-      const line = filled(copy.status.signed, {
+      const line = fillText(copy.status.signed, {
         doc: copy.docNames[doc],
         version: 1,
         date: utcDateTime(signedAt ?? ""),
@@ -110,7 +109,7 @@ describe("public pages about the rules", () => {
     await env.DB.prepare("UPDATE settings SET value = '45' WHERE key = 'resign_days'").run();
     const body = await (await get(PATHS.rules)).text();
     const grace = String(await settingValue("grace_days"));
-    expect(body).toContain(escaped(filled(copy.rules.change, { resign: 45, grace })));
+    expect(body).toContain(escaped(fillText(copy.rules.change, { resign: 45, grace })));
   });
 
   it("lists the documents, the bots and the dates the rules apply from", async () => {
@@ -119,7 +118,7 @@ describe("public pages about the rules", () => {
     for (const bot of BOTS.default) expect(body).toContain(`<li>${bot.login}</li>`);
     expect(body).toContain(escaped(copy.rules.otherBots));
     for (const clause of Object.keys(CLAUSE_STARTS) as Clause[]) {
-      const line = filled(copy.rules.clause, {
+      const line = fillText(copy.rules.clause, {
         rule: copy.rules.clauses[clause],
         date: utcDate(CLAUSE_STARTS[clause]),
       });
@@ -136,7 +135,7 @@ describe("public pages about the rules", () => {
     BOTS.perRepo[repo] = [{ id: 1, login: "example-app[bot]" }];
     try {
       const { res } = await fetchCounted(new Request(`${ORIGIN}${PATHS.rules}`));
-      const line = `${filled(copy.rules.botsRepo, { repo })} example-app[bot]`;
+      const line = `${fillText(copy.rules.botsRepo, { repo })} example-app[bot]`;
       expect(await res.text()).toContain(`<p>${escaped(line)}</p>`);
     } finally {
       delete BOTS.perRepo[repo];
@@ -190,7 +189,7 @@ describe("agreement pages", () => {
     expect(latest.headers.getSetCookie()).toEqual([]);
     const body = await latest.text();
     expect(body).toContain("<p>coc v2</p>");
-    expect(body).toContain(filled(copy.version, { version: 2, date: utcDay(NOW) }));
+    expect(body).toContain(fillText(copy.version, { version: 2, date: utcDay(NOW) }));
     expect(await (await get("/agreements/coc/v/1")).text()).toContain("<p>coc v1</p>");
   });
 

@@ -1,0 +1,389 @@
+import type { Kind } from "../config";
+import { copy, fillText } from "../copy";
+import type { Env } from "../env";
+import type { Decision } from "./audit";
+import type { Item } from "./gate";
+import { API_BASE, apiHeaders, call, GitHubError } from "./github";
+import { type Clock, gateInstallation, installationToken, itemWrites } from "./github-app";
+import { ensureSubject, pidOf, pidRead } from "./subjects";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time";
+
+/** The audit actor for what PyCal Gate does on its own. */
+export const GATE_ACTOR = "system:gate";
+
+/** How long an op stays with whoever took it before the cron may take it (plan 3.22, 2.3). */
+const OP_LEASE_MS = 15 * MINUTE_MS;
+/** The wait before each retry, in hours. An op that fails once more after the last wait is failed. */
+export const BACKOFF_HOURS = [1, 2, 4, 8, 16] as const;
+/** Ops the cron sends per run, keeping a run within the free plan's limits (plan 3.22, 2.3). */
+export const OPS_PER_RUN = 5;
+
+/**
+ * How far back the hourly safety pass looks (plan 3.22, 2.7). Well inside how long items
+ * are kept, so an item it already saw, such as one a maintainer reopened, never looks new.
+ */
+export const SAFETY_WINDOW_DAYS = 30;
+
+/** How long each record is kept (plan 3.22, 2.8). */
+export const KEPT_DAYS = { deliveries: 14, items: 90, ops: 14 } as const;
+
+/** Which comment an item gets: for people who never agreed, or for people who lapsed. */
+export type Variant = "first" | "lapsed";
+
+/**
+ * One close for the outbox. `key` finds the op again after the write that queued it.
+ * The login and author id are needed to greet and re-check the author, and are removed
+ * once the op is done (plan 3.22, 2.2).
+ */
+export interface GateAction {
+  key: string;
+  installation_id: number;
+  repo_id: number;
+  full_name: string;
+  kind: Kind;
+  number: number;
+  node_id: string;
+  login: string;
+  author_id: number;
+  comment: Variant | null;
+}
+
+export function gateAction(item: Item, comment: Variant | null): GateAction {
+  return {
+    key: crypto.randomUUID(),
+    installation_id: item.installationId,
+    repo_id: item.repo.id,
+    full_name: item.repo.full_name,
+    kind: item.kind,
+    number: item.number,
+    node_id: item.nodeId,
+    login: item.author.login,
+    author_id: item.author.id,
+    comment,
+  };
+}
+
+/** When a lease taken at `ts` ends. */
+export function leaseEnd(ts: string): string {
+  return new Date(Date.parse(ts) + OP_LEASE_MS).toISOString();
+}
+
+export function queueAction(
+  db: D1Database,
+  action: GateAction,
+  nextAt: string,
+  ts: string,
+): D1PreparedStatement {
+  return db
+    .prepare(
+      "INSERT INTO github_ops (kind, payload, next_at, created_at) VALUES ('gate_action', ?, ?, ?)",
+    )
+    .bind(JSON.stringify(action), nextAt, ts);
+}
+
+/** A done op's payload: the repo and the item, which are public, and nothing about the person. */
+const REDACTED = `json_object('repo_id', json_extract(payload, '$.repo_id'),
+  'kind', json_extract(payload, '$.kind'), 'number', json_extract(payload, '$.number'))`;
+
+const SAME_ITEM = `kind = 'gate_action' AND status = 'queued'
+  AND json_extract(payload, '$.repo_id') = ? AND json_extract(payload, '$.kind') = ?
+  AND json_extract(payload, '$.number') = ?`;
+
+/** Why a queued close was dropped instead of sent. */
+export type CancelReason = "overridden" | "agreed" | "not-enforced";
+
+/** How `last_error` marks a cancelled op, before its reason. */
+const CANCELLED = "cancelled:";
+
+/** Why an op was cancelled, or null when it failed on GitHub. */
+export function cancelReason(lastError: string): CancelReason | null {
+  return lastError.startsWith(CANCELLED)
+    ? (lastError.slice(CANCELLED.length) as CancelReason)
+    : null;
+}
+
+/**
+ * Cancels the queued ops `where` picks, with `values` bound after the reason and time.
+ * A cancelled op is failed with its reason, and a failed op is never due again, so
+ * `next_at` keeps when it ended.
+ */
+function cancel(
+  db: D1Database,
+  where: string,
+  reason: CancelReason,
+  ts: string,
+  ...values: (number | string)[]
+): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE github_ops SET status = 'failed', last_error = ?, next_at = ?, payload = ${REDACTED}
+       WHERE ${where}`,
+    )
+    .bind(`${CANCELLED}${reason}`, ts, ...values);
+}
+
+/** Cancels the closes still queued for `item`. */
+export function cancelQueued(db: D1Database, item: Item, reason: CancelReason, ts: string) {
+  return cancel(db, SAME_ITEM, reason, ts, item.repo.id, item.kind, item.number);
+}
+
+/** Cancels one queued op by its id. */
+export function cancelOp(db: D1Database, id: number, reason: CancelReason, ts: string) {
+  return cancel(db, "id = ? AND status = 'queued'", reason, ts, id);
+}
+
+/** A finished op as the admin page lists it. A failed op's `next_at` is when it ended. */
+export interface EndedOp {
+  id: number;
+  full_name: string;
+  kind: Kind;
+  number: number;
+  attempts: number;
+  last_error: string;
+  ended_at: string;
+}
+
+/**
+ * The ops panel's reads, for the admin page's batch (plan 3.22, 2.10): how many closes
+ * are waiting and the soonest due, then every failed or cancelled one still kept.
+ */
+export function opsReads(db: D1Database): D1PreparedStatement[] {
+  return [
+    db.prepare(
+      `SELECT COUNT(*) AS count, MIN(next_at) AS oldest FROM github_ops
+       WHERE kind = 'gate_action' AND status = 'queued'`,
+    ),
+    db.prepare(
+      `SELECT o.id, r.full_name, json_extract(o.payload, '$.kind') AS kind,
+         json_extract(o.payload, '$.number') AS number, o.attempts, o.last_error,
+         o.next_at AS ended_at
+       FROM github_ops o JOIN gate_repos r ON r.repo_id = json_extract(o.payload, '$.repo_id')
+       WHERE o.kind = 'gate_action' AND o.status = 'failed' ORDER BY o.next_at DESC`,
+    ),
+  ];
+}
+
+/** The reads `decideRetry` needs: the op, if it failed on GitHub, and the admin's pid. */
+export function retryReads(db: D1Database, id: number, githubId: number) {
+  return [
+    db
+      .prepare(
+        `SELECT 1 FROM github_ops
+         WHERE id = ? AND kind = 'gate_action' AND status = 'failed' AND last_error NOT LIKE ?`,
+      )
+      .bind(id, `${CANCELLED}%`),
+    pidRead(db, githubId),
+  ];
+}
+
+/**
+ * Queues a failed op again, due now, for one more try, audited as `gate.op_retried`. A
+ * cancelled op has no payload left to send, so only ops that failed on GitHub qualify.
+ */
+export async function decideRetry(
+  db: D1Database,
+  id: number,
+  githubId: number,
+  ts: string,
+  [op, pidResult]: D1Result[],
+): Promise<Decision<boolean>> {
+  if ((op?.results.length ?? 0) === 0) return { result: false };
+  const { pid, statements } = await ensureSubject(db, githubId, pidOf(pidResult), ts);
+  statements.push(
+    db
+      .prepare(
+        "UPDATE github_ops SET status = 'queued', next_at = ? WHERE id = ? AND status = 'failed'",
+      )
+      .bind(ts, id),
+  );
+  return {
+    result: true,
+    change: {
+      statements,
+      entries: [{ actor: `pid:${pid}`, action: "gate.op_retried", data: { op_id: id } }],
+    },
+  };
+}
+
+/** The text PyCal Gate writes on an item it closes (plan 3.22, 2.5). */
+export function gateComment(action: GateAction, variant: Variant, origin: string): string {
+  const t = copy.gateComment;
+  const lead = fillText(variant === "first" ? t.first : t.lapsed, {
+    login: action.login,
+    kind: t.kinds[action.kind],
+    link: origin,
+    new: t.new[action.kind],
+  });
+  return variant === "first" ? `${lead}\n\n${t.why}` : lead;
+}
+
+/** What sending an op did: the comment it posted, if any, and why it stopped, if it did. */
+export interface Sent {
+  commentRef: string | null;
+  error: string | null;
+}
+
+async function rest(token: string, method: string, path: string, body?: object) {
+  return call("gate", `${API_BASE}${path}`, {
+    method,
+    headers: apiHeaders(`Bearer ${token}`),
+    // GitHub wants a zero length on a PUT without parameters, such as a lock.
+    body: body === undefined ? "" : JSON.stringify(body),
+  });
+}
+
+/**
+ * The GraphQL operation that closes and locks a discussion, and its variables, built
+ * together from one field list so every declared variable is used (plan 3.10, F99).
+ */
+function discussionClose(nodeId: string, body: string | null) {
+  const fields = [
+    ...(body === null
+      ? []
+      : ["c: addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { id } }"]),
+    "x: closeDiscussion(input: {discussionId: $id, reason: OUTDATED}) { discussion { id } }",
+    "l: lockLockable(input: {lockableId: $id}) { lockedRecord { locked } }",
+  ];
+  const declared = body === null ? "$id: ID!" : "$id: ID!, $body: String!";
+  return {
+    query: `mutation(${declared}) { ${fields.join(" ")} }`,
+    variables: body === null ? { id: nodeId } : { id: nodeId, body },
+  };
+}
+
+/** What a GraphQL request answered: GitHub answers errors with HTTP 200, often with partial data. */
+export interface GraphqlAnswer<T> {
+  data: T | null;
+  /** The first error's type, or null when there was none. */
+  error: string | null;
+}
+
+/** Runs a GraphQL request, returning its data even when part of it failed. */
+export async function graphql<T>(token: string, request: object): Promise<GraphqlAnswer<T>> {
+  const res = await call("gate", `${API_BASE}/graphql`, {
+    method: "POST",
+    headers: apiHeaders(`Bearer ${token}`),
+    body: JSON.stringify(request),
+  });
+  const { data, errors } = await res.json<{ data?: T | null; errors?: { type?: string }[] }>();
+  return { data: data ?? null, error: errors?.length ? (errors[0]?.type ?? "graphql") : null };
+}
+
+/**
+ * Comments on, closes and locks the item (plan 3.22, 2.4). A comment already posted,
+ * `commentRef`, is never posted again; closing and locking are repeated on a retry.
+ * Returns what it did, with GitHub's failure as a short code instead of throwing.
+ */
+export async function sendAction(
+  env: Env,
+  action: GateAction,
+  commentRef: string | null,
+  clock: Clock,
+): Promise<Sent> {
+  let ref = commentRef;
+  try {
+    const app = gateInstallation(env, action.installation_id);
+    const token = await installationToken(app, itemWrites(action.full_name), clock);
+    const body =
+      action.comment !== null && ref === null
+        ? gateComment(action, action.comment, env.PUBLIC_ORIGIN)
+        : null;
+    if (action.kind === "discussion") {
+      const { data, error } = await graphql<{ c?: { comment: { id: string } } | null }>(
+        token,
+        discussionClose(action.node_id, body),
+      );
+      // The comment can post while closing or locking fails; its id is kept either way.
+      ref = data?.c?.comment.id ?? ref;
+      if (error !== null) throw new GitHubError("gate", error);
+    } else {
+      const item = `/repos/${action.full_name}/issues/${action.number}`;
+      if (body !== null) {
+        const res = await rest(token, "POST", `${item}/comments`, { body });
+        ref = String((await res.json<{ id: number }>()).id);
+      }
+      if (action.kind === "pr") {
+        await rest(token, "PATCH", `/repos/${action.full_name}/pulls/${action.number}`, {
+          state: "closed",
+        });
+      } else {
+        await rest(token, "PATCH", item, { state: "closed", state_reason: "not_planned" });
+      }
+      await rest(token, "PUT", `${item}/lock`);
+    }
+    return { commentRef: ref, error: null };
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    return { commentRef: ref, error: err.reason };
+  }
+}
+
+/**
+ * Sends a close the webhook just queued, and records the result (plan 3.22, 2.2). Runs
+ * after the response, under the op's lease; anything that fails is retried by the cron.
+ */
+export async function sendQueued(env: Env, action: GateAction, clock: Clock): Promise<void> {
+  const sent = await sendAction(env, action, null, clock);
+  await settleOp(env.DB, { key: action.key }, 0, sent, new Date().toISOString()).run();
+}
+
+/** Which op a settle updates: by id, or by key right after the write that queued it. */
+export type OpRef = { id: number } | { key: string };
+
+/** The condition that picks `ref`'s op, with its value bound at `?n`. */
+function opWhere(ref: OpRef, n: number): [string, number | string] {
+  return "id" in ref ? [`id = ?${n}`, ref.id] : [`json_extract(payload, '$.key') = ?${n}`, ref.key];
+}
+
+/**
+ * Records what a send did. A success confirms the op and keeps only its public ids. A
+ * failure keeps the comment it posted and waits per BACKOFF_HOURS; after the last try
+ * the op is failed, keeping its payload so an admin can retry it until it's purged.
+ */
+export function settleOp(
+  db: D1Database,
+  ref: OpRef,
+  attemptsBefore: number,
+  sent: Sent,
+  ts: string,
+): D1PreparedStatement {
+  if (sent.error === null) {
+    const [where, value] = opWhere(ref, 3);
+    return db
+      .prepare(
+        `UPDATE github_ops SET status = 'confirmed', attempts = attempts + 1, last_error = NULL,
+           first_sent_at = COALESCE(first_sent_at, ?1), confirmed_at = ?1,
+           result_ref = COALESCE(?2, result_ref), payload = ${REDACTED}
+         WHERE ${where} AND status = 'queued'`,
+      )
+      .bind(ts, sent.commentRef, value);
+  }
+  const wait = BACKOFF_HOURS[attemptsBefore];
+  const failed = wait === undefined;
+  const nextAt = failed ? ts : new Date(Date.parse(ts) + wait * HOUR_MS).toISOString();
+  const [where, value] = opWhere(ref, 6);
+  return db
+    .prepare(
+      `UPDATE github_ops SET status = ?1, attempts = attempts + 1, last_error = ?2, next_at = ?3,
+         first_sent_at = COALESCE(first_sent_at, ?4), result_ref = COALESCE(?5, result_ref)
+       WHERE ${where} AND status = 'queued'`,
+    )
+    .bind(failed ? "failed" : "queued", sent.error, nextAt, ts, sent.commentRef, value);
+}
+
+/** Deletes what the gate no longer needs: old delivery GUIDs, items and finished ops (plan 3.22, 2.8). */
+export async function purgeGate(db: D1Database, now: string): Promise<void> {
+  const before = (days: number) => new Date(Date.parse(now) - days * DAY_MS).toISOString();
+  await db.batch([
+    db
+      .prepare("DELETE FROM gate_deliveries WHERE received_at < ?")
+      .bind(before(KEPT_DAYS.deliveries)),
+    db.prepare("DELETE FROM gate_items WHERE seen_at < ?").bind(before(KEPT_DAYS.items)),
+    db
+      .prepare(
+        `DELETE FROM github_ops WHERE kind = 'gate_action' AND (
+           (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1))`,
+      )
+      .bind(before(KEPT_DAYS.ops)),
+  ]);
+}

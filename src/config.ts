@@ -134,6 +134,17 @@ export function isKind(value: string): value is Kind {
   return (KINDS as readonly string[]).includes(value);
 }
 
+/** Where GitHub shows an item of each kind. */
+const ITEM_PATHS = {
+  issue: "issues",
+  pr: "pull",
+  discussion: "discussions",
+} as const satisfies Record<Kind, string>;
+
+export function itemUrl(fullName: string, kind: Kind, number: number): string {
+  return `${GITHUB_WEB}/${fullName}/${ITEM_PATHS[kind]}/${number}`;
+}
+
 export interface Bot {
   id: number;
   login: string;

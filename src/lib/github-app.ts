@@ -75,9 +75,33 @@ export const AGREEMENT_SOURCES: Scope = {
 /** Listing the repos an installation covers. */
 export const INSTALLED_REPOS: Scope = { permissions: { metadata: "read" } };
 
+/** A repo's name without its owner, as token scopes take it. */
+function repoName(fullName: string): string {
+  return fullName.slice(fullName.indexOf("/") + 1);
+}
+
 /** Reading people's permission on one repo, `owner/name`. */
 export function repoMetadata(fullName: string): Scope {
-  return { repositories: [fullName.slice(fullName.indexOf("/") + 1)], ...INSTALLED_REPOS };
+  return { repositories: [repoName(fullName)], ...INSTALLED_REPOS };
+}
+
+/** The permissions PyCal Gate needs to close and lock each kind (plan 3.22, 2.1). */
+const ITEM_PERMISSIONS = ["issues", "pull_requests", "discussions"] as const;
+
+/** Commenting on, closing and locking items in one repo. */
+export function itemWrites(fullName: string): Scope {
+  return {
+    repositories: [repoName(fullName)],
+    permissions: Object.fromEntries(ITEM_PERMISSIONS.map((p) => [p, "write"])),
+  };
+}
+
+/** Reading the newest items of `fullNames`, for the hourly safety pass. */
+export function itemReads(fullNames: string[]): Scope {
+  return {
+    repositories: fullNames.map(repoName),
+    permissions: Object.fromEntries(ITEM_PERMISSIONS.map((p) => [p, "read"])),
+  };
 }
 
 // GitHub accepts a JWT up to 10 minutes ahead and recommends backdating iat by 60 seconds.
@@ -250,6 +274,20 @@ export async function canWrite(
 export interface Repo {
   id: number;
   full_name: string;
+}
+
+/**
+ * Whether `installationId` has accepted write on every item permission, asked with the
+ * App's own token (plan 3.22, 2.1). Throws GitHubError when GitHub can't answer.
+ */
+export async function canAct(env: Env, installationId: number, clock: Clock): Promise<boolean> {
+  const jwt = await appJwt(gateApp(env), clock.now, clock.cache);
+  const installation = await getOrNull<{ permissions: Record<string, string> }>(
+    "gate",
+    `/app/installations/${installationId}`,
+    jwt,
+  );
+  return ITEM_PERMISSIONS.every((p) => installation?.permissions[p] === "write");
 }
 
 // The most repos one page lists. PyCal Gate is installed on selected project repos, far fewer.

@@ -2,17 +2,19 @@ import { Hono } from "hono";
 import { PATHS } from "../../config";
 import type { Env } from "../../env";
 import { verifyHmacSha256Hex } from "../../lib/crypto";
+import { sendQueued } from "../../lib/enforce";
 import {
-  countDelivery,
-  countItem,
+  type Delivery,
+  deliveryStatements,
+  handleNew,
+  handleReopened,
   installationChange,
-  newItem,
-  observe,
+  isAlreadyHandled,
+  itemEvent,
   recordInstallations,
 } from "../../lib/gate";
 import { GitHubError } from "../../lib/github";
 import { isolateCache } from "../../lib/github-app";
-import { utcDay } from "../../lib/time";
 
 export const gateWebhook = new Hono<{ Bindings: Env }>();
 
@@ -46,9 +48,11 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array | null>
 }
 
 /**
- * PyCal Gate's events (plan 3.19 a). Checks run cheapest first and nothing is parsed
- * before the signature holds. Only new items and installation changes touch D1 or
- * GitHub; every other event is answered 204 at once. Observing never writes to GitHub.
+ * PyCal Gate's events (plan 3.19 a, 3.22). Checks run cheapest first and nothing is
+ * parsed before the signature holds. Only new and reopened items and installation
+ * changes touch D1 or GitHub; every other event is answered 204 at once. Each delivery
+ * is handled once, by its GUID. A close is sent after the response, so GitHub's 10
+ * second limit holds, and the cron retries it if that fails.
  */
 gateWebhook.all(PATHS.gateWebhook, async (c) => {
   if (c.req.method !== "POST") return c.body(null, 405, { allow: "POST" });
@@ -66,24 +70,33 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
   }
   const event = c.req.header("x-github-event") ?? "";
   const payload = JSON.parse(new TextDecoder().decode(body));
-  const item = newItem(event, payload);
-  const install = item === null ? installationChange(event, payload) : null;
-  if (item === null && install === null) return c.body(null, 204);
+  const items = itemEvent(event, payload);
+  const install = items === null ? installationChange(event, payload) : null;
+  if (items === null && install === null) return c.body(null, 204);
+  const id = c.req.header("x-github-delivery");
+  if (!id) return c.body(null, 400);
 
   const db = c.env.DB;
   const now = new Date();
-  const ts = now.toISOString();
-  const day = utcDay(ts);
-  const delivery = countDelivery(db, day, body.byteLength);
-  if (item !== null) {
-    // GitHub shows a failed delivery and can send it again, so nothing is counted on a failure.
-    const outcome = await observe(c.env, item, { now, cache: isolateCache });
-    await db.batch(outcome === null ? [delivery] : [countItem(db, day, item, outcome), delivery]);
-  } else if (install !== null) {
-    // Counted in the same write as the change, so a redelivery never records it twice.
-    if (!(await recordInstallations(db, ts, "github", () => [install], [delivery]))) {
-      await delivery.run();
+  const d: Delivery = { id, ts: now.toISOString(), bytes: body.byteLength };
+  const clock = { now, cache: isolateCache };
+  try {
+    if (items !== null) {
+      // GitHub shows a failed delivery and can send it again, so nothing is written on a failure.
+      const action =
+        items.type === "new"
+          ? await handleNew(c.env, items.item, d, clock)
+          : await handleReopened(c.env, items.item, items.sender, d, clock);
+      if (action !== null) c.executionCtx.waitUntil(sendQueued(c.env, action, clock));
+    } else if (install !== null) {
+      // Recorded in the same write as the change, so a redelivery never records it twice.
+      const record = deliveryStatements(db, d);
+      if (!(await recordInstallations(db, d.ts, "github", () => [install], record))) {
+        await db.batch(record);
+      }
     }
+  } catch (err) {
+    if (!isAlreadyHandled(err)) throw err;
   }
   return c.body(null, 204);
 });
