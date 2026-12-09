@@ -16,7 +16,6 @@ CREATE TABLE subjects (
 CREATE TABLE sessions (
   sid_hash   TEXT PRIMARY KEY,          -- sha256(sid)
   github_id  INTEGER NOT NULL,
-  is_admin   INTEGER NOT NULL DEFAULT 0 CHECK (is_admin IN (0, 1)),
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL
 );
@@ -34,13 +33,15 @@ CREATE TABLE document_versions (
   content_sha256   TEXT NOT NULL,       -- of the stored html: what was shown and signed
   html             TEXT NOT NULL,
   min_read_seconds INTEGER NOT NULL,    -- shown as "about N minutes to read"; not a check
-  material         INTEGER NOT NULL CHECK (material IN (0, 1)),
-  resign_deadline  TEXT,
+  material         INTEGER NOT NULL CHECK (material IN (0, 1)), -- 1: people re-sign; version 1 always is
+  resign_deadline  TEXT,                -- material versions after the first: published_at + resign_days
   projects_sha256  TEXT,                -- project and guide list shown with contributor-terms
   published_at     TEXT NOT NULL,
   published_by_pid TEXT NOT NULL,
   UNIQUE (doc_id, version),
-  CHECK ((doc_id = 'contributor-terms') = (projects_sha256 IS NOT NULL))
+  CHECK ((doc_id = 'contributor-terms') = (projects_sha256 IS NOT NULL)),
+  CHECK (version > 1 OR material = 1),
+  CHECK ((resign_deadline IS NOT NULL) = (material = 1 AND version > 1))
 );
 
 CREATE TABLE signatures (

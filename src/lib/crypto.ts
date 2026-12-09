@@ -10,10 +10,18 @@ function toHex(bytes: ArrayBuffer): string {
   return out;
 }
 
-function toBase64url(bytes: ArrayBuffer | Uint8Array): string {
+export function toBase64url(bytes: ArrayBuffer | Uint8Array): string {
   let bin = "";
   for (const b of new Uint8Array(bytes)) bin += String.fromCharCode(b);
   return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** The bytes of standard or URL-safe base64, with or without padding and line breaks. */
+export function fromBase64(text: string): Uint8Array {
+  const base64 = text.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  return Uint8Array.from(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")), (ch) =>
+    ch.charCodeAt(0),
+  );
 }
 
 export async function sha256Hex(input: string): Promise<string> {

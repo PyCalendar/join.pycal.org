@@ -1,36 +1,41 @@
 const OAUTH_BASE = "https://github.com/login/oauth";
-const API_BASE = "https://api.github.com";
+export const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
 // GitHub refuses API requests without a User-Agent.
-const USER_AGENT = "join.pycal.org";
+export const USER_AGENT = "join.pycal.org";
 
 export interface OAuthApp {
   clientId: string;
   clientSecret: string;
 }
 
-type Step = "token" | "user";
+/** Which request failed: sign-in steps, then PyCal Join's token, owner check and source reads. */
+export type Step = "token" | "user" | "app-token" | "owner" | "source";
 
 export class GitHubError extends Error {
-  constructor(step: Step, reason: string) {
+  /** The HTTP status GitHub answered with, or undefined when it couldn't be reached. */
+  readonly status: number | undefined;
+
+  constructor(step: Step, reason: string, status?: number) {
     super(`GitHub ${step} request failed: ${reason}`);
     this.name = "GitHubError";
+    this.status = status;
   }
 }
 
 /** Fetches from GitHub; an unreachable GitHub or a non-2xx answer throws a GitHubError. */
-async function call(step: Step, url: string, init: RequestInit): Promise<Response> {
+export async function call(step: Step, url: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(url, init);
   } catch {
     throw new GitHubError(step, "unreachable");
   }
-  if (!res.ok) throw new GitHubError(step, `HTTP ${res.status}`);
+  if (!res.ok) throw new GitHubError(step, `HTTP ${res.status}`, res.status);
   return res;
 }
 
-function apiHeaders(authorization: string): HeadersInit {
+export function apiHeaders(authorization: string): HeadersInit {
   return {
     accept: "application/vnd.github+json",
     authorization,

@@ -1,9 +1,10 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { escapeToBuffer } from "hono/utils/html";
-import { expect } from "vitest";
-import { type DocId, REQUIRED_DOCS } from "../src/config";
+import { expect, vi } from "vitest";
+import { type DocId, ORG, REQUIRED_DOCS } from "../src/config";
 import type { AuditRow } from "../src/lib/audit";
+import { API_BASE } from "../src/lib/github";
 import { createSession } from "../src/lib/session";
 
 export const NOW = "2026-12-03T12:00:00Z";
@@ -17,6 +18,73 @@ export function count(table: string) {
   return env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<number>("n");
 }
 
+async function tableNames() {
+  const { results } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
+  ).all<{ name: string }>();
+  return results.map((r) => r.name);
+}
+
+/** The tables that hold at least one row. */
+export async function filledTables() {
+  const filled: string[] = [];
+  for (const name of await tableNames()) if (await count(name)) filled.push(name);
+  return filled;
+}
+
+/** The tables with a row where some column equals `value`. */
+export async function tablesHolding(value: number) {
+  const holding: string[] = [];
+  for (const name of await tableNames()) {
+    const { results } = await env.DB.prepare(`SELECT * FROM ${name}`).all();
+    if (results.some((row) => Object.values(row).some((v) => v === value || v === String(value))))
+      holding.push(name);
+  }
+  return holding;
+}
+
+/** Answers one mocked request. */
+export type Route = (req: Request) => Response | Promise<Response>;
+
+/** Answers fetch from `routes`, keyed by "METHOD url"; any other request fails the test. */
+export function mockFetch(routes: Record<string, Route>) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const req = new Request(input, init);
+    const route = routes[`${req.method} ${req.url}`];
+    if (route === undefined) throw new Error(`unexpected fetch ${req.method} ${req.url}`);
+    return route(req);
+  });
+}
+
+export type FetchSpy = ReturnType<typeof mockFetch>;
+
+/** Where PyCal Join asks for installation tokens. */
+export const APP_TOKEN_URL = `${API_BASE}/app/installations/${env.JOIN_INSTALLATION_ID}/access_tokens`;
+
+/** An installation token that outlives every test, so the cache may keep it. */
+export const appToken: Route = () =>
+  Response.json(
+    { token: "installation-token", expires_at: "2099-01-01T00:00:00Z" },
+    { status: 201 },
+  );
+
+/** GitHub's org membership answer for an active owner. */
+export const activeOwner: Route = () => Response.json({ state: "active", role: "admin" });
+
+/** The two reads of the owner check for `githubId`: its login, then its org membership. */
+export function ownerCheck(githubId: number, membership: Route): Record<string, Route> {
+  const login = `user-${githubId}`;
+  return {
+    [`GET ${API_BASE}/user/${githubId}`]: () => Response.json({ login }),
+    [`GET ${API_BASE}/orgs/${ORG}/memberships/${login}`]: membership,
+  };
+}
+
+/** The URLs fetched so far, in order. */
+export function calledUrls(spy: FetchSpy) {
+  return spy.mock.calls.map(([input]) => new Request(input).url);
+}
+
 /** Checks that the triggers refuse both changing and deleting rows of `table`. */
 export async function expectAppendOnly(table: string, column: string) {
   const run = (sql: string) => env.DB.prepare(sql).run();
@@ -24,21 +92,48 @@ export async function expectAppendOnly(table: string, column: string) {
   await expect(run(`DELETE FROM ${table}`)).rejects.toThrow(/append-only/);
 }
 
+export interface VersionColumns {
+  /** Version 1 is material by default; later versions are minor. */
+  material?: boolean;
+  /** Set by default exactly when a later version is material. */
+  deadline?: string | null;
+  projectsSha?: string | null;
+}
+
 /** Inserts a document version as given, for schema tests that need invalid rows too. */
-export async function insertDocVersion(doc: string, version: number, projectsSha: string | null) {
+export async function insertDocVersion(
+  doc: string,
+  version: number,
+  {
+    material = version === 1,
+    deadline = material && version > 1 ? NOW : null,
+    projectsSha = null,
+  }: VersionColumns = {},
+) {
   const { meta } = await env.DB.prepare(
     `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
-       content_sha256, html, min_read_seconds, material, published_at, published_by_pid, projects_sha256)
-     VALUES (?, ?, 'PyCalendar/pycal.org', 'x', 'abc', ?, ?, 30, 0, ?, 'pid', ?)`,
+       content_sha256, html, min_read_seconds, material, resign_deadline, published_at,
+       published_by_pid, projects_sha256)
+     VALUES (?, ?, 'PyCalendar/pycal.org', 'x', 'abc', ?, ?, 30, ?, ?, ?, 'pid', ?)`,
   )
-    .bind(doc, version, `sha-${doc}-${version}`, `<p>${doc} v${version}</p>`, NOW, projectsSha)
+    .bind(
+      doc,
+      version,
+      `sha-${doc}-${version}`,
+      `<p>${doc} v${version}</p>`,
+      Number(material),
+      deadline,
+      NOW,
+      projectsSha,
+    )
     .run();
   return meta.last_row_id;
 }
 
 /** Publishes a valid version of `doc` and returns its `document_versions.id`. */
-export function publishVersion(doc: DocId, version = 1) {
-  return insertDocVersion(doc, version, doc === "contributor-terms" ? "projects-sha" : null);
+export function publishVersion(doc: DocId, version = 1, material = version === 1) {
+  const projectsSha = doc === "contributor-terms" ? "projects-sha" : null;
+  return insertDocVersion(doc, version, { material, projectsSha });
 }
 
 /** Publishes version 1 of every required document and returns their ids in order. */
@@ -79,7 +174,7 @@ export async function auditRows() {
 export function escaped(text: string) {
   const buffer = [""];
   escapeToBuffer(text, buffer);
-  return buffer[0];
+  return buffer.join("");
 }
 
 /** The /join form fields for the shown version ids, ticked unless `extra` says otherwise. */

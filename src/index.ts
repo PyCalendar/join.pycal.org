@@ -3,6 +3,7 @@ import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import { copy } from "./copy";
 import type { Env } from "./env";
+import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { join } from "./routes/join";
 import { pages } from "./routes/pages";
@@ -34,6 +35,7 @@ app.use(csrf());
 app.route("/", pages);
 app.route("/", join);
 app.route("/", auth);
+app.route("/", admin);
 
 // Cheap rejection: unknown paths never touch D1 or GitHub.
 app.notFound((c) => c.text(copy.notFound, 404));

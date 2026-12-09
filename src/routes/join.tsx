@@ -1,5 +1,5 @@
 import { type Context, Hono } from "hono";
-import { DOC_LINKS, PATHS, REQUIRED_DOCS } from "../config";
+import { DOCS, PATHS, REQUIRED_DOCS } from "../config";
 import { copy } from "../copy";
 import {
   type AgreeOutcome,
@@ -13,34 +13,19 @@ import {
 } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
 import { requireSession, type SignedIn } from "../lib/session";
-import { fill, page, versionLine } from "../views/Layout";
+import { fill, Problem, type ProblemProps, page, versionLine } from "../views/Layout";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
 const HONEYPOT = "website_url";
 
 const docLinks = Object.fromEntries(
-  REQUIRED_DOCS.map((doc) => [doc, <a href={DOC_LINKS[doc]}>{copy.docNames[doc]}</a>]),
+  REQUIRED_DOCS.map((doc) => [doc, <a href={DOCS[doc].link}>{copy.docNames[doc]}</a>]),
 );
-
-interface ProblemProps {
-  message: string;
-  /** The id of the field the message links to. */
-  field?: string;
-}
 
 const PROBLEMS = {
   changed: { status: 409, props: { message: copy.join.changed } },
   unticked: { status: 400, props: { message: copy.join.unticked, field: "agree" } },
 } as const;
-
-function Problem({ message, field }: ProblemProps) {
-  return (
-    <div role="alert" tabindex={-1} autofocus>
-      <h2>{copy.join.problem}</h2>
-      <p>{field ? <a href={`#${field}`}>{message}</a> : message}</p>
-    </div>
-  );
-}
 
 function joinPage(versions: CurrentVersion[], problem?: ProblemProps) {
   return page(

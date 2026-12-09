@@ -1,0 +1,368 @@
+import { env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
+import { copy } from "../src/copy";
+import { GENESIS_HEAD, verifyRows } from "../src/lib/audit";
+import { sha256Hex } from "../src/lib/crypto";
+import { API_BASE } from "../src/lib/github";
+import { isolateCache } from "../src/lib/github-app";
+import { projectListHtml, projectsSha256 } from "../src/lib/projects";
+import { DAY_MS } from "../src/lib/publishing";
+import {
+  APP_TOKEN_URL,
+  activeOwner,
+  agreeForm,
+  appToken,
+  auditRows,
+  count,
+  escaped,
+  get,
+  insertDocVersion,
+  mockFetch,
+  ownerCheck,
+  post,
+  publishAll,
+  publishVersion,
+  type Route,
+  settingValue,
+  signIn,
+  tablesHolding,
+} from "./helpers";
+
+const ADMIN = Number(env.ADMIN_GITHUB_IDS);
+
+// What the mocked sources hold; tests change them to stand for a new commit.
+let commit = "c1";
+let wording = "first";
+const COMMITTED_AT = "2026-12-09T10:42:13Z";
+
+function sourceText(doc: DocId) {
+  return `<p>The ${wording} text of ${doc}.</p>`;
+}
+
+/** GitHub and pycal.org answering for every document's source as it is now. */
+function sourceRoutes(): Record<string, Route> {
+  const routes: Record<string, Route> = {};
+  for (const doc of REQUIRED_DOCS) {
+    const source = DOCS[doc].source;
+    const query = new URLSearchParams({ path: source.path, per_page: "1" });
+    routes[`GET ${API_BASE}/repos/${source.repo}/commits?${query}`] = () =>
+      Response.json([{ sha: commit, commit: { committer: { date: COMMITTED_AT } } }]);
+    if (source.kind === "page") {
+      routes[`GET ${source.url}`] = () =>
+        new Response(`<html><body><nav>pycal</nav><main>${sourceText(doc)}</main></body></html>`);
+    } else {
+      routes[`GET ${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`] = () =>
+        new Response(sourceText(doc));
+    }
+  }
+  return routes;
+}
+
+/** GitHub answering the admin checks with `membership`, and every source unless `overrides` says otherwise. */
+function mockGitHub(membership: Route = activeOwner, overrides: Record<string, Route> = {}) {
+  return mockFetch({
+    [`POST ${APP_TOKEN_URL}`]: appToken,
+    ...ownerCheck(ADMIN, membership),
+    ...sourceRoutes(),
+    ...overrides,
+  });
+}
+
+/** The Code of Conduct's built page on pycal.org. */
+function cocPage() {
+  const source = DOCS.coc.source;
+  if (source.kind !== "page") throw new Error("the Code of Conduct is a pycal.org page");
+  return source.url;
+}
+
+/** The commit and hash the check page for `doc` asks to publish. */
+async function checked(doc: DocId, cookie: string): Promise<[string, string][]> {
+  const body = await (await get(`${PATHS.admin}/${doc}/check`, cookie)).text();
+  const field = (name: string) => body.match(new RegExp(`name="${name}" value="([^"]+)"`))?.[1];
+  return [
+    ["commit", field("commit") ?? ""],
+    ["sha256", field("sha256") ?? ""],
+  ];
+}
+
+function publish(doc: string, cookie: string, form: [string, string][]) {
+  return post(`${PATHS.admin}/${doc}`, form, cookie);
+}
+
+interface VersionRow {
+  version: number;
+  source_repo: string;
+  source_path: string;
+  source_commit: string;
+  html: string;
+  content_sha256: string;
+  min_read_seconds: number;
+  material: number;
+  resign_deadline: string | null;
+  projects_sha256: string | null;
+  published_at: string;
+  published_by_pid: string;
+}
+
+async function versions(doc: DocId) {
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM document_versions WHERE doc_id = ? ORDER BY version",
+  )
+    .bind(doc)
+    .all<VersionRow>();
+  return results;
+}
+
+beforeEach(() => {
+  commit = "c1";
+  wording = "first";
+  isolateCache.tokens.clear();
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+describe("admin guard", () => {
+  it("sends signed-out people to sign in and back", async () => {
+    const res = await get(`${PATHS.admin}/coc/check`);
+    expect([res.status, res.headers.get("location")]).toEqual([
+      302,
+      `/login?next=${PATHS.admin}/coc/check`,
+    ]);
+  });
+
+  it("refuses someone not on the admin list without asking GitHub", async () => {
+    const github = mockFetch({});
+    const res = await get(PATHS.admin, await signIn(1));
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain(escaped(copy.admin.notAdmin));
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("asks an admin who hasn't agreed to agree first, without asking GitHub", async () => {
+    await publishAll();
+    const github = mockFetch({});
+    const res = await get(PATHS.admin, await signIn(ADMIN));
+    expect(res.status).toBe(403);
+    const body = await res.text();
+    expect(body).toContain(escaped(copy.admin.notAgreed));
+    expect(body).toContain(`<a href="${PATHS.join}">`);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("lets an admin in who has agreed", async () => {
+    const cookie = await signIn(ADMIN);
+    expect((await post(PATHS.join, agreeForm(await publishAll()), cookie)).status).toBe(303);
+    mockGitHub();
+    expect((await get(PATHS.admin, cookie)).status).toBe(200);
+  });
+
+  it("lets an admin in while a document is unpublished, since nobody can agree yet", async () => {
+    await publishVersion("coc");
+    mockGitHub();
+    expect((await get(PATHS.admin, await signIn(ADMIN))).status).toBe(200);
+  });
+
+  it("refuses an admin GitHub doesn't list as an active owner", async () => {
+    mockGitHub(() => Response.json({ state: "active", role: "member" }));
+    const res = await get(PATHS.admin, await signIn(ADMIN));
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain(escaped(copy.admin.notAdmin));
+  });
+
+  it("answers 502 when GitHub fails, and publishes nothing", async () => {
+    mockGitHub(() => new Response(null, { status: 503 }));
+    const cookie = await signIn(ADMIN);
+    for (const res of [
+      await get(PATHS.admin, cookie),
+      await publish("coc", cookie, [["commit", "c1"]]),
+    ]) {
+      expect(res.status).toBe(502);
+      expect(await res.text()).toContain(escaped(copy.admin.githubFailed));
+    }
+    expect(await count("document_versions")).toBe(0);
+  });
+
+  it.each([
+    ["can't be read", () => new Response(null, { status: 500 })],
+    ["has no main text", () => new Response("<html><body><nav>pycal</nav></body></html>")],
+  ])("answers 502 when a source %s, and publishes nothing", async (_, answer) => {
+    mockGitHub(activeOwner, { [`GET ${cocPage()}`]: answer });
+    const cookie = await signIn(ADMIN);
+    for (const res of [
+      await get(`${PATHS.admin}/coc/check`, cookie),
+      await publish("coc", cookie, [["commit", "c1"]]),
+    ]) {
+      expect(res.status).toBe(502);
+      expect(await res.text()).toContain(escaped(copy.admin.githubFailed));
+    }
+    expect(await count("document_versions")).toBe(0);
+  });
+
+  it("answers 404 for a document that doesn't exist", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    expect((await get(`${PATHS.admin}/membership-terms/check`, cookie)).status).toBe(404);
+    expect((await publish("nope", cookie, [])).status).toBe(404);
+  });
+
+  it("answers other admin paths with a plain 404, without the admin check", async () => {
+    const github = mockFetch({});
+    for (const path of ["/admin", "/admin/other", `${PATHS.admin}-x`]) {
+      const res = await get(path, await signIn(ADMIN));
+      expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
+    }
+    expect(github).not.toHaveBeenCalled();
+  });
+});
+
+describe("publishing", () => {
+  it("lists every document with a link to check its source", async () => {
+    mockGitHub();
+    const body = await (await get(PATHS.admin, await signIn(ADMIN))).text();
+    for (const doc of REQUIRED_DOCS) {
+      expect(body).toContain(`<a href="${PATHS.admin}/${doc}/check">${copy.admin.check}</a>`);
+    }
+    expect(body.split(copy.admin.notPublished)).toHaveLength(REQUIRED_DOCS.length + 1);
+  });
+
+  it("previews a page's text and publishes it as version 1", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
+    expect(check).toContain(sourceText("coc"));
+    expect(check).not.toContain("<nav>");
+    expect(check).toContain(copy.admin.publish.replace("{version}", "1"));
+    expect(check).not.toContain('name="kind"');
+    expect(check).toContain(copy.admin.readingTime.replace("{minutes}", "1"));
+
+    const res = await publish("coc", cookie, await checked("coc", cookie));
+    expect([res.status, res.headers.get("location")]).toEqual([303, PATHS.admin]);
+
+    const [row] = await versions("coc");
+    const pid = await env.DB.prepare("SELECT pid FROM subjects WHERE github_id = ?")
+      .bind(ADMIN)
+      .first<string>("pid");
+    expect(row).toMatchObject({
+      version: 1,
+      source_repo: DOCS.coc.source.repo,
+      source_path: DOCS.coc.source.path,
+      source_commit: "c1",
+      html: sourceText("coc"),
+      content_sha256: await sha256Hex(sourceText("coc")),
+      material: 1,
+      resign_deadline: null,
+      projects_sha256: null,
+      published_by_pid: pid,
+    });
+
+    const rows = await auditRows();
+    expect(rows.map((r) => [r.actor, r.subject, r.action, JSON.parse(r.data)])).toEqual([
+      [
+        `pid:${pid}`,
+        null,
+        "doc.published",
+        { doc: "coc", version: 1, sha256: row?.content_sha256, commit: "c1", material: true },
+      ],
+    ]);
+    expect(await verifyRows(rows, GENESIS_HEAD)).toEqual({ ok: true, checked: 1 });
+
+    // The public page serves exactly the bytes whose hash was stored.
+    expect(await (await get("/agreements/coc/v/1")).text()).toContain(row?.html);
+  });
+
+  it("stores the project list with the contributor terms", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    await publish("contributor-terms", cookie, await checked("contributor-terms", cookie));
+    const [row] = await versions("contributor-terms");
+    const listHash = await projectsSha256();
+    expect(row?.html).toBe(`${sourceText("contributor-terms")}\n${projectListHtml()}`);
+    expect(row?.projects_sha256).toBe(listHash);
+    const [entry] = await auditRows();
+    expect(JSON.parse(entry?.data ?? "")).toMatchObject({ projects_sha256: listHash });
+  });
+
+  it("has nothing to publish when the text is the same as the newest version", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    const form = await checked("coc", cookie);
+    await publish("coc", cookie, form);
+    commit = "c2";
+    const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
+    expect(check).toContain(escaped(copy.admin.unchanged.replace("{version}", "1")));
+    expect(check).not.toContain("<form");
+    const again = await publish("coc", cookie, await checked("coc", cookie));
+    expect(again.status).toBe(409);
+    expect(await count("document_versions")).toBe(1);
+  });
+
+  it.each([
+    ["minor", 0],
+    ["material", 1],
+  ])("publishes a %s version 2", async (kind, material) => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    await publish("ai-policy", cookie, await checked("ai-policy", cookie));
+    commit = "c2";
+    wording = "second";
+    const check = await (await get(`${PATHS.admin}/ai-policy/check`, cookie)).text();
+    expect(check).toContain(`/compare/c1...c2"`);
+    expect(check).toContain("committed 2026-12-09 10:42 UTC");
+    expect(check).toContain('value="minor" checked');
+    expect(check).toContain(copy.admin.publish.replace("{version}", "2"));
+
+    const form = await checked("ai-policy", cookie);
+    expect((await publish("ai-policy", cookie, [...form, ["kind", kind]])).status).toBe(303);
+    const [, v2] = await versions("ai-policy");
+    expect(v2).toMatchObject({ version: 2, source_commit: "c2", material });
+    const days = Number(await settingValue("resign_days"));
+    const deadline = new Date(Date.parse(v2?.published_at ?? "") + days * DAY_MS).toISOString();
+    expect(v2?.resign_deadline).toBe(material ? deadline : null);
+  });
+
+  it("sends the admin back to check when the source changed after checking", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    const form = await checked("coc", cookie);
+    commit = "c2";
+    wording = "second";
+    const res = await publish("coc", cookie, form);
+    expect(res.status).toBe(409);
+    const body = await res.text();
+    expect(body).toContain(escaped(copy.admin.moved));
+    expect(body).toContain(sourceText("coc"));
+    expect(await count("document_versions")).toBe(0);
+    expect(await count("audit_log")).toBe(0);
+  });
+
+  it("publishes once when two posts race", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    const form = await checked("coc", cookie);
+    const responses = await Promise.all([1, 2].map(() => publish("coc", cookie, form)));
+    expect(responses.map((r) => r.status).sort()).toEqual([303, 409]);
+    expect(await count("document_versions")).toBe(1);
+    expect(await count("subjects")).toBe(1);
+    expect(await verifyRows(await auditRows(), GENESIS_HEAD)).toEqual({ ok: true, checked: 1 });
+  });
+
+  it.each([
+    ["changed", false, true],
+    ["is the same", true, false],
+  ])("notices when the project list %s since the terms", async (_, current, notice) => {
+    const projectsSha = current ? await projectsSha256() : "an-older-list";
+    await insertDocVersion("contributor-terms", 1, { projectsSha });
+    mockGitHub();
+    const body = await (await get(PATHS.admin, await signIn(ADMIN))).text();
+    expect(body.includes(escaped(copy.admin.projectsChanged))).toBe(notice);
+  });
+
+  it("keeps the admin's GitHub id only in sessions and subjects", async () => {
+    mockGitHub();
+    const cookie = await signIn(ADMIN);
+    await publish("coc", cookie, await checked("coc", cookie));
+    expect(await count("document_versions")).toBe(1);
+    expect(await tablesHolding(ADMIN)).toEqual(["sessions", "subjects"]);
+  });
+});

@@ -2,12 +2,13 @@ import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
-import { count, get, ORIGIN, post } from "./helpers";
+import { API_BASE } from "../src/lib/github";
+import { calledUrls, count, type FetchSpy, get, mockFetch, ORIGIN, post } from "./helpers";
 
 const GITHUB_ID = 1001;
 const TOKEN = "test-user-token";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
-const REVOKE_URL = `https://api.github.com/applications/${env.GITHUB_CLIENT_ID}/token`;
+const REVOKE_URL = `${API_BASE}/applications/${env.GITHUB_CLIENT_ID}/token`;
 
 /** One cookie from a response's Set-Cookie headers: its value and the whole line. */
 function setCookie(res: Response, name: string) {
@@ -19,35 +20,26 @@ function setCookie(res: Response, name: string) {
 // The PKCE challenge of the last /login, which the mocked token endpoint checks like GitHub does.
 let challenge = "";
 
-/** Answers GitHub's token, user and revoke endpoints, and records what was called. */
-function mockGitHub({ tokenOk = true, userOk = true } = {}) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const req = new Request(input, init);
-    if (req.url === TOKEN_URL) {
+/** Answers GitHub's token, user and revoke endpoints as for the user `id`. */
+function mockGitHub({ tokenOk = true, userOk = true, id = GITHUB_ID } = {}) {
+  return mockFetch({
+    [`POST ${TOKEN_URL}`]: async (req) => {
       const verifier = new URLSearchParams(await req.text()).get("code_verifier") ?? "";
       if ((await sha256Base64url(verifier)) !== challenge) {
         return Response.json({ error: "invalid_grant" }, { status: 400 });
       }
       return Response.json(tokenOk ? { access_token: TOKEN } : { error: "bad_verification_code" });
-    }
-    if (req.url === "https://api.github.com/user") {
-      return userOk
-        ? Response.json({ id: GITHUB_ID, type: "User", login: "example-contributor" })
-        : new Response(null, { status: 500 });
-    }
-    if (req.url === REVOKE_URL && req.method === "DELETE") {
-      return new Response(null, { status: 204 });
-    }
-    throw new Error(`unexpected fetch ${req.url}`);
+    },
+    [`GET ${API_BASE}/user`]: () =>
+      userOk
+        ? Response.json({ id, type: "User", login: "example-contributor" })
+        : new Response(null, { status: 500 }),
+    [`DELETE ${REVOKE_URL}`]: () => new Response(null, { status: 204 }),
   });
 }
 
-function calledUrls(spy: ReturnType<typeof mockGitHub>) {
-  return spy.mock.calls.map(([input]) => new Request(input).url);
-}
-
 /** The revoke runs in waitUntil, after the response, so it is awaited separately. */
-function expectRevoked(spy: ReturnType<typeof mockGitHub>) {
+function expectRevoked(spy: FetchSpy) {
   return vi.waitFor(() => expect(calledUrls(spy)).toContain(REVOKE_URL));
 }
 
@@ -182,6 +174,22 @@ describe("session", () => {
   it("lets a signed-in person through and sends others to sign in", async () => {
     expect((await get("/status", await signedIn())).status).toBe(200);
     expect((await get("/status")).headers.get("location")).toBe("/login?next=/status");
+  });
+
+  it.each([
+    ["someone", GITHUB_ID, 8],
+    ["an admin", Number(env.ADMIN_GITHUB_IDS), 2],
+  ])("gives %s a session of %i hours", async (_, id, hours) => {
+    mockGitHub({ id });
+    const res = await finishLogin();
+    expect(setCookie(res, "__Host-session").line).toContain(`Max-Age=${hours * 3600}`);
+    const row = await env.DB.prepare("SELECT created_at, expires_at FROM sessions").first<{
+      created_at: string;
+      expires_at: string;
+    }>();
+    expect(Date.parse(row?.expires_at ?? "") - Date.parse(row?.created_at ?? "")).toBe(
+      hours * 3600 * 1000,
+    );
   });
 
   it("ignores an expired session", async () => {

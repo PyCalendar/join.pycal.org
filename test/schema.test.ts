@@ -42,14 +42,29 @@ describe("schema", () => {
   });
 
   it("accepts exactly the required documents", async () => {
-    await expect(insertDocVersion("contrib:icalendar", 1, null)).rejects.toThrow(/CHECK/);
+    await expect(insertDocVersion("contrib:icalendar", 1)).rejects.toThrow(/CHECK/);
     for (const doc of REQUIRED_DOCS) await publishVersion(doc);
   });
 
   it("requires a project list hash on contributor terms and nowhere else", async () => {
-    await expect(insertDocVersion("contributor-terms", 1, null)).rejects.toThrow(/CHECK/);
-    await expect(insertDocVersion("coc", 1, "abc")).rejects.toThrow(/CHECK/);
-    await insertDocVersion("contributor-terms", 1, "abc");
+    await expect(insertDocVersion("contributor-terms", 1)).rejects.toThrow(/CHECK/);
+    await expect(insertDocVersion("coc", 1, { projectsSha: "abc" })).rejects.toThrow(/CHECK/);
+    await insertDocVersion("contributor-terms", 1, { projectsSha: "abc" });
+  });
+
+  it.each([
+    ["a minor version 1", 1, { material: false }],
+    ["a deadline on version 1", 1, { deadline: NOW }],
+    ["a deadline on a minor version", 2, { material: false, deadline: NOW }],
+    ["a material version 2 without a deadline", 2, { material: true, deadline: null }],
+  ])("refuses %s", async (_, version, columns) => {
+    await expect(insertDocVersion("coc", version, columns)).rejects.toThrow(/CHECK/);
+  });
+
+  it("gives a re-sign deadline exactly to material versions after the first", async () => {
+    await publishVersion("coc", 1);
+    await publishVersion("coc", 2);
+    await publishVersion("coc", 3, true);
   });
 
   it("never changes or deletes a published document", async () => {

@@ -10,6 +10,7 @@ import {
   auditRows,
   count,
   escaped,
+  filledTables,
   get,
   post,
   publishAll,
@@ -143,12 +144,7 @@ describe("agreeing", () => {
     const { results: hits } = await env.DB.prepare("SELECT day, hits FROM honeypot_daily").all();
     expect(hits).toEqual([{ day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), hits: 2 }]);
 
-    const { results: tables } = await env.DB.prepare(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' ORDER BY name",
-    ).all<{ name: string }>();
-    const filled: string[] = [];
-    for (const { name } of tables) if (await count(name)) filled.push(name);
-    expect(filled).toEqual([
+    expect(await filledTables()).toEqual([
       "d1_migrations",
       "document_versions",
       "honeypot_daily",
@@ -222,12 +218,23 @@ describe("agreeing", () => {
     const { ids, cookie } = await ready();
     await returning("active", null);
     await signVersions(ids);
-    const newer = await publishVersion("coc", 2);
+    const newer = await publishVersion("coc", 2, true);
+    expect((await get("/join", cookie)).status).toBe(200);
     expect((await post("/join", agreeForm([newer, ...ids.slice(1)]), cookie)).status).toBe(303);
     expect((await membership())?.state_since).toBe(LONG_AGO);
     expect((await auditRows()).map((r) => [r.action, JSON.parse(r.data).version])).toEqual([
       ["agreement.signed", 2],
     ]);
+  });
+
+  it("doesn't ask an active person to sign a minor version", async () => {
+    const { ids, cookie } = await ready();
+    await returning("active", null);
+    await signVersions(ids);
+    await publishVersion("coc", 2);
+    const res = await get("/join", cookie);
+    expect([res.status, res.headers.get("location")]).toEqual([303, "/status"]);
+    expect(await (await get("/status", cookie)).text()).toContain(escaped(copy.status.agreed));
   });
 
   it("sends people who already agreed to /status and writes nothing more", async () => {

@@ -1,0 +1,136 @@
+import { type Context, Hono } from "hono";
+import { DOCS, type DocId, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
+import { copy } from "../../copy";
+import { withAudit } from "../../lib/audit";
+import { isolateCache, joinApp } from "../../lib/github-app";
+import { projectsSha256 } from "../../lib/projects";
+import {
+  decidePublish,
+  newestVersions,
+  publishReads,
+  type StoredVersion,
+} from "../../lib/publishing";
+import type { SignedIn } from "../../lib/session";
+import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
+import { fill, Problem, page, versionLine } from "../../views/Layout";
+
+export const agreements = new Hono<SignedIn>();
+
+function snapshotNow(c: Context<SignedIn>, doc: DocId): Promise<Snapshot> {
+  return takeSnapshot(joinApp(c.env), doc, { now: new Date(), cache: isolateCache });
+}
+
+async function newestOf(db: D1Database, doc: DocId): Promise<StoredVersion | undefined> {
+  return (await newestVersions(db)).find((v) => v.doc_id === doc);
+}
+
+/** The document's current source next to its newest version, and the form to publish it. */
+function checkPage(doc: DocId, snap: Snapshot, newest: StoredVersion | undefined, moved = false) {
+  const { repo } = DOCS[doc].source;
+  const commit = <code>{snap.commit.slice(0, 7)}</code>;
+  // Minutes matter here: they show whether pycal.org has had time to deploy the commit.
+  const date = new Date(snap.committedAt).toISOString().slice(0, 16).replace("T", " ");
+  return page(
+    copy.admin.title,
+    <>
+      {moved && <Problem message={copy.admin.moved} />}
+      <h1>{copy.docNames[doc]}</h1>
+      <p>
+        {fill(copy.admin.source, { repo, commit, date })}
+        {newest && newest.source_commit !== snap.commit && (
+          <>
+            {" "}
+            <a href={`https://github.com/${repo}/compare/${newest.source_commit}...${snap.commit}`}>
+              {copy.admin.compare}
+            </a>
+          </>
+        )}
+      </p>
+      {newest?.content_sha256 === snap.sha256 ? (
+        <p>{fill(copy.admin.unchanged, { version: newest.version })}</p>
+      ) : (
+        <form method="post" action={`${PATHS.admin}/${doc}`}>
+          <input type="hidden" name="commit" value={snap.commit} />
+          <input type="hidden" name="sha256" value={snap.sha256} />
+          {newest && (
+            <fieldset>
+              <legend>{copy.admin.kind}</legend>
+              <p>
+                <input type="radio" id="minor" name="kind" value="minor" checked />{" "}
+                <label for="minor">{copy.admin.minor}</label>
+              </p>
+              <p>
+                <input type="radio" id="material" name="kind" value="material" />{" "}
+                <label for="material">{copy.admin.material}</label>
+              </p>
+            </fieldset>
+          )}
+          <button type="submit">
+            {fill(copy.admin.publish, { version: (newest?.version ?? 0) + 1 })}
+          </button>
+        </form>
+      )}
+      <p>{fill(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
+      <div dangerouslySetInnerHTML={{ __html: snap.html }} />
+    </>,
+  );
+}
+
+agreements.get(PATHS.admin, async (c) => {
+  const newest = await newestVersions(c.env.DB);
+  const listHash = await projectsSha256();
+  const listChanged = newest.some(
+    (v) => v.projects_sha256 !== null && v.projects_sha256 !== listHash,
+  );
+  return c.html(
+    page(
+      copy.admin.title,
+      <>
+        <h1>{copy.admin.title}</h1>
+        <p>{copy.admin.intro}</p>
+        {listChanged && <p role="status">{copy.admin.projectsChanged}</p>}
+        <ul>
+          {REQUIRED_DOCS.map((doc) => {
+            const v = newest.find((n) => n.doc_id === doc);
+            return (
+              <li>
+                <strong>{copy.docNames[doc]}</strong>:{" "}
+                {v ? versionLine(v) : copy.admin.notPublished}.{" "}
+                <a href={`${PATHS.admin}/${doc}/check`}>{copy.admin.check}</a>
+              </li>
+            );
+          })}
+        </ul>
+      </>,
+    ),
+  );
+});
+
+agreements.get(`${PATHS.admin}/:doc/check`, async (c) => {
+  const doc = c.req.param("doc");
+  if (!isDocId(doc)) return c.notFound();
+  const [snap, newest] = await Promise.all([snapshotNow(c, doc), newestOf(c.env.DB, doc)]);
+  return c.html(checkPage(doc, snap, newest));
+});
+
+// Publishes exactly what the admin checked: the source is read again, and a different
+// commit or text sends them back to check it.
+agreements.post(`${PATHS.admin}/:doc`, async (c) => {
+  const doc = c.req.param("doc");
+  if (!isDocId(doc)) return c.notFound();
+  const db = c.env.DB;
+  const body = await c.req.parseBody();
+  const snap = await snapshotNow(c, doc);
+  if (body.commit !== snap.commit || body.sha256 !== snap.sha256) {
+    return c.html(checkPage(doc, snap, await newestOf(db, doc), true), 409);
+  }
+  const githubId = c.var.githubId;
+  const ts = new Date().toISOString();
+  const request = { doc, snapshot: snap, material: body.kind === "material", githubId, ts };
+  const outcome = await withAudit(db, ts, publishReads(db, doc, githubId), (results) =>
+    decidePublish(db, request, results),
+  );
+  if (outcome.kind === "unchanged")
+    return c.html(checkPage(doc, snap, await newestOf(db, doc)), 409);
+  return c.redirect(PATHS.admin, 303);
+});

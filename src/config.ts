@@ -1,3 +1,6 @@
+/** The GitHub organization whose owners run this site and whose repos hold the sources. */
+export const ORG = "PyCalendar";
+
 /** The documents everyone signs, in the order pages list them. The schema CHECK repeats this list. */
 export const REQUIRED_DOCS = ["coc", "ai-policy", "contributor-terms"] as const;
 
@@ -8,11 +11,77 @@ export function isDocId(value: string): value is DocId {
 }
 
 /** Pages that other pages link or redirect to. */
-export const PATHS = { join: "/join", status: "/status" } as const;
+export const PATHS = { join: "/join", status: "/status", admin: "/admin/agreements" } as const;
 
-/** Where the agree checkbox links each document: its current, readable version. */
-export const DOC_LINKS: Record<DocId, string> = {
-  coc: "https://pycal.org/code-of-conduct/",
-  "ai-policy": "https://pycal.org/ai-policy/",
-  "contributor-terms": "/agreements/contributor-terms",
+/**
+ * Where a document's text comes from when an admin publishes a version.
+ * A `page` is a built page on pycal.org, and its `<main>` is what people sign;
+ * `path` is its source in `repo`, whose last commit is recorded with the version.
+ * A `file` is HTML in `repo`, read at the commit that last changed it.
+ */
+export type Source =
+  | { kind: "page"; url: string; repo: string; path: string }
+  | { kind: "file"; repo: string; path: string };
+
+export interface Doc {
+  /** Where the agree checkbox links: the current, readable version. */
+  link: string;
+  source: Source;
+}
+
+function pycalPage(slug: string): Doc {
+  const url = `https://pycal.org/${slug}/`;
+  return {
+    link: url,
+    source: { kind: "page", url, repo: `${ORG}/pycal.org`, path: `${slug}/index.html` },
+  };
+}
+
+export const DOCS: Record<DocId, Doc> = {
+  coc: pycalPage("code-of-conduct"),
+  "ai-policy": pycalPage("ai-policy"),
+  "contributor-terms": {
+    link: "/agreements/contributor-terms",
+    source: { kind: "file", repo: `${ORG}/join.pycal.org`, path: "content/contributor-terms.html" },
+  },
 };
+
+export interface Project {
+  name: string;
+  /** `owner/name` of every repo the project covers. */
+  repos: string[];
+  /** The project's contributing guide. Linked, never stored (plan 3.7). */
+  guide: string;
+  /** True exactly when the repos belong to someone other than ORG. */
+  external: boolean;
+}
+
+/** A project of ORG with one repo of the same name and its CONTRIBUTING.md as the guide. */
+function orgProject(name: string, branch = "main"): Project {
+  return {
+    name,
+    repos: [`${ORG}/${name}`],
+    guide: `https://github.com/${ORG}/${name}/blob/${branch}/CONTRIBUTING.md`,
+    external: false,
+  };
+}
+
+/**
+ * The projects the contributor terms cover. Publishing the terms snapshots this list,
+ * so a change here needs a new contributor-terms version (plan 3.7 addendum).
+ */
+export const PROJECTS: Project[] = [
+  orgProject("calendar-cli", "master"),
+  orgProject("calendaring"),
+  orgProject("calendaring-jmap"),
+  orgProject("calendaring-sync"),
+  orgProject("django-icalendar"),
+  orgProject("ical2jcal"),
+  orgProject("icalendar"),
+  orgProject("icalendar-anonymizer"),
+  orgProject("icalendar_compatibility"),
+  orgProject("ics-query"),
+  orgProject("plann", "master"),
+  orgProject("sphinx-icalendar"),
+  orgProject("x-wr-timezone"),
+];

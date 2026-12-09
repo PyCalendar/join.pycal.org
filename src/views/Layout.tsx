@@ -35,3 +35,19 @@ export function fill(template: string, slots: Record<string, Child>): Child[] {
 export function versionLine(v: { version: number; published_at: string }): Child[] {
   return fill(copy.version, { version: v.version, date: v.published_at.slice(0, 10) });
 }
+
+export interface ProblemProps {
+  message: string;
+  /** The id of the field the message links to. */
+  field?: string;
+}
+
+/** The alert at the top of a page that couldn't do what was asked. It takes focus. */
+export function Problem({ message, field }: ProblemProps) {
+  return (
+    <div role="alert" tabindex={-1} autofocus>
+      <h2>{copy.problem}</h2>
+      <p>{field ? <a href={`#${field}`}>{message}</a> : message}</p>
+    </div>
+  );
+}

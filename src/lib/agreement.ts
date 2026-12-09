@@ -1,14 +1,19 @@
 import { type DocId, REQUIRED_DOCS } from "../config";
 import type { AuditEntry, Decision } from "./audit";
-import { hmacSha256Hex } from "./crypto";
+import { newSubject } from "./subjects";
 
-/** The newest published version of a required document. */
+/**
+ * The current version of a required document: its newest one, which /join shows and
+ * signs. `required_version` is its newest material version, the oldest version a
+ * person may have signed and still count as agreed. Version 1 is always material.
+ */
 export interface CurrentVersion {
   id: number;
   doc_id: DocId;
   version: number;
   content_sha256: string;
   published_at: string;
+  required_version: number;
 }
 
 /** Where a person stands with the current rules. */
@@ -17,6 +22,8 @@ export interface Standing {
   versions: CurrentVersion[] | null;
   /** Current versions the person hasn't signed. */
   unsigned: CurrentVersion[];
+  /** Documents whose newest version the person signed is older than the required one. */
+  outdated: DocId[];
   pid: string | null;
   state: string | null;
 }
@@ -27,16 +34,16 @@ const ENTITLED = new Set(["active", "resign_required", "grace"]);
 /** Previous states after which agreeing counts as joining again. */
 const REJOINING = new Set([null, "left", "removed"]);
 
-// The HMAC label that turns a person's key into their pid (schema comment on subjects.pid).
-const PID_LABEL = "pid-v1";
-
 const SUBJECT_ID = "(SELECT id FROM subjects WHERE github_id = ?)";
 
 /** The reads `standing` needs, for one batch. */
 export function standingReads(db: D1Database, githubId: number): D1PreparedStatement[] {
   return [
     db.prepare(
-      `SELECT id, doc_id, version, content_sha256, published_at FROM document_versions d
+      `SELECT id, doc_id, version, content_sha256, published_at,
+         (SELECT MAX(version) FROM document_versions WHERE doc_id = d.doc_id AND material = 1)
+           AS required_version
+       FROM document_versions d
        WHERE version = (SELECT MAX(version) FROM document_versions WHERE doc_id = d.doc_id)`,
     ),
     db
@@ -46,7 +53,10 @@ export function standingReads(db: D1Database, githubId: number): D1PreparedState
       )
       .bind(githubId),
     db
-      .prepare(`SELECT doc_version_id FROM signatures WHERE subject_id = ${SUBJECT_ID}`)
+      .prepare(
+        `SELECT d.id, d.doc_id, d.version FROM signatures s
+         JOIN document_versions d ON d.id = s.doc_version_id WHERE s.subject_id = ${SUBJECT_ID}`,
+      )
       .bind(githubId),
   ];
 }
@@ -55,13 +65,17 @@ export function standing([versions, person, signed]: D1Result[]): Standing {
   const rows = (versions?.results ?? []) as unknown as CurrentVersion[];
   const ordered = REQUIRED_DOCS.map((doc) => rows.find((r) => r.doc_id === doc));
   const current = ordered.every((v) => v !== undefined) ? ordered : null;
-  const signedIds = new Set(
-    (signed?.results ?? []).map((r) => (r as { doc_version_id: number }).doc_version_id),
-  );
+  const signatures = (signed?.results ?? []) as { id: number; doc_id: DocId; version: number }[];
+  const signedIds = new Set(signatures.map((r) => r.id));
+  const newestSigned = (doc: DocId) =>
+    Math.max(0, ...signatures.filter((r) => r.doc_id === doc).map((r) => r.version));
   const who = person?.results[0] as { pid: string; state: string | null } | undefined;
   return {
     versions: current,
     unsigned: (current ?? []).filter((v) => !signedIds.has(v.id)),
+    outdated: (current ?? [])
+      .filter((v) => newestSigned(v.doc_id) < v.required_version)
+      .map((v) => v.doc_id),
     pid: who?.pid ?? null,
     state: who?.state ?? null,
   };
@@ -72,9 +86,9 @@ export async function readStanding(db: D1Database, githubId: number): Promise<St
   return standing(await db.batch(standingReads(db, githubId)));
 }
 
-/** Whether the person may contribute and has signed every current version. */
+/** Whether the person may contribute: entitled, and no document's required version unsigned. */
 export function hasAgreed(s: Standing): boolean {
-  return s.versions !== null && s.unsigned.length === 0 && ENTITLED.has(s.state ?? "");
+  return s.versions !== null && s.outdated.length === 0 && ENTITLED.has(s.state ?? "");
 }
 
 export type AgreeOutcome =
@@ -121,14 +135,9 @@ export async function decideAgreement(
   const statements: D1PreparedStatement[] = [];
   let pid = s.pid;
   if (pid === null) {
-    // A random key per person; deleting the subject row shreds the pid with it.
-    const userKey = crypto.getRandomValues(new Uint8Array(32));
-    pid = await hmacSha256Hex(userKey, PID_LABEL);
-    statements.push(
-      db
-        .prepare("INSERT INTO subjects (github_id, user_key, pid, created_at) VALUES (?, ?, ?, ?)")
-        .bind(githubId, userKey, pid, ts),
-    );
+    const subject = await newSubject(db, githubId, ts);
+    pid = subject.pid;
+    statements.push(subject.statement);
   }
   for (const v of s.unsigned) {
     statements.push(
