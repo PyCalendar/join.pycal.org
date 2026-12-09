@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
 import { LIFETIME_SECONDS } from "../src/lib/session";
@@ -57,8 +57,6 @@ async function finishLogin(code = "test-code", path = "/login") {
   const { oauth, state } = await startLogin(path);
   return get(`/auth/callback?code=${code}&state=${state}`, `__Host-oauth=${oauth.value}`);
 }
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("login", () => {
   it("sends the user to GitHub with PKCE and no scopes", async () => {

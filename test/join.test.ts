@@ -5,6 +5,7 @@ import joinCss from "../public/assets/css/join.css?raw";
 import { copy } from "../src/copy";
 import { GENESIS_HEAD, verifyRows } from "../src/lib/audit";
 import {
+  addMembership,
   addSubject,
   agreeForm,
   auditRows,
@@ -12,6 +13,9 @@ import {
   escaped,
   filledTables,
   get,
+  LONG_AGO,
+  membership,
+  PERSON_ID,
   post,
   publishAll,
   publishVersion,
@@ -19,18 +23,9 @@ import {
   signVersions,
 } from "./helpers";
 
-const GITHUB_ID = 4242;
-const LONG_AGO = "2000-01-01T00:00:00Z";
-
 /** Publishes every document, signs in, and returns the version ids and the cookie. */
 async function ready() {
-  return { ids: await publishAll(), cookie: await signIn(GITHUB_ID) };
-}
-
-async function membership() {
-  return env.DB.prepare(
-    "SELECT state, state_since, deadline_at, removed_reason FROM memberships",
-  ).first<{ state: string; state_since: string }>();
+  return { ids: await publishAll(), cookie: await signIn(PERSON_ID) };
 }
 
 /** Row counts of the tables that agreeing writes to. */
@@ -47,12 +42,7 @@ const NOTHING = { subjects: 0, signatures: 0, memberships: 0, audit: 0 };
 
 /** A person who agreed before, now in `state`, with no signature on the current versions. */
 async function returning(state: string, reason: string | null) {
-  await env.DB.batch([
-    addSubject(GITHUB_ID),
-    env.DB.prepare(
-      "INSERT INTO memberships (subject_id, state, state_since, deadline_at, removed_reason) VALUES (1, ?, ?, ?, ?)",
-    ).bind(state, LONG_AGO, state === "grace" ? LONG_AGO : null, reason),
-  ]);
+  await env.DB.batch([addSubject(PERSON_ID), addMembership(1, state, reason)]);
 }
 
 describe("agreeing", () => {
@@ -176,11 +166,9 @@ describe("agreeing", () => {
   });
 
   it.each([
-    ["left", null, true],
-    ["removed", "conduct", true],
-    ["resign_required", null, false],
-    ["grace", null, false],
-  ])("brings a person in state %s back to active", async (state, reason, joins) => {
+    ["left", null],
+    ["removed", "conduct"],
+  ])("brings a person in state %s back to active", async (state, reason) => {
     const { ids, cookie } = await ready();
     await returning(state, reason);
     expect((await post("/join", agreeForm(ids), cookie)).status).toBe(303);
@@ -188,7 +176,8 @@ describe("agreeing", () => {
     expect(m).toMatchObject({ state: "active", deadline_at: null, removed_reason: null });
     expect(m?.state_since).not.toBe(LONG_AGO);
     const rows = await auditRows();
-    expect(rows.map((r) => r.action).includes("member.joined")).toBe(joins);
+    expect(rows.at(-1)?.action).toBe("member.joined");
+    expect(JSON.parse(rows.at(-1)?.data ?? "")).toEqual({ previous: state });
     expect(rows.every((r) => r.actor === "pid:p1")).toBe(true);
     expect(await count("subjects")).toBe(1);
   });
@@ -212,19 +201,6 @@ describe("agreeing", () => {
     }>();
     expect(new Set(results.map((r) => new Uint8Array(r.user_key).join())).size).toBe(2);
     expect(new Set(results.map((r) => r.pid)).size).toBe(2);
-  });
-
-  it("keeps state_since when an active person signs a new version", async () => {
-    const { ids, cookie } = await ready();
-    await returning("active", null);
-    await signVersions(ids);
-    const newer = await publishVersion("coc", 2, true);
-    expect((await get("/join", cookie)).status).toBe(200);
-    expect((await post("/join", agreeForm([newer, ...ids.slice(1)]), cookie)).status).toBe(303);
-    expect((await membership())?.state_since).toBe(LONG_AGO);
-    expect((await auditRows()).map((r) => [r.action, JSON.parse(r.data).version])).toEqual([
-      ["agreement.signed", 2],
-    ]);
   });
 
   it("doesn't ask an active person to sign a minor version", async () => {
@@ -251,7 +227,7 @@ describe("agreeing", () => {
   it("isn't open while a document is unpublished", async () => {
     await publishVersion("coc");
     await publishVersion("ai-policy");
-    const cookie = await signIn(GITHUB_ID);
+    const cookie = await signIn(PERSON_ID);
     for (const res of [
       await get("/join", cookie),
       await post("/join", agreeForm([1, 2]), cookie),

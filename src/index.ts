@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
 import { copy } from "./copy";
+import { scheduled } from "./cron";
 import type { Env } from "./env";
 import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
@@ -45,4 +46,5 @@ app.notFound((c) => c.text(copy.notFound, 404));
 
 export default {
   fetch: app.fetch,
+  scheduled,
 } satisfies ExportedHandler<Env>;

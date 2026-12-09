@@ -15,14 +15,14 @@ import {
   storedRepos,
 } from "../../lib/gate";
 import { gateRepos, isolateCache } from "../../lib/github-app";
-import { DAY_MS } from "../../lib/publishing";
 import type { SignedIn } from "../../lib/session";
+import { DAY_MS, utcDay } from "../../lib/time";
 import { fill, Problem, page } from "../../views/Layout";
 
 export const gate = new Hono<SignedIn>();
 
 // Counts cover today and the days before it, this many in all.
-const WEEK_DAYS = 7;
+export const WEEK_DAYS = 7;
 interface ModeRow {
   repo_id: number;
   kind: string;
@@ -35,10 +35,6 @@ interface CountRow {
   outcome: string;
   today: number;
   week: number;
-}
-
-function utcDay(time: number): string {
-  return new Date(time).toISOString().slice(0, 10);
 }
 
 /** Everything the page shows, in one batch. */
@@ -135,6 +131,7 @@ gate.get(PATHS.gate, async (c) => {
                             outcome: copy.gate.outcomes[outcome],
                             today: n?.today ?? 0,
                             week: n?.week ?? 0,
+                            days: WEEK_DAYS,
                           })}
                         </li>
                       );
@@ -145,7 +142,9 @@ gate.get(PATHS.gate, async (c) => {
             })}
           </section>
         ))}
-        <p>{fill(copy.gate.deliveries, { events: sent.events, bytes: sent.bytes })}</p>
+        <p>
+          {fill(copy.gate.deliveries, { days: WEEK_DAYS, events: sent.events, bytes: sent.bytes })}
+        </p>
         <form method="post" action={`${PATHS.gate}/refresh`}>
           <button type="submit">{copy.gate.refresh}</button>
         </form>

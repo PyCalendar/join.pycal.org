@@ -2,6 +2,7 @@ import { DOCS, ORG, REQUIRED_DOCS } from "../config";
 import type { Env } from "../env";
 import { fromBase64, toBase64url } from "./crypto";
 import { API_BASE, apiHeaders, call, GitHubError, type Step } from "./github";
+import { MINUTE_MS } from "./time";
 
 /** A GitHub App the Worker authenticates as, with its private key. */
 export interface GitHubApp {
@@ -83,11 +84,11 @@ export function repoMetadata(fullName: string): Scope {
 const JWT_BACKDATE_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 9 * 60;
 // A cached token is replaced this long before GitHub expires it.
-const TOKEN_MARGIN_MS = 5 * 60 * 1000;
+const TOKEN_MARGIN_MS = 5 * MINUTE_MS;
 const PKCS8 = /^-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/;
 
 /** How long a "not an owner" answer is reused (plan 3.16). */
-export const NOT_OWNER_MS = 10 * 60 * 1000;
+export const NOT_OWNER_MS = 10 * MINUTE_MS;
 /** How many "not an owner" answers one isolate keeps (plan 3.16). */
 export const NOT_OWNER_MAX = 1000;
 

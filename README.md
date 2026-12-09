@@ -2,7 +2,7 @@
 
 Contributor agreements for the [Python Calendaring Ecosystem](https://pycal.org/).
 
-People sign in with GitHub and agree to the pycal.org [Code of Conduct](https://pycal.org/code-of-conduct/), the [AI policy](https://pycal.org/ai-policy/) and the [contributor terms](content/contributor-terms.html). New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Anyone else's are closed with a short note pointing here.
+People sign in with GitHub and agree to the pycal.org [Code of Conduct](https://pycal.org/code-of-conduct/), the [AI policy](https://pycal.org/ai-policy/) and the [contributor terms](content/contributor-terms.html). New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Once the gate is switched on for a repository, anyone else's will be closed with a short note pointing here.
 
 It runs on Cloudflare Workers with a D1 database, on the free plan.
 
@@ -26,6 +26,8 @@ Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-i
 The admin pages publish new versions of the agreements. They're open to the owners of the PyCalendar org on GitHub, checked live, who have agreed to the rules and signed in recently. They read the documents' sources through the PyCal Join GitHub App. Put its `JOIN_APP_CLIENT_ID`, its `JOIN_INSTALLATION_ID` and its private key as `JOIN_APP_PRIVATE_KEY` in `.dev.vars`. The Workers runtime only reads keys in `PKCS#8` form, which start with `-----BEGIN PRIVATE KEY-----`. GitHub's download is `PKCS#1` and starts with `-----BEGIN RSA PRIVATE KEY-----`, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
 
 The PyCal Gate GitHub App sends new issues, pull requests and discussions from the project repos it's installed on to `/webhooks/gate`. For now it only observes: it counts which items come from people who haven't agreed, and changes nothing on GitHub. It's private and read-only, and `docs/apps/pycal-gate.json` records its settings. Its webhook must send JSON, since the site refuses form posts from other sites. The admin page `/admin/gate` sets each repo to off or observe for issues, pull requests and discussions, and shows the counts. Tests use recorded events, so you don't need the App locally. To try it anyway, put its `GATE_APP_CLIENT_ID`, its webhook secret as `GATE_WEBHOOK_SECRET` and its private key, converted the same way, as `GATE_APP_PRIVATE_KEY` in `.dev.vars`.
+
+When a new version of a document is published as material, everyone who agreed before has until its deadline to agree to it, then a grace period, and still counts as agreed until grace ends. The deadline is fixed when the version is published, from the `resign_days` setting. Grace uses the `grace_days` setting as it is now, so changing it moves every grace period. Who has agreed is always worked out from the dates when it's asked. An hourly cron, the site's only one, stores each change with its audit log entry, a few people per run, and deletes expired sessions.
 
 Contributions to this repository follow the same Code of Conduct and AI policy.
 

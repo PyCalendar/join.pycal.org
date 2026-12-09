@@ -14,11 +14,11 @@ import { ensureSubject, pidOf, pidRead } from "./subjects";
 /** The repos the gate may watch: those of ORG's projects. Outside repos come with their own slice. */
 const GATEABLE = new Set(PROJECTS.filter((p) => !p.external).flatMap((p) => p.repos));
 
-export function isGateable(fullName: string): boolean {
+function isGateable(fullName: string): boolean {
   return GATEABLE.has(fullName);
 }
 
-/** The modes an admin can set. `enforce` waits for the timers slice (plan 3.19 d). */
+/** The modes an admin can set. `enforce` waits for its own slice (plan 3.20, 6). */
 export const SETTABLE_MODES = ["off", "observe"] as const;
 
 export type SettableMode = (typeof SETTABLE_MODES)[number];
@@ -97,7 +97,7 @@ export async function observe(env: Env, item: NewItem, clock: Clock): Promise<Ou
     db
       .prepare("SELECT mode FROM gate_modes WHERE repo_id = ? AND kind = ?")
       .bind(item.repo.id, item.kind),
-    ...standingReads(db, item.author.id),
+    ...standingReads(db, item.author.id, clock.now.toISOString()),
   ]);
   if ((modeResult?.results[0] as { mode: string } | undefined)?.mode !== "observe") return null;
   if (item.transferred) return "skipped_transfer";
@@ -140,7 +140,7 @@ export function countDelivery(db: D1Database, day: string, bytes: number): D1Pre
 export type InstallAction = "created" | "added" | "deleted" | "suspend" | "unsuspend" | "removed";
 
 /** Where each action leaves the repos it touches, as the admin page shows it. */
-export const INSTALL_STATUS = {
+const INSTALL_STATUS = {
   created: "installed",
   added: "installed",
   unsuspend: "installed",

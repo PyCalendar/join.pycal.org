@@ -14,7 +14,7 @@ export type AuditValue =
   | { [k: string]: AuditValue };
 
 export interface AuditEntry {
-  actor: string; // 'pid:<hex>' | 'system' | 'github'
+  actor: string; // 'pid:<hex>' | 'system:timers' | 'github'
   action: string;
   subject?: string | null; // pid
   data?: Record<string, AuditValue>;

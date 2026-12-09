@@ -1,9 +1,9 @@
 import { DOCS, type DocId } from "../config";
 import type { AuditEntry, Decision } from "./audit";
+import { IS_NEWEST } from "./documents";
 import type { Snapshot } from "./snapshot";
 import { ensureSubject, pidOf, pidRead } from "./subjects";
-
-export const DAY_MS = 24 * 60 * 60 * 1000;
+import { DAY_MS } from "./time";
 
 /** The newest stored version of a document, as the admin pages show it. */
 export interface StoredVersion {
@@ -16,8 +16,7 @@ export interface StoredVersion {
 }
 
 const NEWEST = `SELECT doc_id, version, content_sha256, source_commit, projects_sha256, published_at
-  FROM document_versions d
-  WHERE version = (SELECT MAX(version) FROM document_versions WHERE doc_id = d.doc_id)`;
+  FROM document_versions d WHERE ${IS_NEWEST}`;
 
 /** The newest stored version of every document that has one. One query. */
 export async function newestVersions(db: D1Database): Promise<StoredVersion[]> {

@@ -1,5 +1,5 @@
 import { env } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
 import { copy } from "../src/copy";
 import { FRESH_SIGN_IN_MS } from "../src/lib/admin";
@@ -8,21 +8,27 @@ import { sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache } from "../src/lib/github-app";
 import { projectListHtml, projectsSha256 } from "../src/lib/projects";
-import { DAY_MS } from "../src/lib/publishing";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "../src/lib/time";
 import {
+  ADMIN_ID,
   APP_TOKEN_URL,
   activeOwner,
+  agree,
   agreeForm,
   appToken,
   auditRows,
   calledUrls,
   count,
   escaped,
+  filled,
   get,
+  graceMs,
   insertDocVersion,
+  iso,
   mockFetch,
   notFound,
   ownerCheck,
+  pidOf,
   post,
   publishAll,
   publishVersion,
@@ -31,9 +37,6 @@ import {
   signIn,
   tablesHolding,
 } from "./helpers";
-
-// An org owner, as far as the mocked GitHub says (see mockGitHub).
-const ADMIN = 7001;
 
 // What the mocked sources hold; tests change them to stand for a new commit.
 let commit = "c1";
@@ -79,7 +82,7 @@ function sourceRoutes(): Record<string, Route> {
 function mockGitHub(membership: Route = activeOwner, overrides: Record<string, Route> = {}) {
   return mockFetch({
     [`POST ${APP_TOKEN_URL}`]: appToken,
-    ...ownerCheck(ADMIN, membership),
+    ...ownerCheck(ADMIN_ID, membership),
     ...sourceRoutes(),
     ...overrides,
   });
@@ -126,11 +129,7 @@ async function versions(doc: DocId) {
 beforeEach(() => {
   commit = "c1";
   wording = "first";
-  isolateCache.tokens.clear();
-  isolateCache.notOwner.clear();
 });
-
-afterEach(() => vi.restoreAllMocks());
 
 describe("admin guard", () => {
   it("sends signed-out people to sign in and back", async () => {
@@ -142,8 +141,8 @@ describe("admin guard", () => {
   });
 
   it("sends someone back to sign in when their sign-in is too old", async () => {
-    const cookie = await signIn(ADMIN);
-    const stale = new Date(Date.now() - FRESH_SIGN_IN_MS - 60 * 1000).toISOString();
+    const cookie = await signIn(ADMIN_ID);
+    const stale = new Date(Date.now() - FRESH_SIGN_IN_MS - MINUTE_MS).toISOString();
     await env.DB.prepare("UPDATE sessions SET created_at = ?").bind(stale).run();
     const github = mockFetch({});
     const check = await get(`${PATHS.admin}/coc/check`, cookie);
@@ -160,7 +159,7 @@ describe("admin guard", () => {
   });
 
   it("counts a sign-in time it can't read as too old", async () => {
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     await env.DB.prepare("UPDATE sessions SET created_at = 'not a date'").run();
     const github = mockFetch({});
     const res = await get(PATHS.admin, cookie);
@@ -186,7 +185,7 @@ describe("admin guard", () => {
   it("asks an admin who hasn't agreed to agree first, without asking GitHub", async () => {
     await publishAll();
     const github = mockFetch({});
-    const res = await get(PATHS.admin, await signIn(ADMIN));
+    const res = await get(PATHS.admin, await signIn(ADMIN_ID));
     expect(res.status).toBe(403);
     const body = await res.text();
     expect(body).toContain(escaped(copy.admin.notAgreed));
@@ -195,7 +194,7 @@ describe("admin guard", () => {
   });
 
   it("lets an owner in who has agreed, asking GitHub every time", async () => {
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     expect((await post(PATHS.join, agreeForm(await publishAll()), cookie)).status).toBe(303);
     const github = mockGitHub();
     for (let i = 0; i < 2; i++) expect((await get(PATHS.admin, cookie)).status).toBe(200);
@@ -203,22 +202,43 @@ describe("admin guard", () => {
     expect(memberships).toHaveLength(2);
   });
 
+  it.each([
+    ["the window to agree again", DAY_MS],
+    ["grace", -DAY_MS],
+  ])("lets an owner in during %s", async (_, offset) => {
+    const { cookie } = await agree(ADMIN_ID);
+    await insertDocVersion("coc", 2, { material: true, deadline: iso(Date.now() + offset) });
+    mockGitHub();
+    expect((await get(PATHS.admin, cookie)).status).toBe(200);
+  });
+
+  it("refuses an owner whose grace has ended, without asking GitHub", async () => {
+    const { cookie } = await agree(ADMIN_ID);
+    const deadline = iso(Date.now() - (await graceMs()) - HOUR_MS);
+    await insertDocVersion("coc", 2, { material: true, deadline });
+    const github = mockGitHub();
+    const res = await get(PATHS.admin, cookie);
+    expect(res.status).toBe(403);
+    expect(await res.text()).toContain(escaped(copy.admin.notAgreed));
+    expect(github).not.toHaveBeenCalled();
+  });
+
   it("lets an admin in while a document is unpublished, since nobody can agree yet", async () => {
     await publishVersion("coc");
     mockGitHub();
-    expect((await get(PATHS.admin, await signIn(ADMIN))).status).toBe(200);
+    expect((await get(PATHS.admin, await signIn(ADMIN_ID))).status).toBe(200);
   });
 
   it("refuses an admin GitHub doesn't list as an active owner", async () => {
     mockGitHub(() => Response.json({ state: "active", role: "member" }));
-    const res = await get(PATHS.admin, await signIn(ADMIN));
+    const res = await get(PATHS.admin, await signIn(ADMIN_ID));
     expect(res.status).toBe(403);
     expect(await res.text()).toContain(escaped(copy.admin.notAdmin));
   });
 
   it("answers 502 when GitHub fails, and publishes nothing", async () => {
     mockGitHub(() => new Response(null, { status: 503 }));
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     for (const res of [
       await get(PATHS.admin, cookie),
       await publish("coc", cookie, [["commit", "c1"]]),
@@ -235,7 +255,7 @@ describe("admin guard", () => {
     ["has no main text", () => new Response("<html><body><nav>pycal</nav></body></html>")],
   ])("answers 502 when a source %s, and publishes nothing", async (_, answer) => {
     mockGitHub(activeOwner, { [`GET ${sourceUrl("coc")}`]: answer });
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     for (const res of [
       await get(`${PATHS.admin}/coc/check`, cookie),
       await publish("coc", cookie, [["commit", "c1"]]),
@@ -254,7 +274,7 @@ describe("admin guard", () => {
       // What Email Address Obfuscation makes of a mailto link; the code after # changes every read.
       const hidden = `<p><a href="/cdn-cgi/l/email-protection#5a2e3f">[email&#160;protected]</a></p>`;
       mockGitHub(activeOwner, { [`GET ${sourceUrl(doc)}`]: sourceAnswer(doc, () => hidden) });
-      const cookie = await signIn(ADMIN);
+      const cookie = await signIn(ADMIN_ID);
       for (const res of [
         await get(`${PATHS.admin}/${doc}/check`, cookie),
         await publish(doc, cookie, [["commit", commit]]),
@@ -268,7 +288,7 @@ describe("admin guard", () => {
 
   it("answers 404 for a document that doesn't exist", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     expect((await get(`${PATHS.admin}/membership-terms/check`, cookie)).status).toBe(404);
     expect((await publish("nope", cookie, [])).status).toBe(404);
   });
@@ -276,7 +296,7 @@ describe("admin guard", () => {
   it("answers other admin paths with a plain 404, without the admin check", async () => {
     const github = mockFetch({});
     for (const path of ["/admin", "/admin/other", `${PATHS.admin}-x`]) {
-      const res = await get(path, await signIn(ADMIN));
+      const res = await get(path, await signIn(ADMIN_ID));
       expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
     }
     expect(github).not.toHaveBeenCalled();
@@ -286,7 +306,7 @@ describe("admin guard", () => {
 describe("publishing", () => {
   it("lists every document with a link to check its source", async () => {
     mockGitHub();
-    const body = await (await get(PATHS.admin, await signIn(ADMIN))).text();
+    const body = await (await get(PATHS.admin, await signIn(ADMIN_ID))).text();
     for (const doc of REQUIRED_DOCS) {
       expect(body).toContain(`<a href="${PATHS.admin}/${doc}/check">${copy.admin.check}</a>`);
     }
@@ -295,21 +315,19 @@ describe("publishing", () => {
 
   it("previews a page's text and publishes it as version 1", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
     expect(check).toContain(sourceText("coc"));
     expect(check).not.toContain("<nav>");
-    expect(check).toContain(copy.admin.publish.replace("{version}", "1"));
+    expect(check).toContain(filled(copy.admin.publish, { version: 1 }));
     expect(check).not.toContain('name="kind"');
-    expect(check).toContain(copy.admin.readingTime.replace("{minutes}", "1"));
+    expect(check).toContain(filled(copy.admin.readingTime, { minutes: 1 }));
 
     const res = await publish("coc", cookie, await checked("coc", cookie));
     expect([res.status, res.headers.get("location")]).toEqual([303, PATHS.admin]);
 
     const [row] = await versions("coc");
-    const pid = await env.DB.prepare("SELECT pid FROM subjects WHERE github_id = ?")
-      .bind(ADMIN)
-      .first<string>("pid");
+    const pid = await pidOf(ADMIN_ID);
     expect(row).toMatchObject({
       version: 1,
       source_repo: DOCS.coc.source.repo,
@@ -340,7 +358,7 @@ describe("publishing", () => {
 
   it("stores the project list with the contributor terms", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     await publish("contributor-terms", cookie, await checked("contributor-terms", cookie));
     const [row] = await versions("contributor-terms");
     const listHash = await projectsSha256();
@@ -352,12 +370,12 @@ describe("publishing", () => {
 
   it("has nothing to publish when the text is the same as the newest version", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     const form = await checked("coc", cookie);
     await publish("coc", cookie, form);
     commit = "c2";
     const check = await (await get(`${PATHS.admin}/coc/check`, cookie)).text();
-    expect(check).toContain(escaped(copy.admin.unchanged.replace("{version}", "1")));
+    expect(check).toContain(escaped(filled(copy.admin.unchanged, { version: 1 })));
     expect(check).not.toContain("<form");
     const again = await publish("coc", cookie, await checked("coc", cookie));
     expect(again.status).toBe(409);
@@ -369,15 +387,16 @@ describe("publishing", () => {
     ["material", 1],
   ])("publishes a %s version 2", async (kind, material) => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     await publish("ai-policy", cookie, await checked("ai-policy", cookie));
     commit = "c2";
     wording = "second";
     const check = await (await get(`${PATHS.admin}/ai-policy/check`, cookie)).text();
     expect(check).toContain(`/compare/c1...c2"`);
-    expect(check).toContain("committed 2026-12-09 10:42 UTC");
+    expect(check).toContain("committed 9 December 2026, 10:42 UTC");
     expect(check).toContain('value="minor" checked');
-    expect(check).toContain(copy.admin.publish.replace("{version}", "2"));
+    expect(check).toContain(escaped(filled(copy.admin.materialMoves, { count: 0 })));
+    expect(check).toContain(filled(copy.admin.publish, { version: 2 }));
 
     const form = await checked("ai-policy", cookie);
     expect((await publish("ai-policy", cookie, [...form, ["kind", kind]])).status).toBe(303);
@@ -390,7 +409,7 @@ describe("publishing", () => {
 
   it("sends the admin back to check when the source changed after checking", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     const form = await checked("coc", cookie);
     commit = "c2";
     wording = "second";
@@ -405,7 +424,7 @@ describe("publishing", () => {
 
   it("publishes once when two posts race", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     const form = await checked("coc", cookie);
     const responses = await Promise.all([1, 2].map(() => publish("coc", cookie, form)));
     expect(responses.map((r) => r.status).sort()).toEqual([303, 409]);
@@ -421,15 +440,15 @@ describe("publishing", () => {
     const projectsSha = current ? await projectsSha256() : "an-older-list";
     await insertDocVersion("contributor-terms", 1, { projectsSha });
     mockGitHub();
-    const body = await (await get(PATHS.admin, await signIn(ADMIN))).text();
+    const body = await (await get(PATHS.admin, await signIn(ADMIN_ID))).text();
     expect(body.includes(escaped(copy.admin.projectsChanged))).toBe(notice);
   });
 
   it("keeps the admin's GitHub id only in sessions and subjects", async () => {
     mockGitHub();
-    const cookie = await signIn(ADMIN);
+    const cookie = await signIn(ADMIN_ID);
     await publish("coc", cookie, await checked("coc", cookie));
     expect(await count("document_versions")).toBe(1);
-    expect(await tablesHolding(ADMIN)).toEqual(["sessions", "subjects"]);
+    expect(await tablesHolding(ADMIN_ID)).toEqual(["sessions", "subjects"]);
   });
 });

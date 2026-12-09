@@ -23,6 +23,11 @@ export const PATHS = {
   stylesheet: "/assets/css/join.css",
 } as const;
 
+/** The public page of a document: its newest version, or the version given. */
+export function agreementPath(doc: string, version?: number | string): string {
+  return version === undefined ? `/agreements/${doc}` : `/agreements/${doc}/v/${version}`;
+}
+
 /**
  * Where a document's text comes from when an admin publishes a version.
  * A `page` is a built page on pycal.org, and its `<main>` is what people sign;
@@ -51,7 +56,7 @@ export const DOCS: Record<DocId, Doc> = {
   coc: pycalPage("code-of-conduct"),
   "ai-policy": pycalPage("ai-policy"),
   "contributor-terms": {
-    link: "/agreements/contributor-terms",
+    link: agreementPath("contributor-terms"),
     source: { kind: "file", repo: `${ORG}/join.pycal.org`, path: "content/contributor-terms.html" },
   },
 };

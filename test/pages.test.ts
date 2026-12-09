@@ -1,6 +1,23 @@
+import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { REQUIRED_DOCS } from "../src/config";
 import { copy } from "../src/copy";
-import { agreeForm, escaped, get, post, publishAll, publishVersion, signIn } from "./helpers";
+import { utcDateTime, utcDay } from "../src/lib/time";
+import {
+  addMembership,
+  addSubject,
+  agree,
+  agreeForm,
+  escaped,
+  filled,
+  get,
+  NOW,
+  PERSON_ID,
+  post,
+  publishAll,
+  publishVersion,
+  signIn,
+} from "./helpers";
 
 describe("home", () => {
   it("is public, sets no cookie and ignores a session", async () => {
@@ -25,6 +42,33 @@ describe("status", () => {
     await post("/join", agreeForm(ids), cookie);
     expect(await (await get("/status", cookie)).text()).toContain(escaped(copy.status.agreed));
   });
+
+  it("lists the version of each document the person agreed to, linking it", async () => {
+    const { cookie } = await agree(PERSON_ID);
+    const signedAt = await env.DB.prepare("SELECT signed_at FROM signatures LIMIT 1").first<string>(
+      "signed_at",
+    );
+    const body = await (await get("/status", cookie)).text();
+    for (const doc of REQUIRED_DOCS) {
+      const line = filled(copy.status.signed, {
+        doc: copy.docNames[doc],
+        version: 1,
+        date: utcDateTime(signedAt ?? ""),
+      });
+      expect(body).toContain(`<a href="/agreements/${doc}/v/1">${escaped(line)}</a>`);
+    }
+  });
+
+  it.each([
+    ["left", null],
+    ["removed", "conduct"],
+  ])("asks a person in state %s to agree again", async (state, reason) => {
+    await publishAll();
+    await env.DB.batch([addSubject(PERSON_ID), addMembership(1, state, reason)]);
+    const body = await (await get("/status", await signIn(PERSON_ID))).text();
+    expect(body).toContain(escaped(copy.status.lapsed));
+    expect(body).toContain('href="/join"');
+  });
 });
 
 describe("agreement pages", () => {
@@ -35,7 +79,7 @@ describe("agreement pages", () => {
     expect(latest.headers.getSetCookie()).toEqual([]);
     const body = await latest.text();
     expect(body).toContain("<p>coc v2</p>");
-    expect(body).toContain("Version 2, published 2026-12-03");
+    expect(body).toContain(filled(copy.version, { version: 2, date: utcDay(NOW) }));
     expect(await (await get("/agreements/coc/v/1")).text()).toContain("<p>coc v1</p>");
   });
 

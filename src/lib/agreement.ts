@@ -1,19 +1,58 @@
 import { type DocId, REQUIRED_DOCS } from "../config";
 import type { AuditEntry, Decision } from "./audit";
+import { IS_NEWEST } from "./documents";
 import { ensureSubject } from "./subjects";
+import { utcDay } from "./time";
 
-/**
- * The current version of a required document: its newest one, which /join shows and
- * signs. `required_version` is its newest material version, the oldest version a
- * person may have signed and still count as agreed. Version 1 is always material.
- */
+/** The current version of a required document: its newest one, which /join shows and signs. */
 export interface CurrentVersion {
   id: number;
   doc_id: DocId;
   version: number;
   content_sha256: string;
   published_at: string;
-  required_version: number;
+}
+
+/**
+ * A membership state worked out from the stored one and the clock (plan 3.20): an
+ * entitled person with an unsigned material version is in the re-sign window until its
+ * deadline, then in grace for `grace_days`, then lapsed. `lapsed` is never stored: the
+ * timers job stores it as `removed` with reason `lapsed`.
+ */
+type DerivedState = "active" | "resign_required" | "grace" | "lapsed" | "removed" | "left";
+
+/** A document version a person must agree to again. */
+type DueDoc = { doc: DocId; version: number };
+
+interface TimingColumns {
+  state: string;
+  /**
+   * The deadline of the oldest material version of each document they haven't signed,
+   * the earliest across documents.
+   */
+  deadline: string | null;
+  /** When grace ends: `deadline` plus `grace_days`. */
+  lapse_at: string | null;
+  /** The newest material version of each outdated document, as JSON from SQL. */
+  docs: string | null;
+}
+
+/**
+ * A person's stored state next to the one the clock gives, with its deadlines. The
+ * window has a deadline and grace has an end, so those states always carry them.
+ */
+export type Timing = TimingColumns &
+  (
+    | { derived: "resign_required"; deadline: string }
+    | { derived: "grace"; deadline: string; lapse_at: string }
+    | { derived: Exclude<DerivedState, "resign_required" | "grace"> }
+  );
+
+/** The newest version of a document a person signed, and when. */
+interface SignedVersion {
+  doc_id: DocId;
+  version: number;
+  signed_at: string;
 }
 
 /** Where a person stands with the current rules. */
@@ -22,42 +61,122 @@ export interface Standing {
   versions: CurrentVersion[] | null;
   /** Current versions the person hasn't signed. */
   unsigned: CurrentVersion[];
-  /** Documents whose newest version the person signed is older than the required one. */
-  outdated: DocId[];
+  /** The newest version of each document the person signed, in REQUIRED_DOCS order. */
+  signed: SignedVersion[];
   pid: string | null;
-  state: string | null;
+  /** The stored state and the derived one, or null for a person with no membership. */
+  timing: Timing | null;
 }
 
-/** Membership states that let a person contribute. */
-const ENTITLED = new Set(["active", "resign_required", "grace"]);
+/** Derived states that let a person contribute. */
+const ENTITLED = ["active", "resign_required", "grace"] as const satisfies DerivedState[];
 
-/** Previous states after which agreeing counts as joining again. */
-const REJOINING = new Set([null, "left", "removed"]);
+/**
+ * The stages an entitled person moves through, in order. The timers job only ever moves
+ * someone forward, so a run with an older clock can't undo a later one.
+ */
+const STAGES = [...ENTITLED, "lapsed"] as const satisfies DerivedState[];
 
-const SUBJECT_ID = "(SELECT id FROM subjects WHERE github_id = ?)";
+/** Derived states in which agreeing renews an agreement rather than starting one. */
+const RENEWING = new Set<DerivedState>(["resign_required", "grace"]);
 
-/** The reads `standing` needs, for one batch. */
-export function standingReads(db: D1Database, githubId: number): D1PreparedStatement[] {
+/** The subject of the GitHub id bound at `param`. */
+function subjectOf(param = "?"): string {
+  return `(SELECT id FROM subjects WHERE github_id = ${param})`;
+}
+
+/** Normalises a stored time to the `toISOString` form, so times compare as text. */
+function isoTime(...args: string[]): string {
+  return `strftime('%Y-%m-%dT%H:%M:%fZ', ${args.join(", ")})`;
+}
+
+/** A SQL list of the given states, for `IN`. */
+function sqlList(states: readonly string[]): string {
+  return states.map((s) => `'${s}'`).join(", ");
+}
+
+/** A state's position in STAGES, or NULL for a state outside them. */
+function stageOf(column: string): string {
+  return `CASE ${column} ${STAGES.map((s, i) => `WHEN '${s}' THEN ${i}`).join(" ")} END`;
+}
+
+/**
+ * A `WITH` clause ending in `states`: each membership in `scope` with its derived
+ * state at `?1` (plan 3.20, 3.1). The single place the timer rule lives: request-time
+ * reads and the timers job both select from it. `scope` filters on `subject_id`.
+ * Each document's deadline is that of the oldest material version the person hasn't
+ * signed, and the earliest across documents applies. Times compare as text, so every
+ * one is normalised to the `toISOString` form that callers pass as `?1`.
+ */
+export function derivedStates(scope: string): string {
+  // newest: the newest version of each document each person signed.
+  return `WITH newest AS (
+      SELECT s.subject_id, d.doc_id, MAX(d.version) AS version
+      FROM (SELECT subject_id, doc_version_id FROM signatures WHERE ${scope}) s
+      JOIN document_versions d ON d.id = s.doc_version_id
+      GROUP BY s.subject_id, d.doc_id
+    ),
+    outdated AS (
+      SELECT * FROM (
+        SELECT n.subject_id, n.doc_id,
+          (SELECT MAX(version) FROM document_versions WHERE doc_id = n.doc_id AND material = 1)
+            AS version,
+          (SELECT ${isoTime("resign_deadline")}
+           FROM document_versions WHERE doc_id = n.doc_id AND material = 1 AND version > n.version
+           ORDER BY version LIMIT 1) AS deadline
+        FROM newest n
+      ) WHERE deadline IS NOT NULL
+    ),
+    due AS (
+      SELECT subject_id, MIN(deadline) AS deadline,
+        json_group_array(json_object('doc', doc_id, 'version', version)) AS docs
+      FROM outdated GROUP BY subject_id
+    ),
+    timed AS (
+      SELECT m.subject_id, m.state, due.deadline, due.docs,
+        ${isoTime("due.deadline", "'+' || (SELECT value FROM settings WHERE key = 'grace_days') || ' days'")}
+          AS lapse_at
+      FROM (SELECT subject_id, state FROM memberships WHERE ${scope}) m
+      LEFT JOIN due ON due.subject_id = m.subject_id
+    ),
+    states AS (
+      SELECT subject_id, state, deadline, lapse_at, docs, CASE
+        WHEN state NOT IN (${sqlList(ENTITLED)}) THEN state
+        WHEN deadline IS NULL THEN 'active'
+        WHEN ?1 < deadline THEN 'resign_required'
+        WHEN ?1 < lapse_at THEN 'grace'
+        ELSE 'lapsed' END AS derived
+      FROM timed
+    ) `;
+}
+
+/** The timer rule for the person whose GitHub id is bound at `?2`. */
+const PERSON = derivedStates(`subject_id = ${subjectOf("?2")}`);
+
+/** The reads `standing` needs at `now`, for one batch. */
+export function standingReads(
+  db: D1Database,
+  githubId: number,
+  now: string,
+): D1PreparedStatement[] {
   return [
     db.prepare(
-      `SELECT id, doc_id, version, content_sha256, published_at,
-         (SELECT MAX(version) FROM document_versions WHERE doc_id = d.doc_id AND material = 1)
-           AS required_version
-       FROM document_versions d
-       WHERE version = (SELECT MAX(version) FROM document_versions WHERE doc_id = d.doc_id)`,
+      `SELECT id, doc_id, version, content_sha256, published_at FROM document_versions d
+       WHERE ${IS_NEWEST}`,
     ),
     db
       .prepare(
-        `SELECT s.pid, m.state FROM subjects s LEFT JOIN memberships m ON m.subject_id = s.id
-         WHERE s.github_id = ?`,
+        `${PERSON} SELECT s.pid, t.state, t.derived, t.deadline, t.lapse_at, t.docs
+         FROM subjects s LEFT JOIN states t ON t.subject_id = s.id WHERE s.github_id = ?2`,
       )
-      .bind(githubId),
+      .bind(now, githubId),
     db
       .prepare(
-        `SELECT d.id, d.doc_id, d.version FROM signatures s
-         JOIN document_versions d ON d.id = s.doc_version_id WHERE s.subject_id = ${SUBJECT_ID}`,
+        `${PERSON} SELECT d.id, d.doc_id, d.version, s.signed_at FROM newest n
+         JOIN document_versions d ON d.doc_id = n.doc_id AND d.version = n.version
+         JOIN signatures s ON s.doc_version_id = d.id AND s.subject_id = n.subject_id`,
       )
-      .bind(githubId),
+      .bind(now, githubId),
   ];
 }
 
@@ -65,31 +184,106 @@ export function standing([versions, person, signed]: D1Result[]): Standing {
   const rows = (versions?.results ?? []) as unknown as CurrentVersion[];
   const ordered = REQUIRED_DOCS.map((doc) => rows.find((r) => r.doc_id === doc));
   const current = ordered.every((v) => v !== undefined) ? ordered : null;
-  const signatures = (signed?.results ?? []) as { id: number; doc_id: DocId; version: number }[];
-  const signedIds = new Set(signatures.map((r) => r.id));
-  const newestSigned = (doc: DocId) =>
-    Math.max(0, ...signatures.filter((r) => r.doc_id === doc).map((r) => r.version));
-  const who = person?.results[0] as { pid: string; state: string | null } | undefined;
+  const newest = (signed?.results ?? []) as (SignedVersion & { id: number })[];
+  // A current version is the newest of its document, so it's signed exactly when it's
+  // the newest one signed.
+  const signedIds = new Set(newest.map((r) => r.id));
+  const who = person?.results[0] as ({ pid: string } & Partial<Timing>) | undefined;
   return {
     versions: current,
     unsigned: (current ?? []).filter((v) => !signedIds.has(v.id)),
-    outdated: (current ?? [])
-      .filter((v) => newestSigned(v.doc_id) < v.required_version)
-      .map((v) => v.doc_id),
+    signed: REQUIRED_DOCS.flatMap((doc) =>
+      newest
+        .filter((r) => r.doc_id === doc)
+        .map(({ doc_id, version, signed_at }) => ({ doc_id, version, signed_at })),
+    ),
     pid: who?.pid ?? null,
-    state: who?.state ?? null,
+    timing: who?.state && who.derived ? (who as Timing) : null,
   };
 }
 
-/** Reads where a person stands, in one round trip. */
-export async function readStanding(db: D1Database, githubId: number): Promise<Standing> {
-  return standing(await db.batch(standingReads(db, githubId)));
+/** Reads where a person stands at `now`, in one round trip. */
+export async function readStanding(
+  db: D1Database,
+  githubId: number,
+  now: string,
+): Promise<Standing> {
+  return standing(await db.batch(standingReads(db, githubId, now)));
 }
 
-/** Whether the person may contribute: entitled, and no document's required version unsigned. */
+/** Whether the person may contribute: in the re-sign window and grace too (plan 3.20). */
 export function hasAgreed(s: Standing): boolean {
-  return s.versions !== null && s.outdated.length === 0 && ENTITLED.has(s.state ?? "");
+  const derived = s.timing?.derived;
+  return (
+    s.versions !== null &&
+    derived !== undefined &&
+    (ENTITLED as readonly string[]).includes(derived)
+  );
 }
+
+/** How many people have agreed with nothing to agree to again: whom a material version moves. */
+export async function countActive(db: D1Database, now: string): Promise<number> {
+  const sql = `${derivedStates("1")} SELECT COUNT(*) AS n FROM states WHERE derived = 'active'`;
+  return (await db.prepare(sql).bind(now).first<number>("n")) ?? 0;
+}
+
+/** The documents a person must agree to again, in REQUIRED_DOCS order. */
+export function dueDocs(t: Timing): DueDoc[] {
+  const docs = JSON.parse(t.docs ?? "[]") as DueDoc[];
+  return docs.sort((a, b) => REQUIRED_DOCS.indexOf(a.doc) - REQUIRED_DOCS.indexOf(b.doc));
+}
+
+/** Who records timer transitions in the audit log. */
+const TIMERS_ACTOR = "system:timers";
+
+/** How a membership row stores a stage: its state, removal reason and the deadline it waits on. */
+export interface StoredStage {
+  state: string;
+  reason: string | null;
+  deadline: string | null;
+}
+
+/**
+ * Moving a person's stored state forward to the derived one (plan 3.20, 3.3): the row
+ * to store and its audit entry, or null when there's nothing to move. A skipped stage
+ * gets no entry of its own: `previous` says where the person was. A lapse is stored as
+ * `removed` with reason `lapsed`.
+ */
+export function transition(
+  pid: string,
+  t: Timing,
+): { stored: StoredStage; entry: AuditEntry } | null {
+  const stage = (s: string) => (STAGES as readonly string[]).indexOf(s);
+  if (stage(t.derived) <= stage(t.state)) return null;
+  const who = { actor: TIMERS_ACTOR, subject: pid };
+  const previous = t.state;
+  switch (t.derived) {
+    case "resign_required":
+      return {
+        stored: { state: "resign_required", reason: null, deadline: t.deadline },
+        entry: {
+          ...who,
+          action: "member.resign_required",
+          data: { docs: dueDocs(t), deadline: t.deadline, previous },
+        },
+      };
+    case "grace":
+      return {
+        stored: { state: "grace", reason: null, deadline: t.lapse_at },
+        entry: { ...who, action: "member.grace", data: { lapse_at: t.lapse_at, previous } },
+      };
+    case "lapsed":
+      return {
+        stored: { state: "removed", reason: "lapsed", deadline: null },
+        entry: { ...who, action: "member.removed", data: { reason: "lapsed", previous } },
+      };
+    default:
+      throw new Error(`no transition to ${t.derived}`);
+  }
+}
+
+/** Stored rows whose derived state is further along, for the timers job (plan 3.20, 3.4). */
+export const BEHIND = `${stageOf("t.derived")} > ${stageOf("t.state")}`;
 
 export type AgreeOutcome =
   | { kind: "not-open" }
@@ -99,7 +293,7 @@ export type AgreeOutcome =
 /** What the agree page shows before anything is posted. */
 export function agreePage(s: Standing): AgreeOutcome {
   if (s.versions === null) return { kind: "not-open" };
-  if (hasAgreed(s)) return { kind: "agreed" };
+  if (s.timing?.derived === "active") return { kind: "agreed" };
   return { kind: "form", versions: s.versions };
 }
 
@@ -116,7 +310,9 @@ function showedCurrent(shown: string[], versions: CurrentVersion[]): boolean {
 /**
  * Decides what agreeing does for this person and builds the change: their subject
  * when they have none, a signature for each current version they haven't signed,
- * an active membership, and the audit entries describing it.
+ * an active membership, and the audit entries describing it. A timer transition the
+ * timers job hasn't stored yet is audited first, so a lapse always shows before the
+ * return (plan 3.20, 3.2).
  */
 export async function decideAgreement(
   db: D1Database,
@@ -137,32 +333,37 @@ export async function decideAgreement(
     statements.push(
       db
         .prepare(
-          `INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (${SUBJECT_ID}, ?, ?)`,
+          `INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (${subjectOf()}, ?, ?)`,
         )
         .bind(githubId, v.id, ts),
     );
   }
-  if (s.state !== "active") {
-    statements.push(
-      db
-        .prepare(
-          `INSERT INTO memberships (subject_id, state, state_since) VALUES (${SUBJECT_ID}, 'active', ?)
-           ON CONFLICT (subject_id) DO UPDATE SET state = 'active', state_since = excluded.state_since,
-             deadline_at = NULL, removed_reason = NULL`,
-        )
-        .bind(githubId, ts),
-    );
-  }
+  statements.push(
+    db
+      .prepare(
+        `INSERT INTO memberships (subject_id, state, state_since) VALUES (${subjectOf()}, 'active', ?)
+         ON CONFLICT (subject_id) DO UPDATE SET state = 'active', state_since = excluded.state_since,
+           deadline_at = NULL, removed_reason = NULL`,
+      )
+      .bind(githubId, ts),
+  );
 
+  const caughtUp = s.timing && transition(pid, s.timing);
   const who = { actor: `pid:${pid}`, subject: pid };
-  const entries: AuditEntry[] = s.unsigned.map((v) => ({
+  const entries: AuditEntry[] = [
+    ...(caughtUp ? [caughtUp.entry] : []),
+    ...s.unsigned.map((v) => ({
+      ...who,
+      action: "agreement.signed",
+      data: { doc: v.doc_id, version: v.version, sha256: v.content_sha256 },
+    })),
+  ];
+  const derived = s.timing?.derived;
+  entries.push({
     ...who,
-    action: "agreement.signed",
-    data: { doc: v.doc_id, version: v.version, sha256: v.content_sha256 },
-  }));
-  if (REJOINING.has(s.state)) {
-    entries.push({ ...who, action: "member.joined", data: { previous: s.state } });
-  }
+    action: derived && RENEWING.has(derived) ? "member.renewed" : "member.joined",
+    data: { previous: caughtUp?.stored.state ?? s.timing?.state ?? null },
+  });
   return { result: { kind: "agreed" }, change: { statements, entries } };
 }
 
@@ -173,6 +374,6 @@ export function countHoneypot(db: D1Database, ts: string): Promise<D1Result> {
       `INSERT INTO honeypot_daily (day, hits) VALUES (?, 1)
        ON CONFLICT (day) DO UPDATE SET hits = hits + 1`,
     )
-    .bind(ts.slice(0, 10))
+    .bind(utcDay(ts))
     .run();
 }

@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import { DOCS, type DocId, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
 import { copy } from "../../copy";
+import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
 import { isolateCache, joinApp } from "../../lib/github-app";
 import { projectsSha256 } from "../../lib/projects";
@@ -12,6 +13,7 @@ import {
 } from "../../lib/publishing";
 import type { SignedIn } from "../../lib/session";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
+import { utcDateTime } from "../../lib/time";
 import { fill, Problem, page, versionLine } from "../../views/Layout";
 
 export const agreements = new Hono<SignedIn>();
@@ -20,23 +22,31 @@ function snapshotNow(c: Context<SignedIn>, doc: DocId): Promise<Snapshot> {
   return takeSnapshot(joinApp(c.env), doc, { now: new Date(), cache: isolateCache });
 }
 
-async function newestOf(db: D1Database, doc: DocId): Promise<StoredVersion | undefined> {
-  return (await newestVersions(db)).find((v) => v.doc_id === doc);
+/** The document's newest version, and how many people a material version would move. */
+async function stateOf(db: D1Database, doc: DocId) {
+  const [versions, moves] = await Promise.all([
+    newestVersions(db),
+    countActive(db, new Date().toISOString()),
+  ]);
+  return { newest: versions.find((v) => v.doc_id === doc), moves };
 }
 
 /** The document's current source next to its newest version, and the form to publish it. */
-function checkPage(doc: DocId, snap: Snapshot, newest: StoredVersion | undefined, moved = false) {
+function checkPage(
+  doc: DocId,
+  snap: Snapshot,
+  { newest, moves }: { newest: StoredVersion | undefined; moves: number },
+  moved = false,
+) {
   const { repo } = DOCS[doc].source;
   const commit = <code>{snap.commit.slice(0, 7)}</code>;
-  // Minutes matter here: they show whether pycal.org has had time to deploy the commit.
-  const date = new Date(snap.committedAt).toISOString().slice(0, 16).replace("T", " ");
   return page(
     copy.admin.title,
     <>
       {moved && <Problem message={copy.admin.moved} />}
       <h1>{copy.docNames[doc]}</h1>
       <p>
-        {fill(copy.admin.source, { repo, commit, date })}
+        {fill(copy.admin.source, { repo, commit, date: utcDateTime(snap.committedAt) })}
         {newest && newest.source_commit !== snap.commit && (
           <>
             {" "}
@@ -63,6 +73,7 @@ function checkPage(doc: DocId, snap: Snapshot, newest: StoredVersion | undefined
                 <input type="radio" id="material" name="kind" value="material" />{" "}
                 <label for="material">{copy.admin.material}</label>
               </p>
+              <p>{fill(copy.admin.materialMoves, { count: moves })}</p>
             </fieldset>
           )}
           <button type="submit">
@@ -109,8 +120,8 @@ agreements.get(PATHS.admin, async (c) => {
 agreements.get(`${PATHS.admin}/:doc/check`, async (c) => {
   const doc = c.req.param("doc");
   if (!isDocId(doc)) return c.notFound();
-  const [snap, newest] = await Promise.all([snapshotNow(c, doc), newestOf(c.env.DB, doc)]);
-  return c.html(checkPage(doc, snap, newest));
+  const [snap, state] = await Promise.all([snapshotNow(c, doc), stateOf(c.env.DB, doc)]);
+  return c.html(checkPage(doc, snap, state));
 });
 
 // Publishes exactly what the admin checked: the source is read again, and a different
@@ -122,7 +133,7 @@ agreements.post(`${PATHS.admin}/:doc`, async (c) => {
   const body = await c.req.parseBody();
   const snap = await snapshotNow(c, doc);
   if (body.commit !== snap.commit || body.sha256 !== snap.sha256) {
-    return c.html(checkPage(doc, snap, await newestOf(db, doc), true), 409);
+    return c.html(checkPage(doc, snap, await stateOf(db, doc), true), 409);
   }
   const githubId = c.var.githubId;
   const ts = new Date().toISOString();
@@ -131,6 +142,6 @@ agreements.post(`${PATHS.admin}/:doc`, async (c) => {
     decidePublish(db, request, results),
   );
   if (outcome.kind === "unchanged")
-    return c.html(checkPage(doc, snap, await newestOf(db, doc)), 409);
+    return c.html(checkPage(doc, snap, await stateOf(db, doc)), 409);
   return c.redirect(PATHS.admin, 303);
 });

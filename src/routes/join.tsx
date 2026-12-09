@@ -1,5 +1,5 @@
 import { type Context, Hono } from "hono";
-import { DOCS, PATHS, REQUIRED_DOCS } from "../config";
+import { agreementPath, DOCS, PATHS, REQUIRED_DOCS } from "../config";
 import { copy } from "../copy";
 import {
   type AgreeOutcome,
@@ -37,7 +37,7 @@ function joinPage(versions: CurrentVersion[], problem?: ProblemProps) {
       <ul>
         {versions.map((v) => (
           <li>
-            <a href={`/agreements/${v.doc_id}/v/${v.version}`}>{copy.docNames[v.doc_id]}</a>:{" "}
+            <a href={agreementPath(v.doc_id, v.version)}>{copy.docNames[v.doc_id]}</a>:{" "}
             {versionLine(v)}
           </li>
         ))}
@@ -79,7 +79,7 @@ export const join = new Hono<SignedIn>();
 join.use(PATHS.join, requireSession);
 
 join.get(PATHS.join, async (c) =>
-  respond(c, agreePage(await readStanding(c.env.DB, c.var.githubId))),
+  respond(c, agreePage(await readStanding(c.env.DB, c.var.githubId, new Date().toISOString()))),
 );
 
 join.post(PATHS.join, async (c) => {
@@ -96,7 +96,7 @@ join.post(PATHS.join, async (c) => {
     ticked: body.agree !== undefined,
     shown: [body.version ?? []].flat().filter((v) => typeof v === "string"),
   };
-  const outcome = await withAudit(db, ts, standingReads(db, githubId), (results) =>
+  const outcome = await withAudit(db, ts, standingReads(db, githubId, ts), (results) =>
     decideAgreement(db, githubId, form, standing(results), ts),
   );
   return respond(c, outcome);

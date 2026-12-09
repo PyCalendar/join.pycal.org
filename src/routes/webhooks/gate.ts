@@ -12,6 +12,7 @@ import {
 } from "../../lib/gate";
 import { GitHubError } from "../../lib/github";
 import { isolateCache } from "../../lib/github-app";
+import { utcDay } from "../../lib/time";
 
 export const gateWebhook = new Hono<{ Bindings: Env }>();
 
@@ -72,7 +73,7 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
   const db = c.env.DB;
   const now = new Date();
   const ts = now.toISOString();
-  const day = ts.slice(0, 10);
+  const day = utcDay(ts);
   const delivery = countDelivery(db, day, body.byteLength);
   if (item !== null) {
     // GitHub shows a failed delivery and can send it again, so nothing is counted on a failure.

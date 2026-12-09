@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { escapeToBuffer } from "hono/utils/html";
@@ -6,12 +7,28 @@ import { type DocId, ORG, REQUIRED_DOCS } from "../src/config";
 import type { AuditRow } from "../src/lib/audit";
 import { API_BASE } from "../src/lib/github";
 import { createSession } from "../src/lib/session";
+import { DAY_MS } from "../src/lib/time";
+import { PLACEHOLDER } from "../src/views/Layout";
 
 export const NOW = "2026-12-03T12:00:00Z";
+/** A time before anything in a test happened. */
+export const LONG_AGO = "2000-01-01T00:00:00.000Z";
 export const ORIGIN = env.PUBLIC_ORIGIN;
+
+/** A person who agrees to the rules in tests. */
+export const PERSON_ID = 4242;
+/** An owner of the org on the admin list of tests. */
+export const ADMIN_ID = 7001;
+
+export const iso = (ms: number) => new Date(ms).toISOString();
 
 export function settingValue(key: string) {
   return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
+}
+
+/** How long grace lasts, from the `grace_days` setting. */
+export async function graceMs() {
+  return Number(await settingValue("grace_days")) * DAY_MS;
 }
 
 export function count(table: string) {
@@ -83,6 +100,17 @@ export function ownerCheck(githubId: number, membership: Route): Record<string, 
   };
 }
 
+/** Every source file of the site, as text. */
+export const SOURCES = Object.values(
+  import.meta.glob<string>("../src/**/*", { query: "?raw", import: "default", eager: true }),
+);
+
+/** Checks D1 work kept to plan 3.8: at most 3 round trips and 50 statements. */
+export function expectD1Budget(counts: D1Counts) {
+  expect(counts.roundTrips).toBeLessThanOrEqual(3);
+  expect(counts.statements).toBeLessThanOrEqual(50);
+}
+
 /** How much D1 work a request did: round trips, and statements across them. */
 export interface D1Counts {
   roundTrips: number;
@@ -148,10 +176,13 @@ export async function expectAppendOnly(table: string, column: string) {
   await expect(run(`DELETE FROM ${table}`)).rejects.toThrow(/append-only/);
 }
 
-export interface VersionColumns {
+interface VersionColumns {
   /** Version 1 is material by default; later versions are minor. */
   material?: boolean;
-  /** Set by default exactly when a later version is material. */
+  /**
+   * Set by default exactly when a later version is material: `resign_days` from the
+   * real clock, so the window is open whenever the test runs.
+   */
   deadline?: string | null;
   projectsSha?: string | null;
 }
@@ -160,12 +191,15 @@ export interface VersionColumns {
 export async function insertDocVersion(
   doc: string,
   version: number,
-  {
-    material = version === 1,
-    deadline = material && version > 1 ? NOW : null,
-    projectsSha = null,
-  }: VersionColumns = {},
+  { material = version === 1, deadline, projectsSha = null }: VersionColumns = {},
 ) {
+  const resignDays = Number(await settingValue("resign_days"));
+  const due =
+    deadline !== undefined
+      ? deadline
+      : material && version > 1
+        ? iso(Date.now() + resignDays * DAY_MS)
+        : null;
   const { meta } = await env.DB.prepare(
     `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
        content_sha256, html, min_read_seconds, material, resign_deadline, published_at,
@@ -178,7 +212,7 @@ export async function insertDocVersion(
       `sha-${doc}-${version}`,
       `<p>${doc} v${version}</p>`,
       Number(material),
-      deadline,
+      due,
       NOW,
       projectsSha,
     )
@@ -202,22 +236,68 @@ export async function signIn(githubId: number) {
   return `__Host-session=${await createSession(env.DB, githubId, new Date())}`;
 }
 
-/** Adds subject 1 for `githubId`, as if they had agreed before. */
-export function addSubject(githubId: number, pid = "p1") {
+/** Adds subject `id` (pid `p<id>`) for `githubId`, as if they had agreed before. */
+export function addSubject(githubId: number, id = 1) {
   return env.DB.prepare(
-    "INSERT INTO subjects (id, github_id, user_key, pid, created_at) VALUES (1, ?, x'00', ?, ?)",
-  ).bind(githubId, pid, NOW);
+    "INSERT INTO subjects (id, github_id, user_key, pid, created_at) VALUES (?, ?, x'00', ?, ?)",
+  ).bind(id, githubId, `p${id}`, NOW);
 }
 
-/** Signs each of `versionIds` for subject 1. */
-export function signVersions(versionIds: number[]) {
-  return env.DB.batch(
-    versionIds.map((id) =>
-      env.DB.prepare(
-        "INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (1, ?, ?)",
-      ).bind(id, NOW),
-    ),
+/** The statements signing each of `versionIds` for subject `subjectId` at `signedAt`. */
+export function signatureRows(versionIds: number[], subjectId = 1, signedAt = NOW) {
+  return versionIds.map((id) =>
+    env.DB.prepare(
+      "INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (?, ?, ?)",
+    ).bind(subjectId, id, signedAt),
   );
+}
+
+/** Signs each of `versionIds` for subject `subjectId` at `signedAt`. */
+export function signVersions(versionIds: number[], subjectId = 1, signedAt = NOW) {
+  return env.DB.batch(signatureRows(versionIds, subjectId, signedAt));
+}
+
+/** A membership for subject `subjectId`, in `state` since long ago. */
+export function addMembership(subjectId: number, state: string, reason: string | null = null) {
+  return env.DB.prepare(
+    "INSERT INTO memberships (subject_id, state, state_since, removed_reason) VALUES (?, ?, ?, ?)",
+  ).bind(subjectId, state, LONG_AGO, reason);
+}
+
+/** Subject `subjectId`'s membership row. */
+export function membership(subjectId = 1) {
+  return env.DB.prepare(
+    "SELECT state, state_since, deadline_at, removed_reason FROM memberships WHERE subject_id = ?",
+  )
+    .bind(subjectId)
+    .first<{
+      state: string;
+      state_since: string;
+      deadline_at: string | null;
+      removed_reason: string | null;
+    }>();
+}
+
+/** The pid of `githubId`'s subject. */
+export function pidOf(githubId: number) {
+  return env.DB.prepare("SELECT pid FROM subjects WHERE github_id = ?")
+    .bind(githubId)
+    .first<string>("pid");
+}
+
+/** A copy string with its `{name}` placeholders filled, as text. */
+export function filled(template: string, slots: Record<string, string | number>) {
+  return template.replace(PLACEHOLDER, (all, name: string) =>
+    name in slots ? String(slots[name]) : all,
+  );
+}
+
+/** Version 1 of everything, and `githubId` signed in and agreed to it through /join. */
+export async function agree(githubId: number) {
+  const ids = await publishAll();
+  const cookie = await signIn(githubId);
+  expect((await post("/join", agreeForm(ids), cookie)).status).toBe(303);
+  return { ids, cookie };
 }
 
 /** The whole audit log in chain order. */

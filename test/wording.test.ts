@@ -2,7 +2,18 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { copy } from "../src/copy";
-import { agreeForm, get, post, publishAll, signIn } from "./helpers";
+import { DAY_MS } from "../src/lib/time";
+import {
+  agreeForm,
+  get,
+  graceMs,
+  insertDocVersion,
+  iso,
+  post,
+  publishAll,
+  SOURCES,
+  signIn,
+} from "./helpers";
 
 // Plan 3.14: public copy is about agreeing to the rules, never about members or a team.
 const MEMBER_WORDING =
@@ -32,6 +43,17 @@ async function renderedPages() {
     await get("/agreements/contributor-terms"),
     await get("/agreements/coc/v/1"),
   ];
+  // The window to agree again, then grace, then a lapse: the earliest deadline applies.
+  const changes: [string, number, string | null][] = [
+    ["coc", DAY_MS, null],
+    ["ai-policy", -DAY_MS, null],
+    ["contributor-terms", -(await graceMs()) - DAY_MS, "projects-sha"],
+  ];
+  for (const [doc, offset, projectsSha] of changes) {
+    const deadline = iso(Date.now() + offset);
+    await insertDocVersion(doc, 2, { material: true, deadline, projectsSha });
+    responses.push(await get("/status", cookie));
+  }
   return Promise.all(responses.map((r) => r.text()));
 }
 
@@ -45,11 +67,8 @@ describe("wording", () => {
   });
 
   it("leaves no trace of the old document id in the code or the schema", () => {
-    const sources = Object.values(
-      import.meta.glob<string>("../src/**/*", { query: "?raw", import: "default", eager: true }),
-    );
     const schema = env.TEST_MIGRATIONS.flatMap((m) => m.queries);
-    expect(sources.length).toBeGreaterThan(0);
-    for (const text of [...sources, ...schema]) expect(text).not.toContain("membership-terms");
+    expect(SOURCES.length).toBeGreaterThan(0);
+    for (const text of [...SOURCES, ...schema]) expect(text).not.toContain("membership-terms");
   });
 });

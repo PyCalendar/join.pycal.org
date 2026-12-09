@@ -15,6 +15,7 @@ import {
 describe("schema", () => {
   it("seeds the published settings", async () => {
     expect(await settingValue("resign_days")).toBe("30");
+    expect(await settingValue("grace_days")).toBe("7");
   });
 
   it("enforces foreign keys, so erasing a subject removes its signatures", async () => {

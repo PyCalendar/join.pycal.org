@@ -17,6 +17,11 @@ routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 [assets]
 directory = "public"
 
+# The site's only cron (plan 3.20). The free plan allows 5 per account, shared with
+# other projects, so later jobs join this one's handler (src/cron/index.ts).
+[triggers]
+crons = ["17 * * * *"]
+
 [observability]
 enabled = false
 

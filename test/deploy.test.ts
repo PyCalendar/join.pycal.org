@@ -118,6 +118,12 @@ describe("wrangler.toml", () => {
     expect(wranglerToml).not.toMatch(/^keep_vars\s*=\s*true/m);
   });
 
+  it("has exactly one cron, the hourly one every job shares", () => {
+    expect([...wranglerToml.matchAll(/^crons = (.*)$/gm)].map((m) => m[1])).toEqual([
+      '["17 * * * *"]',
+    ]);
+  });
+
   it("is pinned to our account and a real database", () => {
     expect(tomlValue("account_id")).toBe(ACCOUNT_ID);
     const databaseId = tomlValue("database_id") ?? "";

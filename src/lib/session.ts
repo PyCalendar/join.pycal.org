@@ -75,6 +75,11 @@ export const requireSession = createMiddleware<SignedIn>(async (c, next) => {
   await next();
 });
 
+/** Deletes sessions expired at `now`, which still hold a GitHub id (plan 3.20). */
+export function purgeSessions(db: D1Database, now: string): Promise<D1Result> {
+  return db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
+}
+
 /** Deletes the request's session, if any, and clears its cookie. */
 export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void> {
   const sid = getHostCookie(c, COOKIE);

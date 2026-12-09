@@ -40,8 +40,16 @@ export const copy = {
   status: {
     title: "Your agreement",
     agreed: "You've agreed to the rules. You can contribute to every PCE project.",
+    resign:
+      "The rules have changed. Please agree to the new versions by {date} to keep contributing.",
+    grace:
+      "The date to agree to the new versions has passed. Please agree by {date} to keep contributing.",
     notAgreed: "You haven't agreed to the current rules yet.",
+    lapsed: "You haven't agreed to the current rules. Agree to them to contribute again.",
     agreeLink: "Agree to the rules",
+    newVersion: "{doc}, version {version}",
+    signedTitle: "What you agreed to",
+    signed: "{doc}: you agreed to version {version} on {date}.",
     signOut: "Sign out",
   },
   projects: {
@@ -61,7 +69,7 @@ export const copy = {
     check: "Check the source",
     projectsChanged:
       "The project list changed since the contributor terms were last published. Publish a new version of them.",
-    source: "Source: {repo} at commit {commit}, committed {date} UTC",
+    source: "Source: {repo} at commit {commit}, committed {date}",
     compare: "See what changed on GitHub",
     unchanged: "This is the same text as version {version}, so there's nothing to publish.",
     moved: "The source changed after you checked it. This is its text now.",
@@ -69,6 +77,8 @@ export const copy = {
     kind: "What kind of change is this?",
     minor: "Minor: people who agreed to an earlier version don't need to agree again",
     material: "Material: everyone agrees to this version again",
+    materialMoves:
+      "Publishing it as material starts the window to agree again for {count} of the people who have agreed.",
     publish: "Publish version {version}",
   },
   // Admin-only: the gate's page.
@@ -96,8 +106,8 @@ export const copy = {
       observed: "Would close",
       skipped_transfer: "Transferred, skipped",
     } satisfies Record<Outcome, string>,
-    count: "{outcome}: {today} today, {week} in the last 7 days",
-    deliveries: "Deliveries in the last 7 days: {events}. The largest was {bytes} bytes.",
+    count: "{outcome}: {today} today, {week} in the last {days} days",
+    deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That mode can't be set yet.",
     notGateable: "This repo isn't one of the PyCalendar projects, so it stays off.",
   },

@@ -1,13 +1,13 @@
 import { createMiddleware } from "hono/factory";
-import { PATHS } from "../config";
 import { copy } from "../copy";
-import { page } from "../views/Layout";
+import { agreeLink, page } from "../views/Layout";
 import { hasAgreed, readStanding } from "./agreement";
 import { isOrgOwner, isolateCache, joinApp } from "./github-app";
 import { type SignedIn, toSignIn } from "./session";
+import { HOUR_MS } from "./time";
 
 /** Admin pages need a sign-in this recent (plan 3.16). */
-export const FRESH_SIGN_IN_MS = 2 * 60 * 60 * 1000;
+export const FRESH_SIGN_IN_MS = 2 * HOUR_MS;
 
 /** A part of the admin pages: where it starts, and the title its pages carry. */
 export interface AdminSection {
@@ -32,13 +32,13 @@ export function requireAdmin({ home, title }: AdminSection) {
       return toSignIn(c, c.req.method === "GET" ? c.req.path : home);
     }
     const githubId = c.var.githubId;
-    const s = await readStanding(c.env.DB, githubId);
+    const s = await readStanding(c.env.DB, githubId, now.toISOString());
     if (s.versions !== null && !hasAgreed(s)) {
       return c.html(
         page(
           title,
           <p>
-            {copy.admin.notAgreed} <a href={PATHS.join}>{copy.status.agreeLink}</a>
+            {copy.admin.notAgreed} {agreeLink}
           </p>,
         ),
         403,
