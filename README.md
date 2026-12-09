@@ -1,8 +1,8 @@
 # join.pycal.org
 
-Contributor agreements for the [Python Calendaring Ecosystem](https://pycal.org).
+Contributor agreements for the [Python Calendaring Ecosystem](https://pycal.org/).
 
-People sign in with GitHub and agree to the pycal.org Code of Conduct, the AI policy and the contributor terms. New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Anyone else's are closed with a short note pointing here.
+People sign in with GitHub and agree to the pycal.org [Code of Conduct](https://pycal.org/code-of-conduct/), the [AI policy](https://pycal.org/ai-policy/) and the [contributor terms](content/contributor-terms.html). New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Anyone else's are closed with a short note pointing here.
 
 It runs on Cloudflare Workers with a D1 database, on the free plan.
 
@@ -15,15 +15,18 @@ npm install
 pre-commit install   # line endings, whitespace and JSON/YAML checks on every commit
 npm test             # tests run in the Workers runtime against a local D1 database
 npm run check        # lint, typecheck and tests, as CI runs them
+npx wrangler d1 migrations apply DB --local
 npm run dev          # local server with a local database
 ```
 
-Signing in locally uses the PyCal Sign-in GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `GITHUB_CLIENT_ID`, a client secret as `GITHUB_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
+The `wrangler d1 migrations apply` line sets up the local database. Run it again after pulling a new migration.
 
-The admin pages publish new versions of the agreements. They're open to the GitHub ids in `ADMIN_GITHUB_IDS` who also own the PyCalendar org. They read the documents' sources through the PyCal Join GitHub App, whose client id and installation id are `JOIN_APP_CLIENT_ID` and `JOIN_INSTALLATION_ID` in `wrangler.toml`. Its private key goes in `.dev.vars` as `JOIN_APP_PRIVATE_KEY`, in PKCS#8 form: GitHub's download is PKCS#1, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
+Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-in) GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `GITHUB_CLIENT_ID`, a client secret as `GITHUB_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
 
-Contributions follow the [PCE AI policy](https://pycal.org/ai-policy) and the [Code of Conduct](https://pycal.org/code-of-conduct).
+The admin pages publish new versions of the agreements. They're open to the owners of the PyCalendar org on GitHub, checked live, who have agreed to the rules and signed in recently. They read the documents' sources through the PyCal Join GitHub App. Put its `JOIN_APP_CLIENT_ID`, its `JOIN_INSTALLATION_ID` and its private key as `JOIN_APP_PRIVATE_KEY` in `.dev.vars`. The Workers runtime only reads keys in `PKCS#8` form, which start with `-----BEGIN PRIVATE KEY-----`. GitHub's download is `PKCS#1` and starts with `-----BEGIN RSA PRIVATE KEY-----`, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
+
+Contributions to this repository follow the same Code of Conduct and AI policy.
 
 ## License
 
-[GNU Affero General Public License v3.0](LICENSE).
+[GNU Affero General Public License v3.0 only](LICENSE).
