@@ -1,6 +1,6 @@
 import type { Clause, DocId, Kind } from "./config";
 import type { CancelReason } from "./lib/enforce";
-import type { InstallStatus, Mode, Outcome } from "./lib/gate";
+import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 
 /** A `{name}` placeholder in a copy string. */
 export const PLACEHOLDER = /\{([a-z-]+)\}/g;
@@ -68,6 +68,8 @@ export const copy = {
     appeal: "If you think a decision about you is wrong, write to {email}.",
     keepTitle: "What we keep",
     keep: "We keep your GitHub account's numeric id, which versions you agreed to and when, and whether your agreement is current. We don't keep your email address, your IP address or any analytics. Actions are recorded in a log that refers to you by a random code. To ask what we hold or to have it deleted, write to {email}.",
+    alerts:
+      "Maintainers get alerts about PyCal Gate in a private chat room. They contain counts and links to public items, never who opened them.",
   },
   contact: {
     title: "Contact",
@@ -165,6 +167,41 @@ export const copy = {
     materialMoves:
       "Publishing it as material starts the window to agree again for {count} of the people who have agreed.",
     publish: "Publish version {version}",
+  },
+  // Admin-only: what the alert bot posts in the maintainers' room (plan 3.23), and the admin
+  // pages' notes about it.
+  alerts: {
+    closeFailed: "PyCal Gate couldn't close {item} after {attempts} tries. {link}",
+    override: "A maintainer reopened {item}, which PyCal Gate had closed.",
+    installationLost:
+      "PyCal Gate was {action}, so the gate is off on these repos ({count}): {repos}. {link}",
+    installationAdded: "PyCal Gate was {action} on these repos ({count}): {repos}. {link}",
+    installationUnknown:
+      "PyCal Gate was installed on repos that aren't PyCalendar projects, so it ignores them: {repos}.",
+    test: "A test notice from join.pycal.org.",
+    actions: {
+      created: "installed",
+      added: "installed",
+      unsuspend: "unsuspended",
+      suspend: "suspended",
+      deleted: "removed",
+      removed: "removed",
+    } satisfies Record<InstallAction, string>,
+    digest: {
+      title: "Daily summary from join.pycal.org",
+      // Counts use the gate page's outcome names, and this for overrides.
+      gate: "PyCal Gate yesterday:",
+      nothingNew: "nothing new.",
+      overridden: "Reopened by a maintainer",
+      agreements:
+        "Agreements to renew: {resign} in their window, {grace} in grace. Lapsed in the last day: {lapsed}.",
+      ops: "Closes that failed in the last day: {failed}. Waiting to be sent: {queued}.",
+      honeypot: "Bot traps on the agree form yesterday: {hits}.",
+    },
+    unset: "Matrix isn't set up, so alerts aren't sent.",
+    broken:
+      "Matrix alerts have been failing since {date}. Give the bot a new token, then send a test notice.",
+    testButton: "Send a test notice",
   },
   // Admin-only: the gate's page.
   gate: {

@@ -5,6 +5,7 @@ import type { Decision } from "./audit";
 import type { Item } from "./gate";
 import { API_BASE, apiHeaders, call, GitHubError } from "./github";
 import { type Clock, gateInstallation, installationToken, itemWrites } from "./github-app";
+import { ALERT_MAX_AGE_MS } from "./matrix";
 import { ensureSubject, pidOf, pidRead } from "./subjects";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time";
 
@@ -15,6 +16,12 @@ export const GATE_ACTOR = "system:gate";
 const OP_LEASE_MS = 15 * MINUTE_MS;
 /** The wait before each retry, in hours. An op that fails once more after the last wait is failed. */
 export const BACKOFF_HOURS = [1, 2, 4, 8, 16] as const;
+
+/** Whether an op tried `attemptsBefore` times already fails for good if this try fails. */
+export function isLastTry(attemptsBefore: number, backoffHours: readonly number[] = BACKOFF_HOURS) {
+  return backoffHours[attemptsBefore] === undefined;
+}
+
 /** Ops the cron sends per run, keeping a run within the free plan's limits (plan 3.22, 2.3). */
 export const OPS_PER_RUN = 5;
 
@@ -68,22 +75,45 @@ export function leaseEnd(ts: string): string {
   return new Date(Date.parse(ts) + OP_LEASE_MS).toISOString();
 }
 
-export function queueAction(
+/** The outbox's kinds of op that are sent: closes, and alerts (plan 3.23). */
+export type OpKind = "gate_action" | "matrix_send";
+
+/**
+ * Queues an op of `kind` carrying `payload`, raised at `ts` and sent from `nextAt`. With
+ * `whileQueued`, only while that op is still queued.
+ */
+export function queueOp(
   db: D1Database,
-  action: GateAction,
-  nextAt: string,
+  kind: OpKind,
+  payload: object,
   ts: string,
+  nextAt = ts,
+  whileQueued?: number,
 ): D1PreparedStatement {
+  const guard =
+    whileQueued === undefined
+      ? ""
+      : " WHERE EXISTS (SELECT 1 FROM github_ops WHERE id = ?5 AND status = 'queued')";
   return db
     .prepare(
-      "INSERT INTO github_ops (kind, payload, next_at, created_at) VALUES ('gate_action', ?, ?, ?)",
+      `INSERT INTO github_ops (kind, payload, next_at, created_at) SELECT ?1, ?2, ?3, ?4${guard}`,
     )
-    .bind(JSON.stringify(action), nextAt, ts);
+    .bind(
+      kind,
+      JSON.stringify(payload),
+      nextAt,
+      ts,
+      ...(whileQueued === undefined ? [] : [whileQueued]),
+    );
 }
 
-/** A done op's payload: the repo and the item, which are public, and nothing about the person. */
-const REDACTED = `json_object('repo_id', json_extract(payload, '$.repo_id'),
-  'kind', json_extract(payload, '$.kind'), 'number', json_extract(payload, '$.number'))`;
+/**
+ * A done close's payload: the repo and the item, which are public, and nothing about the
+ * person. Alerts carry nothing about anyone (plan 3.23 e), so they keep theirs.
+ */
+const REDACTED = `CASE WHEN kind = 'gate_action' THEN json_object(
+  'repo_id', json_extract(payload, '$.repo_id'), 'kind', json_extract(payload, '$.kind'),
+  'number', json_extract(payload, '$.number')) ELSE payload END`;
 
 const SAME_ITEM = `kind = 'gate_action' AND status = 'queued'
   AND json_extract(payload, '$.repo_id') = ? AND json_extract(payload, '$.kind') = ?
@@ -94,6 +124,9 @@ export type CancelReason = "overridden" | "agreed" | "not-enforced";
 
 /** How `last_error` marks a cancelled op, before its reason. */
 const CANCELLED = "cancelled:";
+
+/** The condition for an op that failed on GitHub, not one that was cancelled. */
+export const FAILED_ON_GITHUB = `status = 'failed' AND last_error NOT LIKE '${CANCELLED}%'`;
 
 /** Why an op was cancelled, or null when it failed on GitHub. */
 export function cancelReason(lastError: string): CancelReason | null {
@@ -168,10 +201,9 @@ export function retryReads(db: D1Database, id: number, githubId: number) {
   return [
     db
       .prepare(
-        `SELECT 1 FROM github_ops
-         WHERE id = ? AND kind = 'gate_action' AND status = 'failed' AND last_error NOT LIKE ?`,
+        `SELECT 1 FROM github_ops WHERE id = ? AND kind = 'gate_action' AND ${FAILED_ON_GITHUB}`,
       )
-      .bind(id, `${CANCELLED}%`),
+      .bind(id),
     pidRead(db, githubId),
   ];
 }
@@ -217,10 +249,14 @@ export function gateComment(action: GateAction, variant: Variant, origin: string
   return variant === "first" ? `${lead}\n\n${t.why}` : lead;
 }
 
-/** What sending an op did: the comment it posted, if any, and why it stopped, if it did. */
+/**
+ * What sending an op did: what it left on the other side (a comment's or an event's id),
+ * if anything, why it stopped, if it did, and how long the other side asked it to wait.
+ */
 export interface Sent {
-  commentRef: string | null;
+  resultRef: string | null;
   error: string | null;
+  retryAfterMs?: number;
 }
 
 async function rest(token: string, method: string, path: string, body?: object) {
@@ -311,10 +347,10 @@ export async function sendAction(
       }
       await rest(token, "PUT", `${item}/lock`);
     }
-    return { commentRef: ref, error: null };
+    return { resultRef: ref, error: null };
   } catch (err) {
     if (!(err instanceof GitHubError)) throw err;
-    return { commentRef: ref, error: err.reason };
+    return { resultRef: ref, error: err.reason };
   }
 }
 
@@ -336,9 +372,35 @@ function opWhere(ref: OpRef, n: number): [string, number | string] {
 }
 
 /**
- * Records what a send did. A success confirms the op and keeps only its public ids. A
- * failure keeps the comment it posted and waits per BACKOFF_HOURS; after the last try
- * the op is failed, keeping its payload so an admin can retry it until it's purged.
+ * Takes up to `limit` due ops of `kind`, soonest first, and holds each until the lease
+ * ends, so neither another run nor a webhook sends it meanwhile. A webhook queues its op
+ * already held.
+ */
+export function claimDue(db: D1Database, kind: OpKind, now: string, limit: number) {
+  return db
+    .prepare(
+      `UPDATE github_ops SET next_at = ?1
+       WHERE id IN (
+         SELECT id FROM github_ops WHERE kind = ?2 AND status = 'queued' AND next_at <= ?3
+         ORDER BY next_at LIMIT ?4)
+       RETURNING id, payload, attempts, result_ref`,
+    )
+    .bind(leaseEnd(now), kind, now, limit);
+}
+
+/** An op the claim took, as it returns it. */
+export interface Claimed {
+  id: number;
+  payload: string;
+  attempts: number;
+  result_ref: string | null;
+}
+
+/**
+ * Records what a send did. A success confirms the op, and a close keeps only its public
+ * ids. A failure keeps what it left and waits per `backoffHours`, or as long as the other side
+ * asked; after the last try the op is failed, keeping its payload so an admin can retry
+ * it until it's purged.
  */
 export function settleOp(
   db: D1Database,
@@ -346,6 +408,7 @@ export function settleOp(
   attemptsBefore: number,
   sent: Sent,
   ts: string,
+  backoffHours: readonly number[] = BACKOFF_HOURS,
 ): D1PreparedStatement {
   if (sent.error === null) {
     const [where, value] = opWhere(ref, 3);
@@ -356,11 +419,11 @@ export function settleOp(
            result_ref = COALESCE(?2, result_ref), payload = ${REDACTED}
          WHERE ${where} AND status = 'queued'`,
       )
-      .bind(ts, sent.commentRef, value);
+      .bind(ts, sent.resultRef, value);
   }
-  const wait = BACKOFF_HOURS[attemptsBefore];
-  const failed = wait === undefined;
-  const nextAt = failed ? ts : new Date(Date.parse(ts) + wait * HOUR_MS).toISOString();
+  const failed = isLastTry(attemptsBefore, backoffHours);
+  const wait = sent.retryAfterMs ?? (backoffHours[attemptsBefore] ?? 0) * HOUR_MS;
+  const nextAt = failed ? ts : new Date(Date.parse(ts) + wait).toISOString();
   const [where, value] = opWhere(ref, 6);
   return db
     .prepare(
@@ -368,10 +431,13 @@ export function settleOp(
          first_sent_at = COALESCE(first_sent_at, ?4), result_ref = COALESCE(?5, result_ref)
        WHERE ${where} AND status = 'queued'`,
     )
-    .bind(failed ? "failed" : "queued", sent.error, nextAt, ts, sent.commentRef, value);
+    .bind(failed ? "failed" : "queued", sent.error, nextAt, ts, sent.resultRef, value);
 }
 
-/** Deletes what the gate no longer needs: old delivery GUIDs, items and finished ops (plan 3.22, 2.8). */
+/**
+ * Deletes what the gate no longer needs: old delivery GUIDs, items, and finished closes
+ * and alerts (plan 3.22, 2.8), and alerts that waited unsent past ALERT_MAX_AGE_MS.
+ */
 export async function purgeGate(db: D1Database, now: string): Promise<void> {
   const before = (days: number) => new Date(Date.parse(now) - days * DAY_MS).toISOString();
   await db.batch([
@@ -381,9 +447,10 @@ export async function purgeGate(db: D1Database, now: string): Promise<void> {
     db.prepare("DELETE FROM gate_items WHERE seen_at < ?").bind(before(KEPT_DAYS.items)),
     db
       .prepare(
-        `DELETE FROM github_ops WHERE kind = 'gate_action' AND (
-           (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1))`,
+        `DELETE FROM github_ops WHERE kind IN ('gate_action', 'matrix_send') AND (
+           (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1)
+           OR (kind = 'matrix_send' AND status = 'queued' AND created_at < ?2))`,
       )
-      .bind(before(KEPT_DAYS.ops)),
+      .bind(before(KEPT_DAYS.ops), new Date(Date.parse(now) - ALERT_MAX_AGE_MS).toISOString()),
   ]);
 }

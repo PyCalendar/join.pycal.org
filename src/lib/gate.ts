@@ -15,7 +15,7 @@ import {
   type GateAction,
   gateAction,
   leaseEnd,
-  queueAction,
+  queueOp,
   type Variant,
 } from "./enforce";
 import {
@@ -25,6 +25,7 @@ import {
   type InstallationState,
   type Repo,
 } from "./github-app";
+import { type Alert, alert, queueAlertsNow } from "./matrix";
 import { ensureSubject, pidOf, pidRead } from "./subjects";
 import { utcDay } from "./time";
 
@@ -56,7 +57,15 @@ export const OUTCOMES = [
 export type Outcome = (typeof OUTCOMES)[number];
 
 /** What the gate decided about an item it saw. The gate_items CHECK repeats this list. */
-export type ItemOutcome = "compliant" | "observed" | "closed" | "overridden" | "skipped_transfer";
+export const ITEM_OUTCOMES = [
+  "compliant",
+  "observed",
+  "closed",
+  "overridden",
+  "skipped_transfer",
+] as const;
+
+export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
 
 export interface Account {
   id: number;
@@ -310,7 +319,7 @@ export function queueClose(
   const comment: Variant | null = commented ? null : hasLapsed(author) ? "lapsed" : "first";
   const action = gateAction(item, comment);
   const statements = [
-    queueAction(db, action, nextAt, ts),
+    queueOp(db, "gate_action", action, ts, nextAt),
     ...(comment === null
       ? []
       : [
@@ -329,8 +338,16 @@ export function queueClose(
   return { statements, entry, action };
 }
 
-/** What handling an item event leaves to do after the write: the op to send now, if any. */
-export type Handled = GateAction | null;
+/** What handling an item event leaves to do after the write: the close and the alerts to send now. */
+export interface Handled {
+  action: GateAction | null;
+  alerts: Alert[];
+}
+
+/** A decision that leaves nothing to send. */
+function nothingToSend(): Handled {
+  return { action: null, alerts: [] };
+}
 
 /**
  * Decides a new item (plan 3.19 and 3.22): step 0a, then 2 (allowed bot), 3 (has
@@ -350,7 +367,7 @@ export async function handleNew(
   // Nothing to read for an item the gate never watches; a redelivery fails on its GUID.
   if (!isGateable(item.repo.full_name) || item.author.id === BOTS.self.id) {
     await db.batch(record);
-    return null;
+    return nothingToSend();
   }
   const canWriteNow = writeChecks(env, clock);
   return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
@@ -386,9 +403,10 @@ async function judge(
 
 /**
  * Decides a reopened item the gate closed (plan 3.22, 2.6). Only enforce looks at
- * reopens. A sender who can write overrides the gate: the item stays open and any close
- * still queued is cancelled. An author who has agreed by now keeps it open. Anyone else
- * gets it closed and locked again, without a second comment.
+ * reopens. A sender who can write overrides the gate: the item stays open, any close
+ * still queued is cancelled, and the room gets a notice (plan 3.23 a). An author who has
+ * agreed by now keeps it open. Anyone else gets it closed and locked again, without a
+ * second comment.
  */
 export function handleReopened(
   env: Env,
@@ -397,6 +415,8 @@ export function handleReopened(
   d: Delivery,
   clock: Clock,
 ): Promise<Handled> {
+  // Like observe, a repo the gate doesn't watch (step 0a) leaves nothing to record.
+  if (!isGateable(item.repo.full_name)) return Promise.resolve(nothingToSend());
   const db = env.DB;
   const record = deliveryStatements(db, d);
   const canWriteNow = writeChecks(env, clock);
@@ -417,6 +437,9 @@ export function handleReopened(
             action: "gate.overridden",
             data: { repo_id: item.repo.id, kind: item.kind, number: item.number },
           },
+          alerts: [
+            alert("override", { repo: item.repo.full_name, kind: item.kind, number: item.number }),
+          ],
         },
       };
     }
@@ -430,17 +453,21 @@ export function handleReopened(
   });
 }
 
-/** What a decision writes: plain statements, or an audited change and the op it queues, if any. */
+/**
+ * What a decision writes: plain statements, or an audited change with the op and the
+ * alerts it queues, if any.
+ */
 type Write =
   | { write: D1PreparedStatement[] }
   | {
-      audited: { statements: D1PreparedStatement[]; entry: AuditEntry };
+      audited: { statements: D1PreparedStatement[]; entry: AuditEntry; alerts?: Alert[] };
       action?: GateAction;
     };
 
 /**
  * Reads `reads` with the audit head, decides, and writes: an audited change in the
- * batch `withAudit` writes, anything else in one batch of its own. Returns the op to send.
+ * batch `withAudit` writes, with its alerts queued, anything else in one batch of its
+ * own. Returns the op and the alerts to send.
  */
 async function decideAndWrite(
   db: D1Database,
@@ -448,18 +475,25 @@ async function decideAndWrite(
   reads: D1PreparedStatement[],
   decide: (results: D1Result[]) => Promise<Write>,
 ): Promise<Handled> {
-  const plain = await withAudit(db, d.ts, reads, async (results) => {
+  const { write, handled } = await withAudit(db, d.ts, reads, async (results) => {
     const w = await decide(results);
     if ("audited" in w) {
+      const alerts = w.audited.alerts ?? [];
       return {
-        result: { write: [] as D1PreparedStatement[], action: w.action ?? null },
-        change: { statements: w.audited.statements, entries: [w.audited.entry] },
+        result: {
+          write: [] as D1PreparedStatement[],
+          handled: { action: w.action ?? null, alerts },
+        },
+        change: {
+          statements: [...w.audited.statements, ...queueAlertsNow(db, alerts, d.ts)],
+          entries: [w.audited.entry],
+        },
       };
     }
-    return { result: { write: w.write, action: null } };
+    return { result: { write: w.write, handled: nothingToSend() } };
   });
-  if (plain.write.length > 0) await db.batch(plain.write);
-  return plain.action;
+  if (write.length > 0) await db.batch(write);
+  return handled;
 }
 
 /** Counts an item for its UTC day. */
@@ -596,6 +630,27 @@ function touched({ action, installationId, repos }: InstallationChange, stored: 
   });
 }
 
+/**
+ * The alert for a change that touched `repos` (plan 3.23 a): urgent when the gate went
+ * off for them, a notice otherwise. Only project repos are named; others are counted.
+ */
+function installationAlert(action: InstallAction, repos: Repo[]): Alert {
+  return alert(TURNS_OFF.has(action) ? "installation_lost" : "installation_added", {
+    action,
+    count: repos.length,
+    repos: repos.map((r) => r.full_name).filter(isGateable),
+  });
+}
+
+/** A notice for repos an installation event adds that aren't projects, so the gate ignores them. */
+function unknownRepos(changes: InstallationChange[]): Alert[] {
+  const names = changes
+    .filter((c) => ADDS.has(c.action))
+    .flatMap((c) => (c.repos ?? []).map((r) => r.full_name))
+    .filter((n) => !isGateable(n));
+  return names.length === 0 ? [] : [alert("installation_unknown", { repos: names })];
+}
+
 function installationStatements(
   db: D1Database,
   changes: InstallationChange[],
@@ -604,9 +659,11 @@ function installationStatements(
 ) {
   const statements: D1PreparedStatement[] = [];
   const entries: Omit<AuditEntry, "actor">[] = [];
+  const alerts: Alert[] = [];
   for (const change of changes) {
     const repos = touched(change, stored);
     if (repos.length === 0) continue;
+    alerts.push(installationAlert(change.action, repos));
     const ids = JSON.stringify(repos.map((r) => r.id));
     if (ADDS.has(change.action)) {
       for (const r of repos) {
@@ -656,7 +713,7 @@ function installationStatements(
       },
     });
   }
-  return { statements, entries };
+  return { statements, entries, alerts };
 }
 
 /** Who reported an installation change: GitHub's event, or an admin's refresh. */
@@ -665,8 +722,11 @@ export type Reporter = "github" | { githubId: number };
 /**
  * Records installation changes in one audited write, together with `alongside`:
  * project repos added with every kind off, and repos removed or suspended turned off
- * (plan 3.19 d). `changes` is worked out from the stored repos, read in the same batch
- * as the chain head. Returns false, writing nothing, when nothing changes.
+ * (plan 3.19 d), each with its alert (plan 3.23 a). An event that adds repos which
+ * aren't projects also queues a notice; a refresh lists them every time, so it doesn't.
+ * `changes` is worked out from the stored repos, read in the same batch as the chain
+ * head. When nothing changes, `alongside` and any notice are written on their own.
+ * Returns the alerts to send.
  */
 export async function recordInstallations(
   db: D1Database,
@@ -674,23 +734,30 @@ export async function recordInstallations(
   by: Reporter,
   changes: (stored: StoredRepo[]) => InstallationChange[],
   alongside: D1PreparedStatement[] = [],
-): Promise<boolean> {
+): Promise<Alert[]> {
   const reads = [storedRepos(db), ...(by === "github" ? [] : [pidRead(db, by.githubId)])];
-  return withAudit(db, ts, reads, async ([storedResult, pidResult]) => {
+  const { alerts, plain } = await withAudit(db, ts, reads, async ([storedResult, pidResult]) => {
     const stored = (storedResult?.results ?? []) as unknown as StoredRepo[];
-    const { statements, entries } = installationStatements(db, changes(stored), stored, ts);
-    if (entries.length === 0) return { result: false };
+    const found = changes(stored);
+    const recorded = installationStatements(db, found, stored, ts);
+    const alerts = [...recorded.alerts, ...(by === "github" ? unknownRepos(found) : [])];
+    const queued = queueAlertsNow(db, alerts, ts);
+    if (recorded.entries.length === 0) {
+      return { result: { alerts, plain: [...alongside, ...queued] } };
+    }
     const admin =
       by === "github" ? null : await ensureSubject(db, by.githubId, pidOf(pidResult), ts);
     const actor = admin === null ? "github" : `pid:${admin.pid}`;
     return {
-      result: true,
+      result: { alerts, plain: [] },
       change: {
-        statements: [...(admin?.statements ?? []), ...statements, ...alongside],
-        entries: entries.map((e) => ({ ...e, actor })),
+        statements: [...(admin?.statements ?? []), ...recorded.statements, ...queued, ...alongside],
+        entries: recorded.entries.map((e) => ({ ...e, actor })),
       },
     };
   });
+  if (plain.length > 0) await db.batch(plain);
+  return alerts;
 }
 
 /**

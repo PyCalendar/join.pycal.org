@@ -23,6 +23,15 @@ export function projectsSha256(projects: Project[] = PROJECTS): Promise<string> 
   return sha256Hex(canonicalJson(canonical(projects)));
 }
 
+/**
+ * Whether the list in config differs from `stored`, the hash the newest contributor-terms
+ * version carries, so a new version should be published (plan 3.7 addendum). Nothing
+ * published yet means nothing to compare.
+ */
+export async function projectsChanged(stored: string | null): Promise<boolean> {
+  return stored !== null && stored !== (await projectsSha256());
+}
+
 /** The project list as it's shown below the contributor terms and stored with them. */
 export function projectListHtml(projects: Project[] = PROJECTS): string {
   return String(

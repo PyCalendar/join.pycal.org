@@ -105,6 +105,7 @@ pages.get(PATHS.rules, async (c) => {
         <p>{fill(t.appeal, { email: emailLink })}</p>
         <h2>{t.keepTitle}</h2>
         <p>{fill(t.keep, { email: emailLink })}</p>
+        <p>{t.alerts}</p>
       </>,
     ),
   );

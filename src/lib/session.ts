@@ -10,7 +10,7 @@ const COOKIE = "session";
 export const LIFETIME_SECONDS = 8 * 60 * 60;
 
 // The helpers take any route context whose bindings are Env, with or without variables.
-type WithEnv = { Bindings: Env };
+export type WithEnv = { Bindings: Env };
 
 /** Stores a new session for a GitHub user and returns its id. D1 keeps only a hash of the id. */
 export async function createSession(db: D1Database, githubId: number, now: Date): Promise<string> {

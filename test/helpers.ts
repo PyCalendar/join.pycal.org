@@ -7,8 +7,10 @@ import { CONTACT_EMAIL, type DocId, KINDS, type Kind, ORG, REQUIRED_DOCS } from 
 import { PLACEHOLDER } from "../src/copy";
 import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
+import { type OpKind, queueOp } from "../src/lib/enforce";
 import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
+import type { Alert } from "../src/lib/matrix";
 import { createSession } from "../src/lib/session";
 import { DAY_MS } from "../src/lib/time";
 
@@ -65,14 +67,63 @@ export async function tablesHolding(value: number) {
 /** Answers one mocked request. */
 export type Route = (req: Request) => Response | Promise<Response>;
 
-/** Answers fetch from `routes`, keyed by "METHOD url"; any other request fails the test. */
+/**
+ * Answers fetch from `routes`, keyed by "METHOD url", or by "METHOD url-prefix*" for
+ * URLs that end in something random; any other request fails the test.
+ */
 export function mockFetch(routes: Record<string, Route>) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input, init);
-    const route = routes[`${req.method} ${req.url}`];
+    const key = `${req.method} ${req.url}`;
+    const route =
+      routes[key] ??
+      Object.entries(routes).find(([k]) => k.endsWith("*") && key.startsWith(k.slice(0, -1)))?.[1];
     if (route === undefined) throw new Error(`unexpected fetch ${req.method} ${req.url}`);
     return route(req);
   });
+}
+
+/** Matrix settings for tests that send alerts; the tests' Worker has none, so alerts are off. */
+export const MATRIX = {
+  MATRIX_HOMESERVER: "https://matrix.example.org",
+  MATRIX_ROOM_ID: "!room:example.org",
+  MATRIX_TOKEN: "test-matrix-token",
+};
+
+/** Where an alert is sent, up to its transaction id, as a mockFetch key. */
+export const MATRIX_SEND = `PUT ${MATRIX.MATRIX_HOMESERVER}/_matrix/client/v3/rooms/${encodeURIComponent(MATRIX.MATRIX_ROOM_ID)}/send/m.room.message/*`;
+
+/** The tests' bindings with Matrix set up, for calling a job directly. */
+export const MATRIX_ENV = { ...env, ...MATRIX };
+
+/** The alerts `spy` sent to the room. */
+export function matrixSends(spy: FetchSpy) {
+  return calledUrls(spy).filter((u) => u.startsWith(MATRIX.MATRIX_HOMESERVER));
+}
+
+/** Makes every op in the outbox due from `at`. */
+export function makeOpsDue(at: string) {
+  return env.DB.prepare("UPDATE github_ops SET next_at = ?").bind(at).run();
+}
+
+/** The room taking an alert. */
+export const matrixSent: Route = () => Response.json({ event_id: "$event" });
+
+/** The minute past each hour the cron runs, as wrangler.toml sets it. */
+const CRON_MINUTE = 17;
+
+/** Today's cron run at `hour` UTC. */
+export function cronRunAt(hour: number): string {
+  const d = new Date();
+  d.setUTCHours(hour, CRON_MINUTE, 0, 0);
+  return d.toISOString();
+}
+
+/** Queues `alerts`, raised now and already due. */
+export function queueDueAlerts(...alerts: Alert[]) {
+  return env.DB.batch(
+    alerts.map((a) => queueOp(env.DB, "matrix_send", a, new Date().toISOString(), LONG_AGO)),
+  );
 }
 
 export type FetchSpy = ReturnType<typeof mockFetch>;
@@ -110,6 +161,8 @@ export const SOURCES = Object.values(
 /** Plan 3.8's D1 budget per invocation, or per cron job (plan 3.22, 2.9). */
 export const D1_ROUND_TRIPS = 3;
 export const D1_STATEMENTS = 50;
+/** The free plan's external subrequests per invocation (plan F15). */
+export const SUBREQUESTS = 50;
 
 /** Checks D1 work kept to plan 3.8: at most 3 round trips and 50 statements. */
 export function expectD1Budget(counts: D1Counts) {
@@ -373,6 +426,24 @@ export async function agree(githubId: number) {
 export async function auditRows() {
   const { results } = await env.DB.prepare("SELECT * FROM audit_log ORDER BY seq").all<AuditRow>();
   return results;
+}
+
+/** The outbox's ops of `kind` in queue order, payloads parsed. */
+export async function outbox(kind: OpKind) {
+  const { results } = await env.DB.prepare(
+    "SELECT id, status, attempts, payload, result_ref, last_error, next_at FROM github_ops WHERE kind = ? ORDER BY id",
+  )
+    .bind(kind)
+    .all<{
+      id: number;
+      status: string;
+      attempts: number;
+      payload: string;
+      result_ref: string | null;
+      last_error: string | null;
+      next_at: string;
+    }>();
+  return results.map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
 }
 
 /** Copy as it appears in rendered HTML. */

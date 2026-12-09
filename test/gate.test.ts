@@ -46,6 +46,7 @@ import {
   iso,
   mockFetch,
   notFound,
+  outbox,
   ownerCheck,
   pidOf,
   post,
@@ -340,6 +341,13 @@ describe("installation events", () => {
       { installation_id: INSTALLATION, action: "created", repo_ids: [REPO.id] },
     ]);
     expect(github).not.toHaveBeenCalled();
+    expect((await outbox("matrix_send")).map((o) => o.payload)).toMatchObject([
+      {
+        template: "installation_added",
+        args: { action: "created", count: 1, repos: [REPO.full_name] },
+      },
+      { template: "installation_unknown", args: { repos: [NOT_A_PROJECT.full_name] } },
+    ]);
   });
 
   it("adds repos added to the installation, keeping the modes of repos it had", async () => {
@@ -360,7 +368,7 @@ describe("installation events", () => {
     [
       "removed",
       "installation_repositories",
-      installationEvent("removed", { repositories_removed: [REPO] }),
+      installationEvent("removed", { repositories_removed: [REPO, NOT_A_PROJECT] }),
     ],
   ])(
     "turns every kind off when the installation is %s, and records it",
@@ -374,6 +382,9 @@ describe("installation events", () => {
         action,
         repo_ids: [REPO.id],
       });
+      expect((await outbox("matrix_send")).map((o) => o.payload)).toMatchObject([
+        { template: "installation_lost", args: { action, count: 1, repos: [REPO.full_name] } },
+      ]);
     },
   );
 
@@ -396,6 +407,7 @@ describe("installation events", () => {
     await deliver("installation", installationEvent("created", { repositories: [REPO] }));
     expect(await auditRows()).toEqual([]);
     expect(await deliveries()).toMatchObject({ events: 3 });
+    expect(await outbox("matrix_send")).toEqual([]);
   });
 
   it("counts a delivery that changes something once, in the same write", async () => {

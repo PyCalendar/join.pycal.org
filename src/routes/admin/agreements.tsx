@@ -1,24 +1,24 @@
 import { type Context, Hono } from "hono";
 import { DOCS, type DocId, GITHUB_WEB, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
 import { copy } from "../../copy";
+import type { Admin } from "../../lib/admin";
 import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
 import { isolateCache, joinApp } from "../../lib/github-app";
-import { projectsSha256 } from "../../lib/projects";
+import { projectsChanged } from "../../lib/projects";
 import {
   decidePublish,
   newestVersions,
   publishReads,
   type StoredVersion,
 } from "../../lib/publishing";
-import type { SignedIn } from "../../lib/session";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
-import { fill, Problem, page, versionLine } from "../../views/Layout";
+import { AlertsBanner, fill, Problem, page, versionLine } from "../../views/Layout";
 
-export const agreements = new Hono<SignedIn>();
+export const agreements = new Hono<Admin>();
 
-function snapshotNow(c: Context<SignedIn>, doc: DocId): Promise<Snapshot> {
+function snapshotNow(c: Context<Admin>, doc: DocId): Promise<Snapshot> {
   return takeSnapshot(joinApp(c.env), doc, { now: new Date(), cache: isolateCache });
 }
 
@@ -89,15 +89,15 @@ function checkPage(
 
 agreements.get(PATHS.admin, async (c) => {
   const newest = await newestVersions(c.env.DB);
-  const listHash = await projectsSha256();
-  const listChanged = newest.some(
-    (v) => v.projects_sha256 !== null && v.projects_sha256 !== listHash,
+  const listChanged = await projectsChanged(
+    newest.find((v) => v.projects_sha256 !== null)?.projects_sha256 ?? null,
   );
   return c.html(
     page(
       copy.admin.title,
       <>
         <h1>{copy.admin.title}</h1>
+        <AlertsBanner trouble={c.var.alertsTrouble} />
         <p>{copy.admin.intro}</p>
         {listChanged && <p role="status">{copy.admin.projectsChanged}</p>}
         <ul>

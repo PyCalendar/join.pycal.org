@@ -2,33 +2,19 @@ import type { Env } from "../env";
 import { agreementReads, agreementsOf, hasAgreed } from "../lib/agreement";
 import {
   type CancelReason,
+  type Claimed,
   cancelOp,
+  claimDue,
   type GateAction,
-  leaseEnd,
+  isLastTry,
   OPS_PER_RUN,
+  queueOp,
   sendAction,
   settleOp,
 } from "../lib/enforce";
-import { type ItemRef, itemKey, modeKey } from "../lib/gate";
+import { type ItemRef, isGateable, itemKey, modeKey } from "../lib/gate";
 import type { Clock } from "../lib/github-app";
-
-/** An op the claim took, as it returns it. */
-interface Claimed {
-  id: number;
-  payload: string;
-  attempts: number;
-  result_ref: string | null;
-}
-
-/**
- * Takes up to `?3` due closes, soonest first, and holds each until `?1`, so neither
- * another run nor a webhook sends it meanwhile. A webhook queues its op already held.
- */
-const CLAIM = `UPDATE github_ops SET next_at = ?1
-  WHERE id IN (
-    SELECT id FROM github_ops WHERE kind = 'gate_action' AND status = 'queued' AND next_at <= ?2
-    ORDER BY next_at LIMIT ?3)
-  RETURNING id, payload, attempts, result_ref`;
+import { alert } from "../lib/matrix";
 
 /** The checks each op must still pass before it's sent: what may have changed since it was queued. */
 function recheckReads(db: D1Database, actions: GateAction[], now: string) {
@@ -51,15 +37,14 @@ function recheckReads(db: D1Database, actions: GateAction[], now: string) {
 /**
  * Sends the closes that are due (plan 3.22, 2.3): the webhook's that failed, and the
  * safety pass's. Each is checked again first, and dropped when its repo stopped
- * enforcing, its author has agreed or a maintainer reopened the item. Three D1 round
- * trips: the claim, the checks, and one write with every result. Returns how many it sent.
+ * enforcing or left the projects, its author has agreed or a maintainer reopened the item. A close that fails
+ * for the last time queues an urgent alert (plan 3.23 a), built only from the item, never
+ * from who opened it. Three D1 round trips: the claim, the checks, and one write with
+ * every result. Returns how many it sent.
  */
 export async function runOps(env: Env, now: string, clock: Clock): Promise<number> {
   const db = env.DB;
-  const { results: claimed } = await db
-    .prepare(CLAIM)
-    .bind(leaseEnd(now), now, OPS_PER_RUN)
-    .all<Claimed>();
+  const { results: claimed } = await claimDue(db, "gate_action", now, OPS_PER_RUN).all<Claimed>();
   if (claimed.length === 0) return 0;
   const ops = claimed.map((op) => ({ ...op, action: JSON.parse(op.payload) as GateAction }));
   const [modes, overrides, ...people] = await db.batch(
@@ -73,7 +58,8 @@ export async function runOps(env: Env, now: string, clock: Clock): Promise<numbe
   const overridden = new Set(((overrides?.results ?? []) as unknown as ItemRef[]).map(itemKey));
   const agreementOf = agreementsOf(people);
   const dropped = (a: GateAction): CancelReason | null => {
-    if (!enforced.has(modeKey(a))) return "not-enforced";
+    // A repo that left the projects isn't gated any more (step 0a).
+    if (!isGateable(a.full_name) || !enforced.has(modeKey(a))) return "not-enforced";
     if (overridden.has(itemKey(a))) return "overridden";
     return hasAgreed(agreementOf(a.author_id)) ? "agreed" : null;
   };
@@ -86,7 +72,21 @@ export async function runOps(env: Env, now: string, clock: Clock): Promise<numbe
       continue;
     }
     const result = await sendAction(env, op.action, op.result_ref, clock);
-    writes.push(settleOp(db, { id: op.id }, op.attempts, result, new Date().toISOString()));
+    const ts = new Date().toISOString();
+    if (result.error !== null && isLastTry(op.attempts)) {
+      const { full_name, kind, number } = op.action;
+      const failed = alert("close_failed", {
+        repo: full_name,
+        kind,
+        number,
+        attempts: op.attempts + 1,
+      });
+      // Before the settle, and only while the op is still queued: one cancelled while it
+      // was being sent didn't fail. Due from the run's start, so the run's alerts job,
+      // which claims against that time, sends it.
+      writes.push(queueOp(db, "matrix_send", failed, ts, now, op.id));
+    }
+    writes.push(settleOp(db, { id: op.id }, op.attempts, result, ts));
     if (result.error === null) sent++;
   }
   await db.batch(writes);

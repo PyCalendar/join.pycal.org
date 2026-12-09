@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import { isKind, itemUrl, KINDS, PATHS } from "../../config";
 import { copy } from "../../copy";
+import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
 import { cancelReason, decideRetry, type EndedOp, opsReads, retryReads } from "../../lib/enforce";
 import {
@@ -16,11 +17,12 @@ import {
   storedRepos,
 } from "../../lib/gate";
 import { canAct, gateRepos, isolateCache } from "../../lib/github-app";
-import type { SignedIn } from "../../lib/session";
+import { alert, decideTestAlert, matrixConfig, sendAlertsNow } from "../../lib/matrix";
+import { pidRead } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
-import { fill, Problem, page } from "../../views/Layout";
+import { AlertsBanner, fill, Problem, page } from "../../views/Layout";
 
-export const gate = new Hono<SignedIn>();
+export const gate = new Hono<Admin>();
 
 // Counts cover today and the days before it, this many in all.
 export const WEEK_DAYS = 7;
@@ -79,7 +81,7 @@ function opItem(op: EndedOp) {
   return <a href={itemUrl(op.full_name, op.kind, op.number)}>{`${op.full_name}#${op.number}`}</a>;
 }
 
-function refused(c: Context<SignedIn>, message: string, status: 400 | 409 = 400) {
+function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
   return c.html(
     page(
       copy.gate.title,
@@ -120,6 +122,7 @@ gate.get(PATHS.gate, async (c) => {
       copy.gate.title,
       <>
         <h1>{copy.gate.title}</h1>
+        <AlertsBanner trouble={c.var.alertsTrouble} />
         <p>{copy.gate.intro}</p>
         {repos.some((r) => r.status !== "installed") && (
           <p role="status">{copy.gate.installationChanged}</p>
@@ -223,6 +226,9 @@ gate.get(PATHS.gate, async (c) => {
         <form method="post" action={`${PATHS.gate}/refresh`}>
           <button type="submit">{copy.gate.refresh}</button>
         </form>
+        <form method="post" action={`${PATHS.gate}/test-alert`}>
+          <button type="submit">{copy.alerts.testButton}</button>
+        </form>
       </>,
     ),
   );
@@ -267,8 +273,26 @@ gate.post(`${PATHS.gate}/refresh`, async (c) => {
   const now = new Date();
   const found = await gateRepos(c.env, { now, cache: isolateCache });
   if (found === null) return refused(c, copy.gate.notInstalled);
-  await recordInstallations(c.env.DB, now.toISOString(), { githubId: c.var.githubId }, (stored) =>
-    refreshChanges(found, stored),
+  const alerts = await recordInstallations(
+    c.env.DB,
+    now.toISOString(),
+    { githubId: c.var.githubId },
+    (stored) => refreshChanges(found, stored),
   );
+  c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
+  return c.redirect(PATHS.gate, 303);
+});
+
+// Sends a test notice to the room straight away, audited as `matrix.test` (plan 3.23 c).
+// A success also clears the banner when alerts had stopped.
+gate.post(`${PATHS.gate}/test-alert`, async (c) => {
+  if (matrixConfig(c.env) === null) return refused(c, copy.alerts.unset, 409);
+  const db = c.env.DB;
+  const ts = new Date().toISOString();
+  const test = alert("test", {});
+  await withAudit(db, ts, [pidRead(db, c.var.githubId)], (results) =>
+    decideTestAlert(db, c.var.githubId, test, ts, results),
+  );
+  await sendAlertsNow(c.env, [test]);
   return c.redirect(PATHS.gate, 303);
 });

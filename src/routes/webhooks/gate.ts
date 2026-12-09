@@ -15,6 +15,7 @@ import {
 } from "../../lib/gate";
 import { GitHubError } from "../../lib/github";
 import { isolateCache } from "../../lib/github-app";
+import { sendAlertsNow } from "../../lib/matrix";
 
 export const gateWebhook = new Hono<{ Bindings: Env }>();
 
@@ -83,17 +84,17 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
   try {
     if (items !== null) {
       // GitHub shows a failed delivery and can send it again, so nothing is written on a failure.
-      const action =
+      const { action, alerts } =
         items.type === "new"
           ? await handleNew(c.env, items.item, d, clock)
           : await handleReopened(c.env, items.item, items.sender, d, clock);
       if (action !== null) c.executionCtx.waitUntil(sendQueued(c.env, action, clock));
+      c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
     } else if (install !== null) {
       // Recorded in the same write as the change, so a redelivery never records it twice.
       const record = deliveryStatements(db, d);
-      if (!(await recordInstallations(db, d.ts, "github", () => [install], record))) {
-        await db.batch(record);
-      }
+      const alerts = await recordInstallations(db, d.ts, "github", () => [install], record);
+      c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
     }
   } catch (err) {
     if (!isAlreadyHandled(err)) throw err;

@@ -1,16 +1,16 @@
 import { Hono } from "hono";
 import { PATHS } from "../../config";
 import { copy } from "../../copy";
-import { type AdminSection, requireAdmin } from "../../lib/admin";
+import { type Admin, type AdminSection, requireAdmin } from "../../lib/admin";
 import { GitHubError } from "../../lib/github";
-import { requireSession, type SignedIn } from "../../lib/session";
+import { requireSession } from "../../lib/session";
 import { HiddenEmailError } from "../../lib/snapshot";
 import { page } from "../../views/Layout";
 import { agreements } from "./agreements";
 import { gate } from "./gate";
 
 /** Every admin page, behind sign-in and the admin check. */
-export const admin = new Hono<SignedIn>();
+export const admin = new Hono<Admin>();
 
 const SECTIONS: AdminSection[] = [
   { home: PATHS.admin, title: copy.admin.title },

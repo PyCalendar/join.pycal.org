@@ -2,7 +2,8 @@ import { html } from "hono/html";
 import type { Child } from "hono/jsx";
 import { CONTACT_EMAIL, PATHS } from "../config";
 import { copy, PLACEHOLDER } from "../copy";
-import { utcDay } from "../lib/time";
+import type { AlertsTrouble } from "../lib/matrix";
+import { utcDateTime, utcDay } from "../lib/time";
 
 /** `items` on one line, with a dot between each. */
 export function withDots(items: Child[]): Child[] {
@@ -53,6 +54,16 @@ export const agreeLink = <a href={PATHS.join}>{copy.status.agreeLink}</a>;
 /** "Version 2, published 2026-12-09" for a published document version. */
 export function versionLine(v: { version: number; published_at: string }): Child[] {
   return fill(copy.version, { version: v.version, date: utcDay(v.published_at) });
+}
+
+/** Why alerts aren't reaching the room, at the top of an admin section's page (plan 3.23 c). */
+export function AlertsBanner({ trouble }: { trouble: AlertsTrouble }) {
+  if (trouble === null) return null;
+  const text =
+    trouble.kind === "unset"
+      ? copy.alerts.unset
+      : fill(copy.alerts.broken, { date: utcDateTime(trouble.since) });
+  return <p role="status">{text}</p>;
 }
 
 export interface ProblemProps {

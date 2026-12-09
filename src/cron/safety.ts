@@ -23,8 +23,8 @@ import { DAY_MS, MINUTE_MS, utcDay } from "../lib/time";
 const NODES_PER_KIND = 10;
 /** Live permission checks per run; items past them wait for the next run. */
 export const LIVE_CHECKS = 5;
-/** The pass's share of the cron's D1 statements, reads included (plan 3.22 addendum A). */
-export const SAFETY_STATEMENTS = 16;
+/** The pass's share of the cron's D1 statements, reads included (plan 3.22 addendum A, 3.23 b). */
+export const SAFETY_STATEMENTS = 12;
 /**
  * Items younger than this are left to their webhook, which arrives within seconds
  * (F31, F61), so the pass and the webhook never judge one item at once.

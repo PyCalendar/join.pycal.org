@@ -233,10 +233,10 @@ describe("the timers job", () => {
   });
 
   it("pages through more transitions than one run stores", async () => {
-    await materialChange(deadline, TIMERS_PER_RUN + 5);
+    await materialChange(deadline, TIMERS_PER_RUN + 1);
     const now = iso(T0 + HOUR_MS);
     expect(await runTimers(env.DB, now)).toBe(TIMERS_PER_RUN);
-    expect(await runTimers(env.DB, now)).toBe(5);
+    expect(await runTimers(env.DB, now)).toBe(1);
     expect(await runTimers(env.DB, now)).toBe(0);
   });
 

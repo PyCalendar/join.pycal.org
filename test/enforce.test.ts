@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOTS, itemUrl, type Kind, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
+import { ALERTS_PER_RUN, DIGEST_HOUR, runAlerts } from "../src/cron/alerts";
 import { runOps } from "../src/cron/ops";
 import { LIVE_CHECKS, runSafety, SAFETY_STATEMENTS, WEBHOOK_GRACE_MS } from "../src/cron/safety";
 import { TIMERS_PER_RUN } from "../src/cron/timers";
@@ -10,18 +11,21 @@ import { withAudit } from "../src/lib/audit";
 import { sha256Hex } from "../src/lib/crypto";
 import {
   BACKOFF_HOURS,
+  cancelOp,
   GATE_ACTOR,
   gateAction,
   KEPT_DAYS,
   leaseEnd,
   OPS_PER_RUN,
   purgeGate,
+  queueOp,
   SAFETY_WINDOW_DAYS,
   type Variant,
 } from "../src/lib/enforce";
-import type { Item } from "../src/lib/gate";
+import { ITEM_OUTCOMES, type Item, type ItemOutcome, seeItem } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache } from "../src/lib/github-app";
+import { ALERT_BACKOFF_HOURS, ALERT_MAX_AGE_MS, alert, BROKEN_KEY } from "../src/lib/matrix";
 import { DAY_MS, HOUR_MS, MINUTE_MS, utcDateTime } from "../src/lib/time";
 import {
   AUTHOR,
@@ -51,6 +55,7 @@ import {
   calledRequests,
   calledUrls,
   countingD1,
+  cronRunAt,
   D1_STATEMENTS,
   escaped,
   expectD1Budget,
@@ -59,13 +64,23 @@ import {
   insertDocVersion,
   iso,
   LONG_AGO,
+  MATRIX,
+  MATRIX_ENV,
+  MATRIX_SEND,
+  makeOpsDue,
   materialChange,
+  matrixSends,
+  matrixSent,
   mockFetch,
   NOW,
   ORIGIN,
+  outbox,
   pidOf,
   post,
+  queueDueAlerts,
   type Route,
+  SUBREQUESTS,
+  settingValue,
   signIn,
 } from "./helpers";
 
@@ -108,20 +123,8 @@ function expectedComment(kind: Kind, variant: Variant) {
   return variant === "first" ? `${lead}\n\n${t.why}` : lead;
 }
 
-async function ops() {
-  const { results } = await env.DB.prepare(
-    "SELECT id, status, attempts, payload, result_ref, last_error, next_at FROM github_ops ORDER BY id",
-  ).all<{
-    id: number;
-    status: string;
-    attempts: number;
-    payload: string;
-    result_ref: string | null;
-    last_error: string | null;
-    next_at: string;
-  }>();
-  return results.map((r) => ({ ...r, payload: JSON.parse(r.payload) }));
-}
+/** The outbox's closes. */
+const ops = () => outbox("gate_action");
 
 async function items() {
   const { results } = await env.DB.prepare(
@@ -131,10 +134,8 @@ async function items() {
 }
 
 /** A gate_items row for REPO's issue `number`. */
-function seenItem(number: number, outcome: string, seenAt = NOW) {
-  return env.DB.prepare(
-    "INSERT INTO gate_items (repo_id, kind, number, outcome, seen_at) VALUES (?, 'issue', ?, ?, ?)",
-  ).bind(REPO.id, number, outcome, seenAt);
+function seenItem(number: number, outcome: ItemOutcome, seenAt = NOW) {
+  return seeItem(env.DB, item("issue", number), outcome, seenAt);
 }
 
 /** A payload with only what stays once an op is done. */
@@ -160,12 +161,26 @@ function item(kind: Kind, number = 7): Item {
 }
 
 /** Queues a close of item `number` directly, due at `nextAt`. */
-function queueOp(number: number, nextAt: string, comment: Variant | null = "first") {
-  return env.DB.prepare(
-    "INSERT INTO github_ops (kind, payload, next_at, created_at) VALUES ('gate_action', ?, ?, ?)",
-  )
-    .bind(JSON.stringify(gateAction(item("issue", number), comment)), nextAt, NOW)
+function queueClose(number: number, nextAt: string, comment: Variant | null = "first") {
+  return queueOp(
+    env.DB,
+    "gate_action",
+    gateAction(item("issue", number), comment),
+    NOW,
+    nextAt,
+  ).run();
+}
+
+/** Puts every queued close on its last try. */
+function onLastTry() {
+  return env.DB.prepare("UPDATE github_ops SET attempts = ? WHERE kind = 'gate_action'")
+    .bind(BACKOFF_HOURS.length)
     .run();
+}
+
+/** Cancels the one queued close, as a maintainer's reopen does, while it's being sent. */
+function cancelWhileSending() {
+  return cancelOp(env.DB, 1, "overridden", NOW).run();
 }
 
 const clockAt = (now: string) => ({ now: new Date(now), cache: isolateCache });
@@ -332,7 +347,7 @@ describe("enforce, new items", () => {
     expect(await ops()).toMatchObject([
       { status: "queued", result_ref: DISCUSSION_COMMENT, last_error: "FORBIDDEN" },
     ]);
-    await env.DB.prepare("UPDATE github_ops SET next_at = ?").bind(LONG_AGO).run();
+    await makeOpsDue(LONG_AGO);
     await runOps(env, new Date().toISOString(), clockAt(new Date().toISOString()));
     const [, retry] = calledRequests(github).filter((r) => r.url === GRAPHQL_URL);
     expect((await (retry as Request).json<{ query: string }>()).query).not.toContain("$body");
@@ -348,9 +363,7 @@ describe("enforce, new items", () => {
         ...permissionCheck(permission("read")),
         ...closes([7], {
           [`POST ${issueUrl(7)}/comments`]: async () => {
-            await env.DB.prepare(
-              "UPDATE github_ops SET status = 'failed', last_error = 'cancelled:overridden'",
-            ).run();
+            await cancelWhileSending();
             return Response.json({ id: COMMENT_ID }, { status });
           },
         }),
@@ -531,7 +544,37 @@ describe("reopened items", () => {
       [GATE_ACTOR, "gate.close_queued"],
       [GATE_ACTOR, "gate.overridden"],
     ]);
+    expect(await outbox("matrix_send")).toMatchObject([
+      {
+        status: "queued",
+        payload: { template: "override", args: { repo: REPO.full_name, kind: "issue", number: 7 } },
+      },
+    ]);
   });
+
+  it.each([
+    ["takes it", matrixSent, { status: "confirmed", result_ref: "$event" }, false],
+    [
+      "refuses the token",
+      (() => new Response(null, { status: 401 })) as Route,
+      { status: "queued", attempts: 0 },
+      true,
+    ],
+  ] as const)(
+    "tells the room about an override at once, and when the room %s, records it",
+    async (_, room, op, broken) => {
+      await closedByGate();
+      const github = mockFetch({
+        [`POST ${GATE_TOKEN_URL}`]: appToken,
+        [`GET ${permissionUrl(MAINTAINER.login)}`]: permission("write"),
+        [MATRIX_SEND]: room,
+      });
+      await deliver(...reopened("issue", MAINTAINER), { bindings: MATRIX });
+      expect(matrixSends(github)).toHaveLength(1);
+      expect(await outbox("matrix_send")).toMatchObject([op]);
+      expect((await settingValue(BROKEN_KEY)) !== null).toBe(broken);
+    },
+  );
 
   it("closes an item its author reopens again, without a second comment", async () => {
     await closedByGate();
@@ -576,6 +619,16 @@ describe("reopened items", () => {
     expect((await ops()).length).toBe(before);
   });
 
+  it("leaves a reopen alone once the repo has left the projects", async () => {
+    await closedByGate(true);
+    const github = mockFetch({});
+    const [event, payload] = reopened("issue", MAINTAINER);
+    await deliver(event, { ...payload, repository: { ...REPO, full_name: "someone/elsewhere" } });
+    expect(github).not.toHaveBeenCalled();
+    expect(await items()).toEqual([{ kind: "issue", number: 7, outcome: "closed" }]);
+    expect(await outbox("matrix_send")).toEqual([]);
+  });
+
   it("ignores reopens in observe", async () => {
     await watch();
     const github = mockFetch({});
@@ -591,8 +644,8 @@ describe("the op runner", () => {
   beforeEach(() => watch({ issue: "enforce" }));
 
   it("leaves an op a webhook still holds, and sends one that's due", async () => {
-    await queueOp(7, due);
-    await queueOp(8, leaseEnd(now));
+    await queueClose(7, due);
+    await queueClose(8, leaseEnd(now));
     const github = mockFetch(closes([7]));
     expect(await runOps(env, now, clockAt(now))).toBe(1);
     expect(calledUrls(github).every((u) => !u.includes("/issues/8"))).toBe(true);
@@ -600,8 +653,8 @@ describe("the op runner", () => {
   });
 
   it("sends each op once when two runs overlap", async () => {
-    await queueOp(7, due);
-    await queueOp(8, due);
+    await queueClose(7, due);
+    await queueClose(8, due);
     const github = mockFetch(closes([7, 8]));
     await Promise.all([runOps(env, now, clockAt(now)), runOps(env, now, clockAt(now))]);
     const locks = calledUrls(github).filter((u) => u.endsWith("/lock"));
@@ -615,9 +668,17 @@ describe("the op runner", () => {
       () => env.DB.prepare("UPDATE gate_modes SET mode = 'observe'").run(),
     ],
     ["the author agreed", "agreed", () => agree(AUTHOR.id)],
+    [
+      "the repo left the projects",
+      "not-enforced",
+      () =>
+        env.DB.prepare(
+          "UPDATE github_ops SET payload = json_set(payload, '$.full_name', 'someone/elsewhere')",
+        ).run(),
+    ],
     ["a maintainer reopened the item", "overridden", () => seenItem(7, "overridden").run()],
   ])("drops a close when %s, sending nothing", async (_, reason, change) => {
-    await queueOp(7, due);
+    await queueClose(7, due);
     await change();
     const github = mockFetch({});
     await runOps(env, now, clockAt(now));
@@ -625,10 +686,11 @@ describe("the op runner", () => {
     expect(await ops()).toMatchObject([
       { status: "failed", last_error: `cancelled:${reason}`, payload: redacted("issue") },
     ]);
+    expect(await outbox("matrix_send")).toEqual([]);
   });
 
   it("never posts a comment it already posted", async () => {
-    await queueOp(7, due);
+    await queueClose(7, due);
     await env.DB.prepare("UPDATE github_ops SET result_ref = ?").bind(String(COMMENT_ID)).run();
     const github = mockFetch(closes());
     await runOps(env, now, clockAt(now));
@@ -636,22 +698,32 @@ describe("the op runner", () => {
     expect(await ops()).toMatchObject([{ status: "confirmed", result_ref: String(COMMENT_ID) }]);
   });
 
-  it("waits longer after each failure, then fails on the sixth try, keeping what a retry needs", async () => {
+  it("waits longer after each failure, then fails on the sixth try, keeping what a retry needs and alerting once", async () => {
     // Plan 3.22, 2.3 and addendum A: an op is failed after six tries.
     expect(BACKOFF_HOURS.length + 1).toBe(6);
-    await queueOp(7, due, null);
+    await queueClose(7, due, null);
     mockFetch(
       closes([7], { [`PUT ${issueUrl(7)}/lock`]: () => new Response(null, { status: 502 }) }),
     );
     for (const [i, hours] of [...BACKOFF_HOURS, undefined].entries()) {
-      await env.DB.prepare("UPDATE github_ops SET next_at = ?").bind(due).run();
+      await makeOpsDue(due);
       await runOps(env, now, clockAt(now));
       const [op] = await ops();
       expect(op?.attempts).toBe(i + 1);
+      const alerts = (await outbox("matrix_send")).map((o) => o.payload);
       if (hours === undefined) {
         expect(op).toMatchObject({ status: "failed", last_error: "HTTP 502" });
         expect(op?.payload.login).toBe(AUTHOR.login);
+        // The alert names the item from its repo, kind and number, never its author.
+        expect(alerts).toMatchObject([
+          {
+            template: "close_failed",
+            args: { repo: REPO.full_name, kind: "issue", number: 7, attempts: i + 1 },
+          },
+        ]);
+        expect(JSON.stringify(alerts)).not.toMatch(new RegExp(`${AUTHOR.login}|${AUTHOR.id}`));
       } else {
+        expect(alerts).toEqual([]);
         expect(op?.status).toBe("queued");
         expect(Date.parse(op?.next_at ?? "")).toBeGreaterThanOrEqual(
           Date.parse(now) + hours * HOUR_MS,
@@ -660,9 +732,43 @@ describe("the op runner", () => {
     }
   });
 
+  it("reports a close that failed for good in the same cron run", async () => {
+    await queueClose(7, LONG_AGO, null);
+    await onLastTry();
+    const github = mockFetch(
+      closes([7], {
+        [`PUT ${issueUrl(7)}/lock`]: () => new Response(null, { status: 502 }),
+        [MATRIX_SEND]: matrixSent,
+      }),
+    );
+    // The cron runs both jobs with the same start time.
+    await runOps(env, now, clockAt(now));
+    await runAlerts(MATRIX_ENV, now);
+    expect(matrixSends(github)).toHaveLength(1);
+    expect(await outbox("matrix_send")).toMatchObject([
+      { status: "confirmed", payload: { template: "close_failed" } },
+    ]);
+  });
+
+  it("doesn't alert about a close cancelled while its last try was being sent", async () => {
+    await queueClose(7, due, null);
+    await onLastTry();
+    mockFetch(
+      closes([7], {
+        [`PUT ${issueUrl(7)}/lock`]: async () => {
+          await cancelWhileSending();
+          return new Response(null, { status: 502 });
+        },
+      }),
+    );
+    await runOps(env, now, clockAt(now));
+    expect(await ops()).toMatchObject([{ status: "failed", last_error: "cancelled:overridden" }]);
+    expect(await outbox("matrix_send")).toEqual([]);
+  });
+
   it("sends at most OPS_PER_RUN per run, within budget", async () => {
     const numbers = Array.from({ length: OPS_PER_RUN + 1 }, (_, i) => i + 1);
-    for (const n of numbers) await queueOp(n, due, null);
+    for (const n of numbers) await queueClose(n, due, null);
     mockFetch(closes(numbers));
     const { db, counts } = countingD1(env.DB);
     expect(await runOps({ ...env, DB: db }, now, clockAt(now))).toBe(OPS_PER_RUN);
@@ -719,11 +825,10 @@ describe("the safety pass", () => {
   });
 
   it("skips items it has seen, whatever it decided about them", async () => {
-    const outcomes = ["compliant", "observed", "closed", "overridden", "skipped_transfer"];
-    await env.DB.batch(outcomes.map((outcome, i) => seenItem(i + 1, outcome)));
+    await env.DB.batch(ITEM_OUTCOMES.map((outcome, i) => seenItem(i + 1, outcome)));
     const github = mockFetch({
       [`POST ${GATE_TOKEN_URL}`]: appToken,
-      [`POST ${GRAPHQL_URL}`]: listing(outcomes.map((_, i) => node(i + 1))),
+      [`POST ${GRAPHQL_URL}`]: listing(ITEM_OUTCOMES.map((_, i) => node(i + 1))),
     });
     expect(await runSafety(env, now(), clockAt(now()))).toBe(0);
     expect(calledUrls(github).some((u) => u.endsWith("/permission"))).toBe(false);
@@ -832,26 +937,45 @@ describe("the safety pass", () => {
     expect(seen).toBeLessThan(nodes.length);
   });
 
-  it("keeps a busy cron run within the invocation's statements", async () => {
-    await materialChange(Date.now() + DAY_MS, TIMERS_PER_RUN + 1);
-    const queued = Array.from({ length: OPS_PER_RUN + 1 }, (_, i) => 100 + i);
-    for (const n of queued) await queueOp(n, LONG_AGO);
-    const missed = Array.from({ length: 30 }, (_, i) => i + 1);
-    mockFetch({
-      ...permissionCheck(permission("read")),
-      ...closes([...queued, ...missed], {
-        [`POST ${GRAPHQL_URL}`]: listing(missed.map((n) => node(n))),
-      }),
-    });
-    const { db, counts } = countingD1(env.DB);
-    await worker.scheduled(CONTROLLER, { ...env, DB: db });
-    expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
-    const stored = await env.DB.prepare(
-      "SELECT COUNT(*) AS n FROM memberships WHERE state = 'resign_required'",
-    ).first<{ n: number }>();
-    expect(stored?.n).toBe(TIMERS_PER_RUN);
-    expect((await ops()).filter((o) => o.status === "confirmed")).toHaveLength(OPS_PER_RUN);
-    expect((await items()).length).toBeGreaterThan(0);
+  it("keeps a busy cron run at the digest hour within the invocation's statements and subrequests", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(cronRunAt(DIGEST_HOUR)));
+    try {
+      await materialChange(Date.now() + DAY_MS, TIMERS_PER_RUN + 1);
+      // One more due close than a run sends, the first on its last try and failing for good.
+      const queued = Array.from({ length: OPS_PER_RUN + 1 }, (_, i) => 100 + i);
+      const [last = 0, ...rest] = queued;
+      await queueClose(last, LONG_AGO);
+      await onLastTry();
+      for (const n of rest) await queueClose(n, LONG_AGO);
+      await queueDueAlerts(...Array.from({ length: ALERTS_PER_RUN }, () => alert("test", {})));
+      const missed = Array.from({ length: 30 }, (_, i) => i + 1);
+      const github = mockFetch({
+        ...permissionCheck(permission("read")),
+        ...closes([...queued, ...missed], {
+          [`POST ${GRAPHQL_URL}`]: listing(missed.map((n) => node(n))),
+          [`PUT ${issueUrl(last)}/lock`]: () => new Response(null, { status: 502 }),
+        }),
+        [MATRIX_SEND]: matrixSent,
+      });
+      const { db, counts } = countingD1(env.DB);
+      await worker.scheduled(CONTROLLER, { ...MATRIX_ENV, DB: db });
+      expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
+      expect(github.mock.calls.length).toBeLessThan(SUBREQUESTS);
+      const stored = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM memberships WHERE state = 'resign_required'",
+      ).first<{ n: number }>();
+      expect(stored?.n).toBe(TIMERS_PER_RUN);
+      expect((await ops()).filter((o) => o.status === "confirmed")).toHaveLength(OPS_PER_RUN - 1);
+      expect((await items()).length).toBeGreaterThan(0);
+      const alerts = await outbox("matrix_send");
+      expect(alerts.map((o) => o.payload.template)).toEqual(
+        expect.arrayContaining(["digest", "close_failed"]),
+      );
+      expect(alerts.filter((o) => o.status === "confirmed")).toHaveLength(ALERTS_PER_RUN);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lets allowed bots and agreed authors through without asking, and skips locked or authorless items", async () => {
@@ -875,9 +999,10 @@ describe("the safety pass", () => {
 });
 
 describe("purging", () => {
-  it("deletes delivery ids, items and finished ops once they're old enough, and nothing else", async () => {
+  it("deletes delivery ids, items, finished ops and stale alerts once they're old enough, and nothing else", async () => {
     const now = new Date().toISOString();
     const ago = (days: number) => iso(Date.parse(now) - days * DAY_MS - HOUR_MS);
+    const alertAge = (ms: number) => iso(Date.parse(now) - ms);
     await env.DB.batch([
       env.DB.prepare(
         "INSERT INTO gate_deliveries (delivery_id, received_at) VALUES ('old', ?), ('new', ?)",
@@ -889,6 +1014,10 @@ describe("purging", () => {
          ('gate_action', '{}', 'confirmed', ?1, ?1, ?1), ('gate_action', '{}', 'failed', ?1, NULL, ?1),
          ('gate_action', '{}', 'queued', ?1, NULL, ?1), ('gate_action', '{}', 'confirmed', ?2, ?2, ?2)`,
       ).bind(ago(KEPT_DAYS.ops), now),
+      env.DB.prepare(
+        `INSERT INTO github_ops (kind, payload, next_at, created_at) VALUES
+         ('matrix_send', '{}', ?1, ?1), ('matrix_send', '{}', ?2, ?2)`,
+      ).bind(alertAge(ALERT_MAX_AGE_MS + MINUTE_MS), alertAge(ALERT_MAX_AGE_MS - MINUTE_MS)),
     ]);
     await purgeGate(env.DB, now);
     const left = await env.DB.batch([
@@ -899,8 +1028,13 @@ describe("purging", () => {
     expect(left.map((r) => r.results)).toEqual([
       [{ delivery_id: "new" }],
       [{ number: 2 }],
-      [{ status: "queued" }, { status: "confirmed" }],
+      [{ status: "queued" }, { status: "confirmed" }, { status: "queued" }],
     ]);
+  });
+
+  it("drops an alert only after every retry it could get", () => {
+    const waits = ALERT_BACKOFF_HOURS.reduce((sum, h) => sum + h, 0) * HOUR_MS;
+    expect(ALERT_MAX_AGE_MS).toBeGreaterThan(waits);
   });
 
   it("keeps items well past the safety pass's window", () => {
@@ -910,7 +1044,8 @@ describe("purging", () => {
 
 describe("gate_items", () => {
   it("takes the outcomes the gate records and nothing else", async () => {
-    const insert = (outcome: string) => seenItem(outcome.length, outcome).run();
+    // A cast, to try an outcome the type wouldn't allow.
+    const insert = (outcome: string) => seenItem(outcome.length, outcome as ItemOutcome).run();
     await expect(insert("observed")).resolves.toBeDefined();
     await expect(insert("sweeped")).rejects.toThrow(/CHECK/);
   });
@@ -921,8 +1056,8 @@ describe("/admin/gate, closes", () => {
 
   async function endedOps() {
     await watch({ issue: "enforce" });
-    await queueOp(7, ended, null);
-    await queueOp(8, ended, null);
+    await queueClose(7, ended, null);
+    await queueClose(8, ended, null);
     await env.DB.batch([
       env.DB.prepare(
         "UPDATE github_ops SET status = 'failed', attempts = 6, last_error = 'HTTP 502' WHERE id = 1",
@@ -937,7 +1072,7 @@ describe("/admin/gate, closes", () => {
   it("lists failed and cancelled closes, and flags recent failures", async () => {
     await endedOps();
     const next = iso(Date.now() + HOUR_MS);
-    await queueOp(9, next);
+    await queueClose(9, next);
     asOwner();
     const body = await (await get(PATHS.gate, await signIn(ADMIN_ID))).text();
     expect(body).toContain(escaped(copy.gate.failedRecently));

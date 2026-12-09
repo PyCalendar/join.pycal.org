@@ -3,9 +3,9 @@ import { withAudit } from "../lib/audit";
 
 /**
  * Transitions stored per run, each an UPDATE and an audit row, keeping the job within its
- * share of the cron's D1 statements (plan 3.22 addendum A).
+ * share of the cron's D1 statements (plan 3.22 addendum A, 3.23 b).
  */
-export const TIMERS_PER_RUN = 7;
+export const TIMERS_PER_RUN = 4;
 
 /** A person whose stored state is behind the derived one. */
 type Due = Timing & { subject_id: number; pid: string };
