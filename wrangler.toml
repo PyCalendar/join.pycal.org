@@ -8,16 +8,10 @@ compatibility_flags = ["nodejs_compat"]
 account_id = "98fbc2df186a095859480b23d4475153"
 
 workers_dev = false
-# The custom domain is turned on at go-live:
-# routes = [{ pattern = "join.pycal.org", custom_domain = true }]
+routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 
-[vars]
-# GitHub sends people back here after sign-in. `.dev.vars` sets it to http://localhost:8787.
-PUBLIC_ORIGIN = "https://join.pycal.org"
-# PyCal Join, the private App that reads org membership and the document sources.
-# Its private key is the secret JOIN_APP_PRIVATE_KEY.
-JOIN_APP_CLIENT_ID = ""
-JOIN_INSTALLATION_ID = ""
+# No [vars] here: the deploy passes them with --var (see src/env.ts), and wrangler dev
+# reads them from .dev.vars.
 
 # Served before the Worker runs, so static files never cost a D1 or GitHub call.
 [assets]
@@ -26,11 +20,9 @@ directory = "public"
 [observability]
 enabled = false
 
-# The production database is created in the EU at go-live with
-#   wrangler d1 create join --jurisdiction=eu
-# and its id goes here. Tests and `wrangler dev` use a local database.
+# The production database, created in the EU. Tests and `wrangler dev` use a local one.
 [[d1_databases]]
 binding = "DB"
 database_name = "join"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "0fcff29d-4886-4a46-992b-8dfc7accc6ee"
 migrations_dir = "migrations"

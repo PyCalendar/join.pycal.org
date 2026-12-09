@@ -23,3 +23,55 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+
+  # Only a push to main deploys, after the checks pass and the deploy is approved in the
+  # `production` environment, which holds the token and the variables.
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: check
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    # The variables aren't secret. The token is given only to the steps that need it,
+    # never to `npm ci`, which runs the install scripts of every dependency.
+    env:
+      PUBLIC_ORIGIN: ${{ vars.PUBLIC_ORIGIN }}
+      SIGN_IN_CLIENT_ID: ${{ vars.SIGN_IN_CLIENT_ID }}
+      JOIN_APP_CLIENT_ID: ${{ vars.JOIN_APP_CLIENT_ID }}
+      JOIN_INSTALLATION_ID: ${{ vars.JOIN_INSTALLATION_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Check the token and variables are set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for name in CLOUDFLARE_API_TOKEN PUBLIC_ORIGIN SIGN_IN_CLIENT_ID JOIN_APP_CLIENT_ID JOIN_INSTALLATION_ID; do
+            if [ -z "${!name}" ]; then echo "::error::$name is not set"; exit 1; fi
+          done
+      # A failing migration fails this step, so the new code never deploys.
+      - name: Apply database migrations
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: npx wrangler d1 migrations apply join --remote
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: >-
+          npx wrangler deploy
+          --var "PUBLIC_ORIGIN:$PUBLIC_ORIGIN"
+          --var "SIGN_IN_CLIENT_ID:$SIGN_IN_CLIENT_ID"
+          --var "JOIN_APP_CLIENT_ID:$JOIN_APP_CLIENT_ID"
+          --var "JOIN_INSTALLATION_ID:$JOIN_INSTALLATION_ID"
+      - name: Smoke test
+        run: node scripts/smoke-test.mjs

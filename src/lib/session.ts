@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
+import { PATHS } from "../config";
 import type { Env } from "../env";
 import { deleteHostCookie, getHostCookie, setHostCookie } from "./cookies";
 import { randomToken, sha256Hex } from "./crypto";
@@ -59,7 +60,7 @@ export interface SignedIn extends WithEnv {
 
 /** Sends the person to sign in, coming back to `next` (this path by default) afterwards. */
 export function toSignIn<E extends WithEnv>(c: Context<E>, next = c.req.path): Response {
-  return c.redirect(`/login?next=${next}`, c.req.method === "GET" ? 302 : 303);
+  return c.redirect(`${PATHS.login}?next=${next}`, c.req.method === "GET" ? 302 : 303);
 }
 
 /**

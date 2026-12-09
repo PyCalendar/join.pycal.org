@@ -17,8 +17,9 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             TEST_MIGRATIONS: migrations,
-            GITHUB_CLIENT_ID: "test-client-id",
-            GITHUB_CLIENT_SECRET: "test-client-secret",
+            PUBLIC_ORIGIN: "https://join.pycal.org",
+            SIGN_IN_CLIENT_ID: "test-client-id",
+            SIGN_IN_CLIENT_SECRET: "test-client-secret",
             JOIN_APP_CLIENT_ID: "test-join-client-id",
             JOIN_INSTALLATION_ID: "77",
             JOIN_APP_PRIVATE_KEY: key.privateKey,

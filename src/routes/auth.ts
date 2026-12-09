@@ -17,23 +17,22 @@ import { endSession, startSession } from "../lib/session";
 // Holds the state and PKCE verifier between /login and the callback.
 const OAUTH_COOKIE = "oauth";
 const OAUTH_LIFETIME_SECONDS = 10 * 60;
-const CALLBACK_PATH = "/auth/callback";
 // Where sign-in returns to: a path on this site only, never `//host` or a full URL.
 const NEXT_PATH = /^\/(?!\/)[a-z0-9/-]*$/;
 const DEFAULT_NEXT = PATHS.status;
 
 function oauthApp(env: Env): OAuthApp {
-  return { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET };
+  return { clientId: env.SIGN_IN_CLIENT_ID, clientSecret: env.SIGN_IN_CLIENT_SECRET };
 }
 
 // Fixed, so GitHub's redirect never depends on the Host the request came in on.
 function callbackUrl(env: Env): string {
-  return new URL(CALLBACK_PATH, env.PUBLIC_ORIGIN).toString();
+  return new URL(PATHS.callback, env.PUBLIC_ORIGIN).toString();
 }
 
 export const auth = new Hono<{ Bindings: Env }>();
 
-auth.get("/login", async (c) => {
+auth.get(PATHS.login, async (c) => {
   const state = randomToken();
   const verifier = randomToken();
   const asked = c.req.query("next") ?? "";
@@ -48,7 +47,7 @@ auth.get("/login", async (c) => {
   return c.redirect(url);
 });
 
-auth.get(CALLBACK_PATH, async (c) => {
+auth.get(PATHS.callback, async (c) => {
   const saved = getHostCookie(c, OAUTH_COOKIE);
   deleteHostCookie(c, OAUTH_COOKIE);
   // GitHub sends `error=access_denied` when the person clicks Cancel.
@@ -73,7 +72,7 @@ auth.get(CALLBACK_PATH, async (c) => {
   return c.redirect(next);
 });
 
-auth.post("/logout", async (c) => {
+auth.post(PATHS.logout, async (c) => {
   await endSession(c);
   return c.redirect("/");
 });

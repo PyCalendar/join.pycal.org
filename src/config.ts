@@ -11,7 +11,15 @@ export function isDocId(value: string): value is DocId {
 }
 
 /** Pages that other pages link or redirect to. */
-export const PATHS = { join: "/join", status: "/status", admin: "/admin/agreements" } as const;
+export const PATHS = {
+  join: "/join",
+  status: "/status",
+  admin: "/admin/agreements",
+  login: "/login",
+  logout: "/logout",
+  callback: "/auth/callback",
+  stylesheet: "/assets/css/join.css",
+} as const;
 
 /**
  * Where a document's text comes from when an admin publishes a version.

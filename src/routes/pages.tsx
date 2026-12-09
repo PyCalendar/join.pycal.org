@@ -37,7 +37,7 @@ pages.get(PATHS.status, requireSession, async (c) => {
             {copy.status.notAgreed} <a href={PATHS.join}>{copy.status.agreeLink}</a>
           </p>
         )}
-        <form method="post" action="/logout">
+        <form method="post" action={PATHS.logout}>
           <button type="submit">{copy.status.signOut}</button>
         </form>
       </>,

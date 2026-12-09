@@ -9,7 +9,7 @@ import { calledUrls, count, type FetchSpy, get, mockFetch, ORIGIN, post } from "
 const GITHUB_ID = 1001;
 const TOKEN = "test-user-token";
 const TOKEN_URL = "https://github.com/login/oauth/access_token";
-const REVOKE_URL = `${API_BASE}/applications/${env.GITHUB_CLIENT_ID}/token`;
+const REVOKE_URL = `${API_BASE}/applications/${env.SIGN_IN_CLIENT_ID}/token`;
 
 /** One cookie from a response's Set-Cookie headers: its value and the whole line. */
 function setCookie(res: Response, name: string) {
@@ -65,7 +65,7 @@ describe("login", () => {
     const { res, oauth, location } = await startLogin();
     expect(res.status).toBe(302);
     expect(location.origin + location.pathname).toBe("https://github.com/login/oauth/authorize");
-    expect(location.searchParams.get("client_id")).toBe(env.GITHUB_CLIENT_ID);
+    expect(location.searchParams.get("client_id")).toBe(env.SIGN_IN_CLIENT_ID);
     expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
     expect(location.searchParams.has("scope")).toBe(false);
     expect(location.searchParams.get("code_challenge_method")).toBe("S256");

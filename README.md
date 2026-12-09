@@ -21,11 +21,19 @@ npm run dev          # local server with a local database
 
 The `wrangler d1 migrations apply` line sets up the local database. Run it again after pulling a new migration.
 
-Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-in) GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `GITHUB_CLIENT_ID`, a client secret as `GITHUB_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
+Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-in) GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `SIGN_IN_CLIENT_ID`, a client secret as `SIGN_IN_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
 
 The admin pages publish new versions of the agreements. They're open to the owners of the PyCalendar org on GitHub, checked live, who have agreed to the rules and signed in recently. They read the documents' sources through the PyCal Join GitHub App. Put its `JOIN_APP_CLIENT_ID`, its `JOIN_INSTALLATION_ID` and its private key as `JOIN_APP_PRIVATE_KEY` in `.dev.vars`. The Workers runtime only reads keys in `PKCS#8` form, which start with `-----BEGIN PRIVATE KEY-----`. GitHub's download is `PKCS#1` and starts with `-----BEGIN RSA PRIVATE KEY-----`, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
 
 Contributions to this repository follow the same Code of Conduct and AI policy.
+
+## Deploying
+
+Every push to `main` deploys through CI once the checks pass and the deploy is approved in the `production` environment. The job applies new database migrations, deploys with `wrangler deploy`, then checks the live site. Nothing deploys from a laptop.
+
+The `production` environment holds the `CLOUDFLARE_API_TOKEN` secret and the variables `PUBLIC_ORIGIN`, `SIGN_IN_CLIENT_ID`, `JOIN_APP_CLIENT_ID` and `JOIN_INSTALLATION_ID`, which the deploy passes to the Worker. The Worker's secrets, `SIGN_IN_CLIENT_SECRET` and `JOIN_APP_PRIVATE_KEY`, are set once with `wrangler secret put` and survive deploys. `src/env.ts` lists which settings are variables and which are secrets.
+
+Migrations only add things, so the code already running keeps working while a deploy is under way. A migration that has to remove or rename something says why on a `-- destructive-ok: <reason>` line, and none may ever touch the audit log, the anchors or the document versions. `migrations/0001_init.sql` never changes.
 
 ## License
 

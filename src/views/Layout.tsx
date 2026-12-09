@@ -1,5 +1,6 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
+import { PATHS } from "../config";
 import { copy } from "../copy";
 
 /** A whole page. Minimal until the design slice brings the pycal.org layout. */
@@ -12,7 +13,7 @@ export function page(title: string, body: Child) {
         <title>
           {title} · {copy.site}
         </title>
-        <link rel="stylesheet" href="/assets/css/join.css" />
+        <link rel="stylesheet" href={PATHS.stylesheet} />
       </head>
       <body>
         <main>{body}</main>
