@@ -1,8 +1,18 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
-import { PATHS } from "../config";
+import { CONTACT_EMAIL, PATHS } from "../config";
 import { copy } from "../copy";
 import { utcDay } from "../lib/time";
+
+/** `items` on one line, with a dot between each. */
+export function withDots(items: Child[]): Child[] {
+  return items.flatMap((item, i) => (i === 0 ? [item] : [" · ", item]));
+}
+
+/** The address to write to, as a link. */
+export const emailLink = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
+
+const FOOTER_PAGES = Object.keys(copy.footer) as (keyof typeof copy.footer)[];
 
 /** A whole page. Minimal until the design slice brings the pycal.org layout. */
 export function page(title: string, body: Child) {
@@ -11,13 +21,17 @@ export function page(title: string, body: Child) {
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>
-          {title} · {copy.site}
-        </title>
+        <title>{withDots([title, copy.site])}</title>
         <link rel="stylesheet" href={PATHS.stylesheet} />
       </head>
       <body>
         <main>{body}</main>
+        <footer>
+          {withDots([
+            ...FOOTER_PAGES.map((p) => <a href={PATHS[p]}>{copy.footer[p]}</a>),
+            emailLink,
+          ])}
+        </footer>
       </body>
     </html>
   )}`;

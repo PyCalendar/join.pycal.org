@@ -10,6 +10,7 @@ import {
   agreeForm,
   auditRows,
   count,
+  EMAIL_HTML,
   escaped,
   filledTables,
   get,
@@ -19,6 +20,7 @@ import {
   post,
   publishAll,
   publishVersion,
+  rendered,
   signIn,
   signVersions,
 } from "./helpers";
@@ -129,7 +131,7 @@ describe("agreeing", () => {
         cookie,
       );
       expect(res.status).toBe(200);
-      expect(await res.text()).toContain(escaped(copy.join.refused));
+      expect(await res.text()).toContain(rendered(copy.join.refused, { email: EMAIL_HTML }));
     }
     const { results: hits } = await env.DB.prepare("SELECT day, hits FROM honeypot_daily").all();
     expect(hits).toEqual([{ day: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), hits: 2 }]);

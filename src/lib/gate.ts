@@ -23,6 +23,9 @@ export const SETTABLE_MODES = ["off", "observe"] as const;
 
 export type SettableMode = (typeof SETTABLE_MODES)[number];
 
+/** Every mode a repo can have for a kind. The schema CHECK repeats this list. */
+export type Mode = SettableMode | "enforce";
+
 export function isSettableMode(value: string): value is SettableMode {
   return (SETTABLE_MODES as readonly string[]).includes(value);
 }
@@ -370,6 +373,21 @@ export interface ModeRequest {
   mode: SettableMode;
   githubId: number;
   ts: string;
+}
+
+/**
+ * Every repo's mode for each kind, for the public pages, from one query. A repo the gate
+ * has no row for is `off`.
+ */
+export async function publicModes(db: D1Database): Promise<(fullName: string, kind: Kind) => Mode> {
+  const { results } = await db
+    .prepare(
+      `SELECT r.full_name, m.kind, m.mode FROM gate_modes m JOIN gate_repos r ON r.repo_id = m.repo_id`,
+    )
+    .all<{ full_name: string; kind: Kind; mode: Mode }>();
+  const key = (fullName: string, kind: Kind) => `${fullName} ${kind}`;
+  const modes = new Map(results.map((r) => [key(r.full_name, r.kind), r.mode]));
+  return (fullName, kind) => modes.get(key(fullName, kind)) ?? "off";
 }
 
 /** The reads `decideMode` needs, for one batch: the repo's current mode and the admin's pid. */

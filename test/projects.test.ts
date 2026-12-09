@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DOCS, ORG, PROJECTS, type Project, REQUIRED_DOCS } from "../src/config";
+import { CLAUSE_STARTS, DOCS, ORG, PROJECTS, type Project, REQUIRED_DOCS } from "../src/config";
 import { copy } from "../src/copy";
 import { projectListHtml, projectsSha256 } from "../src/lib/projects";
 
@@ -56,5 +56,18 @@ describe("project list hash", () => {
       `<ul><li><a href="https://example.org/b">&lt;b&gt;</a>: ${ORG}/b</li>` +
         `<li><a href="https://example.org/a">a-lib</a>: example-org/a1, example-org/a2 (${copy.projects.external})</li></ul>`,
     );
+  });
+});
+
+describe("rule start dates", () => {
+  it("cover the clauses of plan 3.10 with real dates", () => {
+    expect(Object.keys(CLAUSE_STARTS).sort()).toEqual([
+      "ai-policy.*",
+      "coc.*",
+      "coc.other.5-ai-policy",
+    ]);
+    for (const date of Object.values(CLAUSE_STARTS)) {
+      expect(new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10)).toBe(date);
+    }
   });
 });

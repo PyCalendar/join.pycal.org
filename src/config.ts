@@ -1,5 +1,11 @@
+/** GitHub's web pages, as opposed to its API. */
+export const GITHUB_WEB = "https://github.com";
+
 /** The GitHub organization whose owners run this site and whose repos hold the sources. */
 export const ORG = "PyCalendar";
+
+/** Where people write about anything this site does: reports, questions, their data. */
+export const CONTACT_EMAIL = "team@pycal.org";
 
 /** The documents everyone signs, in the order pages list them. The schema CHECK repeats this list. */
 export const REQUIRED_DOCS = ["coc", "ai-policy", "contributor-terms"] as const;
@@ -14,6 +20,9 @@ export function isDocId(value: string): value is DocId {
 export const PATHS = {
   join: "/join",
   status: "/status",
+  rules: "/rules",
+  projects: "/projects",
+  contact: "/contact",
   admin: "/admin/agreements",
   gate: "/admin/gate",
   gateWebhook: "/webhooks/gate",
@@ -61,6 +70,21 @@ export const DOCS: Record<DocId, Doc> = {
   },
 };
 
+/** The Code of Conduct's section on how reports are handled and what can follow. */
+export const COC_ENFORCEMENT = `${DOCS.coc.link}#addressing-and-repairing-harm`;
+
+/**
+ * The day each rule applies from: conduct before it can't be acted on under that rule
+ * (plan 3.10). /rules shows these, and the bans slice checks against them.
+ */
+export const CLAUSE_STARTS = {
+  "coc.*": "2026-04-16",
+  "coc.other.5-ai-policy": "2026-12-01",
+  "ai-policy.*": "2026-12-01",
+} as const;
+
+export type Clause = keyof typeof CLAUSE_STARTS;
+
 export interface Project {
   name: string;
   /** `owner/name` of every repo the project covers. */
@@ -76,7 +100,7 @@ function orgProject(name: string, branch = "main"): Project {
   return {
     name,
     repos: [`${ORG}/${name}`],
-    guide: `https://github.com/${ORG}/${name}/blob/${branch}/CONTRIBUTING.md`,
+    guide: `${GITHUB_WEB}/${ORG}/${name}/blob/${branch}/CONTRIBUTING.md`,
     external: false,
   };
 }

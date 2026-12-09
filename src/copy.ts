@@ -1,5 +1,5 @@
-import type { DocId, Kind } from "./config";
-import type { InstallStatus, Outcome, SettableMode } from "./lib/gate";
+import type { Clause, DocId, Kind } from "./config";
+import type { InstallStatus, Mode, Outcome, SettableMode } from "./lib/gate";
 
 // Every user-facing string. Public copy says "agree to the rules to contribute"
 // and never calls people members (plan 3.14); test/wording.test.ts checks it.
@@ -13,6 +13,62 @@ export const copy = {
   } satisfies Record<DocId, string>,
   version: "Version {version}, published {date}",
   notFound: "Not found",
+  footer: { rules: "Rules", projects: "Projects", contact: "Contact" },
+  kinds: { issue: "Issues", pr: "Pull requests", discussion: "Discussions" } satisfies Record<
+    Kind,
+    string
+  >,
+  // What a repo does with new items of a kind, for everyone to read (plan 3.21).
+  modes: {
+    off: "Open to everyone",
+    observe: "Open to everyone. PyCal Gate is watching, but closes nothing.",
+    enforce: "Only from people who have agreed to the rules",
+  } satisfies Record<Mode, string>,
+  rules: {
+    title: "The rules",
+    whoTitle: "Who agrees",
+    who: "Everyone who opens issues, pull requests or discussions in a PyCalendar project agrees to the same rules, maintainers included:",
+    changeTitle: "When the rules change",
+    change:
+      "When a document changes in a way that matters, everyone who agreed to an earlier version has {resign} days to agree to the new one, and {grace} more days after that. Until then, nothing changes for them. Small fixes don't need a new agreement.",
+    reposTitle: "Repositories",
+    repos:
+      "{projects} lists each repository and whether it closes new items from people who haven't agreed.",
+    reposLink: "The projects page",
+    closingTitle: "Once a repository closes new items",
+    closing:
+      "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. They stay closed: after agreeing, open a new one. A maintainer who reopens one also has to unlock it.",
+    comments: "Anyone can comment on existing issues, pull requests and discussions.",
+    botsTitle: "Bots",
+    bots: "These bots can open items without agreeing:",
+    botsRepo: "In {repo}, also:",
+    otherBots:
+      "Other bots and AI agents, including Copilot, are treated like anyone who hasn't agreed. A maintainer can reopen an item if they want it reviewed.",
+    brokenTitle: "When rules are broken",
+    broken:
+      "Reports go to {email}. The {coc} describes how reports are handled and the possible consequences, from a warning to a permanent ban.",
+    starts: "Rules apply from these dates:",
+    clauses: {
+      "coc.*": "The Code of Conduct",
+      "coc.other.5-ai-policy": "The Code of Conduct's rule on following the AI Policy",
+      "ai-policy.*": "The AI Policy",
+    } satisfies Record<Clause, string>,
+    clause: "{rule}: from {date}",
+    appeal: "If you think a decision about you is wrong, write to {email}.",
+    keepTitle: "What we keep",
+    keep: "We keep your GitHub account's numeric id, which versions you agreed to and when, and whether your agreement is current. We don't keep your email address, your IP address or any analytics. Actions are recorded in a log that refers to you by a random code. To ask what we hold or to have it deleted, write to {email}.",
+  },
+  contact: {
+    title: "Contact",
+    text: "Write to {email}. That's the address for reports under the Code of Conduct, questions about these rules, requests about your data, and anything about an item PyCal Gate closed. Closed items are locked, so you can't reply there.",
+  },
+  projectsPage: {
+    title: "Projects",
+    guide: "Contributing guide",
+    ours: "PyCalendar project",
+    outside: "Outside project",
+    footnote: "This list is part of the {terms}.",
+  },
   problem: "There is a problem",
   signIn: {
     expired: "This sign-in link has expired. Please start again.",
@@ -35,7 +91,7 @@ export const copy = {
     unticked: "Tick the box to agree to the rules.",
     changed: "These documents changed while you were reading. Please read the new versions.",
     notOpen: "Agreeing isn't open yet. Please check back soon.",
-    refused: "We couldn't complete this. If you think that's wrong, write to team@pycal.org.",
+    refused: "We couldn't complete this. If you think that's wrong, write to {email}.",
   },
   status: {
     title: "Your agreement",
@@ -93,10 +149,6 @@ export const copy = {
       "PyCal Gate was removed or suspended on some repos, so they're off. Once it's back, set their modes again.",
     status: { installed: "installed", suspended: "suspended", removed: "removed" } satisfies Record<
       InstallStatus,
-      string
-    >,
-    kinds: { issue: "Issues", pr: "Pull requests", discussion: "Discussions" } satisfies Record<
-      Kind,
       string
     >,
     modes: { off: "Off", observe: "Observe" } satisfies Record<SettableMode, string>,

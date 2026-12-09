@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
+import { PATHS } from "../src/config";
 import { copy } from "../src/copy";
 import { DAY_MS } from "../src/lib/time";
 import {
@@ -42,6 +43,9 @@ async function renderedPages() {
     await get("/status", cookie),
     await get("/agreements/contributor-terms"),
     await get("/agreements/coc/v/1"),
+    await get(PATHS.rules),
+    await get(PATHS.projects),
+    await get(PATHS.contact),
   ];
   // The window to agree again, then grace, then a lapse: the earliest deadline applies.
   const changes: [string, number, string | null][] = [
@@ -60,6 +64,10 @@ async function renderedPages() {
 describe("wording", () => {
   it("never calls people members in copy.ts", () => {
     for (const text of strings(copy)) expect(text).not.toMatch(MEMBER_WORDING);
+  });
+
+  it("keeps every number out of the copy, so numbers only come in through placeholders", () => {
+    for (const text of strings(copy)) expect(text).not.toMatch(/[0-9]/);
   });
 
   it("never calls people members on a rendered page", async () => {

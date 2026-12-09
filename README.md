@@ -29,6 +29,8 @@ The PyCal Gate GitHub App sends new issues, pull requests and discussions from t
 
 When a new version of a document is published as material, everyone who agreed before has until its deadline to agree to it, then a grace period, and still counts as agreed until grace ends. The deadline is fixed when the version is published, from the `resign_days` setting. Grace uses the `grace_days` setting as it is now, so changing it moves every grace period. Who has agreed is always worked out from the dates when it's asked. An hourly cron, the site's only one, stores each change with its audit log entry, a few people per run, and deletes expired sessions.
 
+The public pages `/rules`, `/projects` and `/contact` explain the rules, show which repos close new items from people who haven't agreed, and give the address to write to. They're built from the `settings` table, the gate's modes and `src/config.ts`, so they match what the site does. Every page links them in its footer.
+
 Contributions to this repository follow the same Code of Conduct and AI policy.
 
 ## Deploying

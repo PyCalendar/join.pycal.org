@@ -13,7 +13,7 @@ import {
 } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
 import { requireSession, type SignedIn } from "../lib/session";
-import { fill, Problem, type ProblemProps, page, versionLine } from "../views/Layout";
+import { emailLink, fill, Problem, type ProblemProps, page, versionLine } from "../views/Layout";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
 const HONEYPOT = "website_url";
@@ -90,7 +90,7 @@ join.post(PATHS.join, async (c) => {
   const trap = body[HONEYPOT];
   if (trap !== undefined && trap !== "") {
     await countHoneypot(db, ts);
-    return c.html(page(copy.join.title, <p>{copy.join.refused}</p>));
+    return c.html(page(copy.join.title, <p>{fill(copy.join.refused, { email: emailLink })}</p>));
   }
   const form = {
     ticked: body.agree !== undefined,

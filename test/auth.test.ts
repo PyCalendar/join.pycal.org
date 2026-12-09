@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
+import { GITHUB_WEB } from "../src/config";
 import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
 import { LIFETIME_SECONDS } from "../src/lib/session";
@@ -8,7 +9,8 @@ import { calledUrls, count, type FetchSpy, get, mockFetch, ORIGIN, post } from "
 
 const GITHUB_ID = 1001;
 const TOKEN = "test-user-token";
-const TOKEN_URL = "https://github.com/login/oauth/access_token";
+const OAUTH = `${GITHUB_WEB}/login/oauth`;
+const TOKEN_URL = `${OAUTH}/access_token`;
 const REVOKE_URL = `${API_BASE}/applications/${env.SIGN_IN_CLIENT_ID}/token`;
 
 /** One cookie from a response's Set-Cookie headers: its value and the whole line. */
@@ -62,7 +64,7 @@ describe("login", () => {
   it("sends the user to GitHub with PKCE and no scopes", async () => {
     const { res, oauth, location } = await startLogin();
     expect(res.status).toBe(302);
-    expect(location.origin + location.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(location.origin + location.pathname).toBe(`${OAUTH}/authorize`);
     expect(location.searchParams.get("client_id")).toBe(env.SIGN_IN_CLIENT_ID);
     expect(location.searchParams.get("redirect_uri")).toBe(`${ORIGIN}/auth/callback`);
     expect(location.searchParams.has("scope")).toBe(false);

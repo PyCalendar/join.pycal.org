@@ -1,10 +1,12 @@
 /// <reference types="vite/client" />
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { escapeToBuffer } from "hono/utils/html";
 import { expect, vi } from "vitest";
-import { type DocId, ORG, REQUIRED_DOCS } from "../src/config";
+import { CONTACT_EMAIL, type DocId, KINDS, type Kind, ORG, REQUIRED_DOCS } from "../src/config";
+import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
+import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { createSession } from "../src/lib/session";
 import { DAY_MS } from "../src/lib/time";
@@ -169,6 +171,41 @@ export function calledUrls(spy: FetchSpy) {
   return spy.mock.calls.map(([input]) => new Request(input).url);
 }
 
+/**
+ * Puts `repo` in gate_repos under `installationId`, each kind in the mode `modes` gives
+ * it. `observe: true` makes observe the mode for kinds not named; otherwise they're off.
+ */
+export async function addGateRepo(
+  repo: { id: number; full_name: string },
+  installationId: number,
+  { observe = false, ...modes }: Partial<Record<Kind, Mode>> & { observe?: boolean } = {},
+) {
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO gate_repos (repo_id, full_name, installation_id, updated_at) VALUES (?, ?, ?, ?)",
+    ).bind(repo.id, repo.full_name, installationId, NOW),
+    ...KINDS.map((kind) =>
+      env.DB.prepare(
+        "INSERT INTO gate_modes (repo_id, kind, mode, updated_at) VALUES (?, ?, ?, ?)",
+      ).bind(repo.id, kind, modes[kind] ?? (observe ? "observe" : "off"), NOW),
+    ),
+  ]);
+}
+
+/** Sends `request` to the worker with its D1 work counted, and `bindings` over the test env. */
+export async function fetchCounted(
+  request: Request,
+  bindings: Partial<typeof env> = {},
+): Promise<{ res: Response; d1: D1Counts }> {
+  const { db, counts } = countingD1(env.DB);
+  const res = await worker.fetch(
+    request,
+    { ...env, ...bindings, DB: db },
+    createExecutionContext(),
+  );
+  return { res, d1: counts };
+}
+
 /** Checks that the triggers refuse both changing and deleting rows of `table`. */
 export async function expectAppendOnly(table: string, column: string) {
   const run = (sql: string) => env.DB.prepare(sql).run();
@@ -291,6 +328,17 @@ export function filled(template: string, slots: Record<string, string | number>)
     name in slots ? String(slots[name]) : all,
   );
 }
+
+/** A copy string as a page renders it: text escaped, each slot's HTML as given. */
+export function rendered(template: string, slots: Record<string, string>) {
+  return template
+    .split(PLACEHOLDER)
+    .map((part, i) => (i % 2 === 1 ? (slots[part] ?? `{${part}}`) : escaped(part)))
+    .join("");
+}
+
+/** The contact address as pages link it. */
+export const EMAIL_HTML = `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a>`;
 
 /** Version 1 of everything, and `githubId` signed in and agreed to it through /join. */
 export async function agree(githubId: number) {

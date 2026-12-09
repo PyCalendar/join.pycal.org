@@ -110,7 +110,7 @@ gate.get(PATHS.gate, async (c) => {
                   <form method="post" action={`${PATHS.gate}/mode`}>
                     <input type="hidden" name="repo_id" value={repo.id} />
                     <input type="hidden" name="kind" value={kind} />
-                    <label for={id}>{copy.gate.kinds[kind]}</label>{" "}
+                    <label for={id}>{copy.kinds[kind]}</label>{" "}
                     <select id={id} name="mode">
                       {SETTABLE_MODES.map((m) => (
                         <option value={m} selected={m === mode}>

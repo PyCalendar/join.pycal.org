@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
-import { createExecutionContext, env } from "cloudflare:test";
+import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifestJson from "../docs/apps/pycal-gate.json?raw";
 import { BOTS, KINDS, type Kind, ORG, PATHS, PROJECTS } from "../src/config";
 import { copy } from "../src/copy";
-import worker from "../src/index";
 import { hmacSha256Hex } from "../src/lib/crypto";
+import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache } from "../src/lib/github-app";
 import { DAY_MS, HOUR_MS, utcDay } from "../src/lib/time";
@@ -15,23 +15,23 @@ import {
   ADMIN_ID,
   APP_TOKEN_URL,
   activeOwner,
+  addGateRepo,
   agree,
   appToken,
   auditRows,
   calledRequests,
   calledUrls,
-  countingD1,
   type D1Counts,
   escaped,
   expectD1Budget,
   type FetchSpy,
+  fetchCounted,
   filled,
   get,
   graceMs,
   insertDocVersion,
   iso,
   mockFetch,
-  NOW,
   notFound,
   ORIGIN,
   ownerCheck,
@@ -101,19 +101,14 @@ interface DeliveryOptions {
 }
 
 /** Sends a delivery to the webhook as GitHub would, signed unless told otherwise, counting D1 work. */
-async function deliver(
-  event: string,
-  payload: unknown,
-  options: DeliveryOptions = {},
-): Promise<{ res: Response; d1: D1Counts }> {
+async function deliver(event: string, payload: unknown, options: DeliveryOptions = {}) {
   const json = JSON.stringify(payload);
   const signed = typeof options.body === "string" ? options.body : json;
   const signature =
     options.signature ??
     `sha256=${await hmacSha256Hex(new TextEncoder().encode(options.secret ?? env.GATE_WEBHOOK_SECRET), signed)}`;
   const method = options.method ?? "POST";
-  const counting = countingD1(env.DB);
-  const res = await worker.fetch(
+  return fetchCounted(
     new Request(`${ORIGIN}${PATHS.gateWebhook}`, {
       method,
       body: method === "POST" ? (options.body ?? json) : null,
@@ -125,26 +120,13 @@ async function deliver(
         ...options.headers,
       },
     }),
-    { ...env, ...options.bindings, DB: counting.db },
-    createExecutionContext(),
+    options.bindings,
   );
-  return { res, d1: counting.counts };
 }
 
 /** Puts REPO in gate_repos with each kind in the given mode, observe unless said otherwise. */
-async function watch(modes: Partial<Record<Kind, string>> = {}) {
-  await env.DB.prepare(
-    "INSERT INTO gate_repos (repo_id, full_name, installation_id, updated_at) VALUES (?, ?, ?, ?)",
-  )
-    .bind(REPO.id, REPO.full_name, INSTALLATION, NOW)
-    .run();
-  await env.DB.batch(
-    KINDS.map((kind) =>
-      env.DB.prepare(
-        "INSERT INTO gate_modes (repo_id, kind, mode, updated_at) VALUES (?, ?, ?, ?)",
-      ).bind(REPO.id, kind, modes[kind] ?? "observe", NOW),
-    ),
-  );
+function watch(modes: Partial<Record<Kind, Mode>> = {}) {
+  return addGateRepo(REPO, INSTALLATION, { observe: true, ...modes });
 }
 
 /** GitHub answering the gate's permission check for `login` with `answer`. */

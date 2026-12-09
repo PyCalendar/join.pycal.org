@@ -9,9 +9,13 @@ export function utcDay(time: number | string): string {
 
 const MONTH = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
 
+/** "9 December 2026" for an ISO date or timestamp, in UTC. */
+export function utcDate(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getUTCDate()} ${MONTH.format(d)} ${d.getUTCFullYear()}`;
+}
+
 /** "9 December 2026, 06:43 UTC" for an ISO timestamp (plan 3.20, 3.5). */
 export function utcDateTime(iso: string): string {
-  const d = new Date(iso);
-  const time = d.toISOString().slice(11, 16);
-  return `${d.getUTCDate()} ${MONTH.format(d)} ${d.getUTCFullYear()}, ${time} UTC`;
+  return `${utcDate(iso)}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
 }

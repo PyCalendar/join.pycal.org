@@ -1,5 +1,5 @@
 import { type Context, Hono } from "hono";
-import { DOCS, type DocId, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
+import { DOCS, type DocId, GITHUB_WEB, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
 import { copy } from "../../copy";
 import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
@@ -50,7 +50,7 @@ function checkPage(
         {newest && newest.source_commit !== snap.commit && (
           <>
             {" "}
-            <a href={`https://github.com/${repo}/compare/${newest.source_commit}...${snap.commit}`}>
+            <a href={`${GITHUB_WEB}/${repo}/compare/${newest.source_commit}...${snap.commit}`}>
               {copy.admin.compare}
             </a>
           </>
