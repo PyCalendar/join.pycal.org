@@ -23,6 +23,18 @@ export interface Snapshot {
 
 const WORDS_PER_MINUTE = 250;
 
+// Cloudflare's Email Address Obfuscation swaps each address for a link to this path with a
+// code that changes on every read, so the text would never match what an admin checked.
+const HIDDEN_EMAIL = "/cdn-cgi/l/email-protection";
+
+/** A source whose email addresses Cloudflare has hidden; publishing it would store scrambled text. */
+export class HiddenEmailError extends Error {
+  constructor(repo: string, path: string) {
+    super(`Cloudflare hid the email addresses in ${repo}/${path}`);
+    this.name = "HiddenEmailError";
+  }
+}
+
 // The one document that lists the projects below its text (plan 3.7 addendum).
 const LISTS_PROJECTS: DocId = "contributor-terms";
 
@@ -44,23 +56,29 @@ async function lastCommit(repo: string, path: string, token: string) {
 /**
  * Reads a document's source as it is now and builds the version it would publish.
  * Calls GitHub (and pycal.org for pages) and touches no D1. Throws GitHubError when
- * a source can't be read.
+ * a source can't be read, and HiddenEmailError when Cloudflare scrambled its addresses.
  */
 export async function takeSnapshot(app: JoinApp, doc: DocId, clock: Clock): Promise<Snapshot> {
   const source = DOCS[doc].source;
   const token = await installationToken(app, AGREEMENT_SOURCES, clock);
   const { sha: commit, committedAt } = await lastCommit(source.repo, source.path, token);
-  let html: string;
-  if (source.kind === "page") {
-    const res = await call("source", source.url, { headers: { "user-agent": USER_AGENT } });
-    html = await sanitize(await res.text(), { page: new URL(source.url) });
-  } else {
-    const url = `${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`;
-    const res = await call("source", url, {
-      headers: { ...apiHeaders(`Bearer ${token}`), accept: "application/vnd.github.raw+json" },
-    });
-    html = await sanitize(await res.text());
-  }
+  const res =
+    source.kind === "page"
+      ? await call("source", source.url, { headers: { "user-agent": USER_AGENT } })
+      : await call(
+          "source",
+          `${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`,
+          {
+            headers: {
+              ...apiHeaders(`Bearer ${token}`),
+              accept: "application/vnd.github.raw+json",
+            },
+          },
+        );
+  const raw = await res.text();
+  // Checked before sanitizing, which may drop the scrambled link and keep only its text.
+  if (raw.includes(HIDDEN_EMAIL)) throw new HiddenEmailError(source.repo, source.path);
+  let html = await sanitize(raw, source.kind === "page" ? { page: new URL(source.url) } : {});
   if (html === "") throw new GitHubError("source", `no text in ${source.repo}/${source.path}`);
   const lists = doc === LISTS_PROJECTS;
   if (lists) html = `${html}\n${projectListHtml()}`;

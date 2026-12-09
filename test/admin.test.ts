@@ -44,6 +44,24 @@ function sourceText(doc: DocId) {
   return `<p>The ${wording} text of ${doc}.</p>`;
 }
 
+/** Where a document's text is read from: its pycal.org page, or its file at the current commit. */
+function sourceUrl(doc: DocId) {
+  const source = DOCS[doc].source;
+  return source.kind === "page"
+    ? source.url
+    : `${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`;
+}
+
+/**
+ * A source answering with `text()`, wrapped in a page for pycal.org pages. It's read on
+ * every request, so tests can change the wording after mocking.
+ */
+function sourceAnswer(doc: DocId, text: () => string): Route {
+  return DOCS[doc].source.kind === "page"
+    ? () => new Response(`<html><body><nav>pycal</nav><main>${text()}</main></body></html>`)
+    : () => new Response(text());
+}
+
 /** GitHub and pycal.org answering for every document's source as it is now. */
 function sourceRoutes(): Record<string, Route> {
   const routes: Record<string, Route> = {};
@@ -52,13 +70,7 @@ function sourceRoutes(): Record<string, Route> {
     const query = new URLSearchParams({ path: source.path, per_page: "1" });
     routes[`GET ${API_BASE}/repos/${source.repo}/commits?${query}`] = () =>
       Response.json([{ sha: commit, commit: { committer: { date: COMMITTED_AT } } }]);
-    if (source.kind === "page") {
-      routes[`GET ${source.url}`] = () =>
-        new Response(`<html><body><nav>pycal</nav><main>${sourceText(doc)}</main></body></html>`);
-    } else {
-      routes[`GET ${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`] = () =>
-        new Response(sourceText(doc));
-    }
+    routes[`GET ${sourceUrl(doc)}`] = sourceAnswer(doc, () => sourceText(doc));
   }
   return routes;
 }
@@ -71,13 +83,6 @@ function mockGitHub(membership: Route = activeOwner, overrides: Record<string, R
     ...sourceRoutes(),
     ...overrides,
   });
-}
-
-/** The Code of Conduct's built page on pycal.org. */
-function cocPage() {
-  const source = DOCS.coc.source;
-  if (source.kind !== "page") throw new Error("the Code of Conduct is a pycal.org page");
-  return source.url;
 }
 
 /** The commit and hash the check page for `doc` asks to publish. */
@@ -229,7 +234,7 @@ describe("admin guard", () => {
     ["can't be read", () => new Response(null, { status: 500 })],
     ["has no main text", () => new Response("<html><body><nav>pycal</nav></body></html>")],
   ])("answers 502 when a source %s, and publishes nothing", async (_, answer) => {
-    mockGitHub(activeOwner, { [`GET ${cocPage()}`]: answer });
+    mockGitHub(activeOwner, { [`GET ${sourceUrl("coc")}`]: answer });
     const cookie = await signIn(ADMIN);
     for (const res of [
       await get(`${PATHS.admin}/coc/check`, cookie),
@@ -240,6 +245,26 @@ describe("admin guard", () => {
     }
     expect(await count("document_versions")).toBe(0);
   });
+
+  // A page and a file: a file has no page to resolve the relative link against, so
+  // sanitizing alone would drop the link and keep "[email protected]".
+  it.each(["coc", "contributor-terms"] as const)(
+    "refuses %s when Cloudflare hid its email addresses, and publishes nothing",
+    async (doc) => {
+      // What Email Address Obfuscation makes of a mailto link; the code after # changes every read.
+      const hidden = `<p><a href="/cdn-cgi/l/email-protection#5a2e3f">[email&#160;protected]</a></p>`;
+      mockGitHub(activeOwner, { [`GET ${sourceUrl(doc)}`]: sourceAnswer(doc, () => hidden) });
+      const cookie = await signIn(ADMIN);
+      for (const res of [
+        await get(`${PATHS.admin}/${doc}/check`, cookie),
+        await publish(doc, cookie, [["commit", commit]]),
+      ]) {
+        expect(res.status).toBe(422);
+        expect(await res.text()).toContain(escaped(copy.admin.emailHidden));
+      }
+      expect(await count("document_versions")).toBe(0);
+    },
+  );
 
   it("answers 404 for a document that doesn't exist", async () => {
     mockGitHub();

@@ -52,6 +52,8 @@ export const copy = {
     notAdmin: "This page is for owners of the PyCalendar organization on GitHub.",
     notAgreed: "Admins agree to the current rules like everyone else.",
     githubFailed: "GitHub didn't answer. Please try again in a minute.",
+    emailHidden:
+      "Cloudflare is hiding the email addresses in this source, so it can't be published. Turn off Email Address Obfuscation for pycal.org in Cloudflare, then check the source again.",
     intro:
       "Each document is published from its source. Check a source to see its text as it is now, then publish it as a new version.",
     notPublished: "Not published yet",
