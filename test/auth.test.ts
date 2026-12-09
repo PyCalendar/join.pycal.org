@@ -3,6 +3,7 @@ import { exports } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Base64url, sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
+import { LIFETIME_SECONDS } from "../src/lib/session";
 import { calledUrls, count, type FetchSpy, get, mockFetch, ORIGIN, post } from "./helpers";
 
 const GITHUB_ID = 1001;
@@ -20,8 +21,8 @@ function setCookie(res: Response, name: string) {
 // The PKCE challenge of the last /login, which the mocked token endpoint checks like GitHub does.
 let challenge = "";
 
-/** Answers GitHub's token, user and revoke endpoints as for the user `id`. */
-function mockGitHub({ tokenOk = true, userOk = true, id = GITHUB_ID } = {}) {
+/** Answers GitHub's token, user and revoke endpoints as for the user GITHUB_ID. */
+function mockGitHub({ tokenOk = true, userOk = true } = {}) {
   return mockFetch({
     [`POST ${TOKEN_URL}`]: async (req) => {
       const verifier = new URLSearchParams(await req.text()).get("code_verifier") ?? "";
@@ -32,7 +33,7 @@ function mockGitHub({ tokenOk = true, userOk = true, id = GITHUB_ID } = {}) {
     },
     [`GET ${API_BASE}/user`]: () =>
       userOk
-        ? Response.json({ id, type: "User", login: "example-contributor" })
+        ? Response.json({ id: GITHUB_ID, type: "User", login: "example-contributor" })
         : new Response(null, { status: 500 }),
     [`DELETE ${REVOKE_URL}`]: () => new Response(null, { status: 204 }),
   });
@@ -176,19 +177,17 @@ describe("session", () => {
     expect((await get("/status")).headers.get("location")).toBe("/login?next=/status");
   });
 
-  it.each([
-    ["someone", GITHUB_ID, 8],
-    ["an admin", Number(env.ADMIN_GITHUB_IDS), 2],
-  ])("gives %s a session of %i hours", async (_, id, hours) => {
-    mockGitHub({ id });
+  it("gives everyone the same session, without asking who owns the org", async () => {
+    const github = mockGitHub();
     const res = await finishLogin();
-    expect(setCookie(res, "__Host-session").line).toContain(`Max-Age=${hours * 3600}`);
+    expect(calledUrls(github).some((url) => url.includes("/orgs/"))).toBe(false);
+    expect(setCookie(res, "__Host-session").line).toContain(`Max-Age=${LIFETIME_SECONDS}`);
     const row = await env.DB.prepare("SELECT created_at, expires_at FROM sessions").first<{
       created_at: string;
       expires_at: string;
     }>();
     expect(Date.parse(row?.expires_at ?? "") - Date.parse(row?.created_at ?? "")).toBe(
-      hours * 3600 * 1000,
+      LIFETIME_SECONDS * 1000,
     );
   });
 

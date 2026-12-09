@@ -19,7 +19,6 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             GITHUB_CLIENT_ID: "test-client-id",
             GITHUB_CLIENT_SECRET: "test-client-secret",
-            ADMIN_GITHUB_IDS: "7001",
             JOIN_APP_CLIENT_ID: "test-join-client-id",
             JOIN_INSTALLATION_ID: "77",
             JOIN_APP_PRIVATE_KEY: key.privateKey,

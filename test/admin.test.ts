@@ -2,6 +2,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
 import { copy } from "../src/copy";
+import { FRESH_SIGN_IN_MS } from "../src/lib/admin";
 import { GENESIS_HEAD, verifyRows } from "../src/lib/audit";
 import { sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
@@ -14,11 +15,13 @@ import {
   agreeForm,
   appToken,
   auditRows,
+  calledUrls,
   count,
   escaped,
   get,
   insertDocVersion,
   mockFetch,
+  notFound,
   ownerCheck,
   post,
   publishAll,
@@ -29,7 +32,8 @@ import {
   tablesHolding,
 } from "./helpers";
 
-const ADMIN = Number(env.ADMIN_GITHUB_IDS);
+// An org owner, as far as the mocked GitHub says (see mockGitHub).
+const ADMIN = 7001;
 
 // What the mocked sources hold; tests change them to stand for a new commit.
 let commit = "c1";
@@ -118,6 +122,7 @@ beforeEach(() => {
   commit = "c1";
   wording = "first";
   isolateCache.tokens.clear();
+  isolateCache.notOwner.clear();
 });
 
 afterEach(() => vi.restoreAllMocks());
@@ -131,12 +136,46 @@ describe("admin guard", () => {
     ]);
   });
 
-  it("refuses someone not on the admin list without asking GitHub", async () => {
+  it("sends someone back to sign in when their sign-in is too old", async () => {
+    const cookie = await signIn(ADMIN);
+    const stale = new Date(Date.now() - FRESH_SIGN_IN_MS - 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE sessions SET created_at = ?").bind(stale).run();
     const github = mockFetch({});
-    const res = await get(PATHS.admin, await signIn(1));
+    const check = await get(`${PATHS.admin}/coc/check`, cookie);
+    expect([check.status, check.headers.get("location")]).toEqual([
+      302,
+      `/login?next=${PATHS.admin}/coc/check`,
+    ]);
+    const posted = await publish("coc", cookie, []);
+    expect([posted.status, posted.headers.get("location")]).toEqual([
+      303,
+      `/login?next=${PATHS.admin}`,
+    ]);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("counts a sign-in time it can't read as too old", async () => {
+    const cookie = await signIn(ADMIN);
+    await env.DB.prepare("UPDATE sessions SET created_at = 'not a date'").run();
+    const github = mockFetch({});
+    const res = await get(PATHS.admin, cookie);
+    expect([res.status, res.headers.get("location")]).toEqual([302, `/login?next=${PATHS.admin}`]);
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("refuses someone who doesn't own the org, and doesn't ask GitHub again soon", async () => {
+    const someone = 1;
+    const github = mockFetch({
+      [`POST ${APP_TOKEN_URL}`]: appToken,
+      ...ownerCheck(someone, notFound),
+    });
+    const cookie = await signIn(someone);
+    const res = await get(PATHS.admin, cookie);
     expect(res.status).toBe(403);
     expect(await res.text()).toContain(escaped(copy.admin.notAdmin));
-    expect(github).not.toHaveBeenCalled();
+    const asked = calledUrls(github).length;
+    expect((await get(PATHS.admin, cookie)).status).toBe(403);
+    expect(calledUrls(github)).toHaveLength(asked);
   });
 
   it("asks an admin who hasn't agreed to agree first, without asking GitHub", async () => {
@@ -150,11 +189,13 @@ describe("admin guard", () => {
     expect(github).not.toHaveBeenCalled();
   });
 
-  it("lets an admin in who has agreed", async () => {
+  it("lets an owner in who has agreed, asking GitHub every time", async () => {
     const cookie = await signIn(ADMIN);
     expect((await post(PATHS.join, agreeForm(await publishAll()), cookie)).status).toBe(303);
-    mockGitHub();
-    expect((await get(PATHS.admin, cookie)).status).toBe(200);
+    const github = mockGitHub();
+    for (let i = 0; i < 2; i++) expect((await get(PATHS.admin, cookie)).status).toBe(200);
+    const memberships = calledUrls(github).filter((url) => url.includes("/memberships/"));
+    expect(memberships).toHaveLength(2);
   });
 
   it("lets an admin in while a document is unpublished, since nobody can agree yet", async () => {
@@ -181,6 +222,7 @@ describe("admin guard", () => {
       expect(await res.text()).toContain(escaped(copy.admin.githubFailed));
     }
     expect(await count("document_versions")).toBe(0);
+    expect(isolateCache.notOwner.size).toBe(0);
   });
 
   it.each([

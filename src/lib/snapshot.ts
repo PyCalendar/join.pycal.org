@@ -1,7 +1,7 @@
 import { DOCS, type DocId } from "../config";
 import { sha256Hex } from "./crypto";
 import { API_BASE, apiHeaders, call, GitHubError, USER_AGENT } from "./github";
-import { AGREEMENT_SOURCES, installationToken, type JoinApp, type TokenCache } from "./github-app";
+import { AGREEMENT_SOURCES, type Clock, installationToken, type JoinApp } from "./github-app";
 import { projectListHtml, projectsSha256 } from "./projects";
 import { sanitize, wordCount } from "./sanitize";
 
@@ -46,11 +46,7 @@ async function lastCommit(repo: string, path: string, token: string) {
  * Calls GitHub (and pycal.org for pages) and touches no D1. Throws GitHubError when
  * a source can't be read.
  */
-export async function takeSnapshot(
-  app: JoinApp,
-  doc: DocId,
-  clock: { now: Date; cache: TokenCache },
-): Promise<Snapshot> {
+export async function takeSnapshot(app: JoinApp, doc: DocId, clock: Clock): Promise<Snapshot> {
   const source = DOCS[doc].source;
   const token = await installationToken(app, AGREEMENT_SOURCES, clock);
   const { sha: commit, committedAt } = await lastCommit(source.repo, source.path, token);

@@ -68,6 +68,9 @@ export const appToken: Route = () =>
     { status: 201 },
   );
 
+/** GitHub saying there is no such thing. */
+export const notFound: Route = () => new Response(null, { status: 404 });
+
 /** GitHub's org membership answer for an active owner. */
 export const activeOwner: Route = () => Response.json({ state: "active", role: "admin" });
 

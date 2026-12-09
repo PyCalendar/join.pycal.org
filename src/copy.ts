@@ -49,7 +49,7 @@ export const copy = {
   // Admin-only pages.
   admin: {
     title: "Agreements",
-    notAdmin: "This page is for PyCalendar admins.",
+    notAdmin: "This page is for owners of the PyCalendar organization on GitHub.",
     notAgreed: "Admins agree to the current rules like everyone else.",
     githubFailed: "GitHub didn't answer. Please try again in a minute.",
     intro:
