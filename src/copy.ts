@@ -1,4 +1,5 @@
-import type { DocId } from "./config";
+import type { DocId, Kind } from "./config";
+import type { InstallStatus, Outcome, SettableMode } from "./lib/gate";
 
 // Every user-facing string. Public copy says "agree to the rules to contribute"
 // and never calls people members (plan 3.14); test/wording.test.ts checks it.
@@ -69,5 +70,35 @@ export const copy = {
     minor: "Minor: people who agreed to an earlier version don't need to agree again",
     material: "Material: everyone agrees to this version again",
     publish: "Publish version {version}",
+  },
+  // Admin-only: the gate's page.
+  gate: {
+    title: "Gate",
+    intro:
+      "PyCal Gate watches new issues, pull requests and discussions in the project repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub.",
+    none: "PyCal Gate isn't watching any project repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.",
+    notInstalled: "PyCal Gate isn't installed on the PyCalendar organization.",
+    refresh: "Refresh from GitHub",
+    installationChanged:
+      "PyCal Gate was removed or suspended on some repos, so they're off. Once it's back, set their modes again.",
+    status: { installed: "installed", suspended: "suspended", removed: "removed" } satisfies Record<
+      InstallStatus,
+      string
+    >,
+    kinds: { issue: "Issues", pr: "Pull requests", discussion: "Discussions" } satisfies Record<
+      Kind,
+      string
+    >,
+    modes: { off: "Off", observe: "Observe" } satisfies Record<SettableMode, string>,
+    save: "Save",
+    outcomes: {
+      compliant: "Let through",
+      observed: "Would close",
+      skipped_transfer: "Transferred, skipped",
+    } satisfies Record<Outcome, string>,
+    count: "{outcome}: {today} today, {week} in the last 7 days",
+    deliveries: "Deliveries in the last 7 days: {events}. The largest was {bytes} bytes.",
+    modeRefused: "That mode can't be set yet.",
+    notGateable: "This repo isn't one of the PyCalendar projects, so it stays off.",
   },
 } as const;

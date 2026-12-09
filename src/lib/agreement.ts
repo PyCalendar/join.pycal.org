@@ -1,6 +1,6 @@
 import { type DocId, REQUIRED_DOCS } from "../config";
 import type { AuditEntry, Decision } from "./audit";
-import { newSubject } from "./subjects";
+import { ensureSubject } from "./subjects";
 
 /**
  * The current version of a required document: its newest one, which /join shows and
@@ -132,13 +132,7 @@ export async function decideAgreement(
   }
   if (!form.ticked) return { result: { ...shown, problem: "unticked" } };
 
-  const statements: D1PreparedStatement[] = [];
-  let pid = s.pid;
-  if (pid === null) {
-    const subject = await newSubject(db, githubId, ts);
-    pid = subject.pid;
-    statements.push(subject.statement);
-  }
+  const { pid, statements } = await ensureSubject(db, githubId, s.pid, ts);
   for (const v of s.unsigned) {
     statements.push(
       db

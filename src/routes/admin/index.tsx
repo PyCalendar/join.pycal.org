@@ -1,26 +1,40 @@
 import { Hono } from "hono";
 import { PATHS } from "../../config";
 import { copy } from "../../copy";
-import { requireAdmin } from "../../lib/admin";
+import { type AdminSection, requireAdmin } from "../../lib/admin";
 import { GitHubError } from "../../lib/github";
 import { requireSession, type SignedIn } from "../../lib/session";
 import { HiddenEmailError } from "../../lib/snapshot";
 import { page } from "../../views/Layout";
 import { agreements } from "./agreements";
+import { gate } from "./gate";
 
 /** Every admin page, behind sign-in and the admin check. */
 export const admin = new Hono<SignedIn>();
 
-// Only the admin paths: any other path stays a plain 404 with no D1 or GitHub call.
-admin.use(`${PATHS.admin}/*`, requireSession, requireAdmin);
+const SECTIONS: AdminSection[] = [
+  { home: PATHS.admin, title: copy.admin.title },
+  { home: PATHS.gate, title: copy.gate.title },
+];
+
+// Only the admin sections: any other path stays a plain 404 with no D1 or GitHub call.
+for (const section of SECTIONS) {
+  admin.use(`${section.home}/*`, requireSession, requireAdmin(section));
+}
 admin.route("/", agreements);
+admin.route("/", gate);
+
+function titleFor(path: string): string {
+  return SECTIONS.find((s) => path.startsWith(s.home))?.title ?? copy.admin.title;
+}
 
 // The one place an admin page turns a GitHub failure or a refused source into a page;
 // anything else is a bug.
 admin.onError((err, c) => {
+  const title = titleFor(c.req.path);
   if (err instanceof HiddenEmailError) {
-    return c.html(page(copy.admin.title, <p>{copy.admin.emailHidden}</p>), 422);
+    return c.html(page(title, <p>{copy.admin.emailHidden}</p>), 422);
   }
   if (!(err instanceof GitHubError)) throw err;
-  return c.html(page(copy.admin.title, <p>{copy.admin.githubFailed}</p>), 502);
+  return c.html(page(title, <p>{copy.admin.githubFailed}</p>), 502);
 });

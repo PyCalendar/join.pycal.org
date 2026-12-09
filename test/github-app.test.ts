@@ -1,10 +1,13 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ORG } from "../src/config";
 import { fromBase64 } from "../src/lib/crypto";
 import { API_BASE, GitHubError } from "../src/lib/github";
 import {
   AGREEMENT_SOURCES,
   appJwt,
+  gateApp,
+  INSTALLED_REPOS,
   IsolateCache,
   installationToken,
   isOrgOwner,
@@ -12,6 +15,7 @@ import {
   MEMBERSHIP_READS,
   NOT_OWNER_MAX,
   NOT_OWNER_MS,
+  repoMetadata,
   type Scope,
 } from "../src/lib/github-app";
 import {
@@ -33,45 +37,60 @@ function jwtPart(text: string) {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe("PyCal Join authentication", () => {
+/** Checks `jwt` is signed by the key whose public half is `publicKeyPem`, and returns its claims. */
+async function verifiedClaims(jwt: string, publicKeyPem: string) {
+  const [header = "", claims = "", signature = ""] = jwt.split(".");
+  const key = await crypto.subtle.importKey(
+    "spki",
+    fromBase64(publicKeyPem.replace(/-----[A-Z ]+-----/g, "")),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const signed = new TextEncoder().encode(`${header}.${claims}`);
+  expect(await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromBase64(signature), signed)).toBe(
+    true,
+  );
+  expect(jwtPart(header)).toEqual({ alg: "RS256", typ: "JWT" });
+  return jwtPart(claims);
+}
+
+describe("App authentication", () => {
   it("signs an RS256 JWT that the App's public key verifies", async () => {
-    const [header = "", claims = "", signature = ""] = (
-      await appJwt(app, NOW, new IsolateCache())
-    ).split(".");
-    const spki = env.TEST_JOIN_APP_PUBLIC_KEY.replace(/-----[A-Z ]+-----/g, "");
-    const key = await crypto.subtle.importKey(
-      "spki",
-      fromBase64(spki),
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"],
-    );
-    const signed = new TextEncoder().encode(`${header}.${claims}`);
-    expect(
-      await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, fromBase64(signature), signed),
-    ).toBe(true);
-    expect(jwtPart(header)).toEqual({ alg: "RS256", typ: "JWT" });
     const seconds = NOW.getTime() / 1000;
-    expect(jwtPart(claims)).toEqual({
+    const jwt = await appJwt(app, NOW, new IsolateCache());
+    expect(await verifiedClaims(jwt, env.TEST_JOIN_APP_PUBLIC_KEY)).toEqual({
       iat: seconds - 60,
       exp: seconds + 540,
       iss: env.JOIN_APP_CLIENT_ID,
     });
   });
 
-  it("refuses a key GitHub hands out before converting it to PKCS#8", async () => {
-    const pkcs1 = {
-      ...app,
-      privateKeyPem: env.JOIN_APP_PRIVATE_KEY.replace(/ PRIVATE/g, " RSA PRIVATE"),
-    };
+  it("keeps each App's key apart in one cache", async () => {
+    const cache = new IsolateCache();
+    await appJwt(app, NOW, cache);
+    const jwt = await appJwt(gateApp(env), NOW, cache);
+    expect(await verifiedClaims(jwt, env.TEST_GATE_APP_PUBLIC_KEY)).toMatchObject({
+      iss: env.GATE_APP_CLIENT_ID,
+    });
+  });
+
+  it.each([
+    ["JOIN_APP_PRIVATE_KEY", app],
+    ["GATE_APP_PRIVATE_KEY", gateApp(env)],
+  ])("refuses %s as GitHub hands it out, before it's converted to PKCS#8", async (name, key) => {
+    const pkcs1 = { ...key, privateKeyPem: key.privateKeyPem.replace(/ PRIVATE/g, " RSA PRIVATE") };
     await expect(appJwt(pkcs1, NOW, new IsolateCache())).rejects.toThrow(
-      "openssl pkcs8 -topk8 -nocrypt",
+      `${name} must be a PKCS#8 PEM; convert GitHub's key with \`openssl pkcs8 -topk8 -nocrypt\``,
     );
   });
 
   it("names the settings that are missing", () => {
     expect(() => joinApp({ ...env, JOIN_APP_CLIENT_ID: "", JOIN_APP_PRIVATE_KEY: "" })).toThrow(
       "PyCal Join isn't set up: set JOIN_APP_CLIENT_ID, JOIN_APP_PRIVATE_KEY",
+    );
+    expect(() => gateApp({ ...env, GATE_APP_PRIVATE_KEY: "" })).toThrow(
+      "PyCal Gate isn't set up: set GATE_APP_PRIVATE_KEY",
     );
   });
 
@@ -81,6 +100,11 @@ describe("PyCal Join authentication", () => {
       permissions: { contents: "read" },
     });
     expect(MEMBERSHIP_READS).toEqual({ permissions: { members: "read" } });
+    expect(INSTALLED_REPOS).toEqual({ permissions: { metadata: "read" } });
+    expect(repoMetadata(`${ORG}/icalendar`)).toEqual({
+      repositories: ["icalendar"],
+      permissions: { metadata: "read" },
+    });
   });
 
   it("keeps a token per scope until five minutes before it expires", async () => {

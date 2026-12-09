@@ -83,6 +83,59 @@ export function ownerCheck(githubId: number, membership: Route): Record<string, 
   };
 }
 
+/** How much D1 work a request did: round trips, and statements across them. */
+export interface D1Counts {
+  roundTrips: number;
+  statements: number;
+}
+
+const ROUND_TRIPS = new Set(["run", "all", "first", "raw"]);
+
+/** `db` with every round trip counted: each batch, and each statement run on its own. */
+export function countingD1(db: D1Database): { db: D1Database; counts: D1Counts } {
+  const counts: D1Counts = { roundTrips: 0, statements: 0 };
+  const originals = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const proxy = new Proxy(statement, {
+      get(target, prop) {
+        const value = Reflect.get(target, prop, target);
+        if (typeof value !== "function") return value;
+        if (prop === "bind") return (...args: unknown[]) => wrap(value.apply(target, args));
+        if (ROUND_TRIPS.has(String(prop))) {
+          return (...args: unknown[]) => {
+            counts.roundTrips++;
+            counts.statements++;
+            return value.apply(target, args);
+          };
+        }
+        return value.bind(target);
+      },
+    });
+    originals.set(proxy, statement);
+    return proxy;
+  };
+  const proxy = new Proxy(db, {
+    get(target, prop) {
+      if (prop === "prepare") return (sql: string) => wrap(target.prepare(sql));
+      if (prop === "batch") {
+        return (statements: D1PreparedStatement[]) => {
+          counts.roundTrips++;
+          counts.statements += statements.length;
+          return target.batch(statements.map((s) => originals.get(s) ?? s));
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  return { db: proxy, counts };
+}
+
+/** The requests fetched so far, in order. */
+export function calledRequests(spy: FetchSpy) {
+  return spy.mock.calls.map(([input, init]) => new Request(input, init));
+}
+
 /** The URLs fetched so far, in order. */
 export function calledUrls(spy: FetchSpy) {
   return spy.mock.calls.map(([input]) => new Request(input).url);

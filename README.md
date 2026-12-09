@@ -25,13 +25,15 @@ Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-i
 
 The admin pages publish new versions of the agreements. They're open to the owners of the PyCalendar org on GitHub, checked live, who have agreed to the rules and signed in recently. They read the documents' sources through the PyCal Join GitHub App. Put its `JOIN_APP_CLIENT_ID`, its `JOIN_INSTALLATION_ID` and its private key as `JOIN_APP_PRIVATE_KEY` in `.dev.vars`. The Workers runtime only reads keys in `PKCS#8` form, which start with `-----BEGIN PRIVATE KEY-----`. GitHub's download is `PKCS#1` and starts with `-----BEGIN RSA PRIVATE KEY-----`, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
 
+The PyCal Gate GitHub App sends new issues, pull requests and discussions from the project repos it's installed on to `/webhooks/gate`. For now it only observes: it counts which items come from people who haven't agreed, and changes nothing on GitHub. It's private and read-only, and `docs/apps/pycal-gate.json` records its settings. Its webhook must send JSON, since the site refuses form posts from other sites. The admin page `/admin/gate` sets each repo to off or observe for issues, pull requests and discussions, and shows the counts. Tests use recorded events, so you don't need the App locally. To try it anyway, put its `GATE_APP_CLIENT_ID`, its webhook secret as `GATE_WEBHOOK_SECRET` and its private key, converted the same way, as `GATE_APP_PRIVATE_KEY` in `.dev.vars`.
+
 Contributions to this repository follow the same Code of Conduct and AI policy.
 
 ## Deploying
 
 Every push to `main` deploys through CI once the checks pass and the deploy is approved in the `production` environment. The job applies new database migrations, deploys with `wrangler deploy`, then checks the live site. Nothing deploys from a laptop.
 
-The `production` environment holds the `CLOUDFLARE_API_TOKEN` secret and the variables `PUBLIC_ORIGIN`, `SIGN_IN_CLIENT_ID`, `JOIN_APP_CLIENT_ID` and `JOIN_INSTALLATION_ID`, which the deploy passes to the Worker. The Worker's secrets, `SIGN_IN_CLIENT_SECRET` and `JOIN_APP_PRIVATE_KEY`, are set once with `wrangler secret put` and survive deploys. `src/env.ts` lists which settings are variables and which are secrets.
+The `production` environment holds the `CLOUDFLARE_API_TOKEN` secret and the variables `PUBLIC_ORIGIN`, `SIGN_IN_CLIENT_ID`, `JOIN_APP_CLIENT_ID`, `JOIN_INSTALLATION_ID` and `GATE_APP_CLIENT_ID`, which the deploy passes to the Worker. The Worker's secrets, `SIGN_IN_CLIENT_SECRET`, `JOIN_APP_PRIVATE_KEY`, `GATE_WEBHOOK_SECRET` and `GATE_APP_PRIVATE_KEY`, are set once with `wrangler secret put` and survive deploys. `src/env.ts` lists which settings are variables and which are secrets.
 
 Migrations only add things, so the code already running keeps working while a deploy is under way. A migration that has to remove or rename something says why on a `-- destructive-ok: <reason>` line, and none may ever touch the audit log, the anchors or the document versions. `migrations/0001_init.sql` never changes.
 

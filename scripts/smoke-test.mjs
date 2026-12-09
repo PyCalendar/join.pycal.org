@@ -48,6 +48,10 @@ const checks = {
       return `answered ${res.status}, not a redirect to sign in`;
     }
   },
+  async gateWebhook() {
+    const res = await get(PATHS.gateWebhook);
+    if (res.status !== 405) return `answered ${res.status}, not 405 to a GET`;
+  },
   async missing() {
     const res = await get(MISSING_PATH);
     if (res.status !== 404) return `answered ${res.status}`;

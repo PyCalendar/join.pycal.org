@@ -1,30 +1,56 @@
 import { DOCS, ORG, REQUIRED_DOCS } from "../config";
 import type { Env } from "../env";
 import { fromBase64, toBase64url } from "./crypto";
-import { API_BASE, apiHeaders, call, GitHubError } from "./github";
+import { API_BASE, apiHeaders, call, GitHubError, type Step } from "./github";
 
-/** PyCal Join, the private App that reads org membership and the document sources. */
-export interface JoinApp {
+/** A GitHub App the Worker authenticates as, with its private key. */
+export interface GitHubApp {
   clientId: string;
-  installationId: string;
   privateKeyPem: string;
+  /** The setting that holds the key, named when the key is in the wrong form. */
+  keySetting: string;
 }
 
-const JOIN_SETTINGS = [
-  "JOIN_APP_CLIENT_ID",
-  "JOIN_INSTALLATION_ID",
-  "JOIN_APP_PRIVATE_KEY",
-] as const;
+/** One installation of an App, which installation tokens are minted for. */
+export interface AppInstallation extends GitHubApp {
+  installationId: string;
+}
 
-/** PyCal Join's settings. Throws, naming what's missing, when any of them isn't set. */
-export function joinApp(env: Env): JoinApp {
-  const missing = JOIN_SETTINGS.filter((name) => !env[name]);
-  if (missing.length > 0) throw new Error(`PyCal Join isn't set up: set ${missing.join(", ")}`);
+/** Reads an App's settings, throwing with the names of any that aren't set. */
+function settings<const N extends keyof Env>(env: Env, app: string, names: readonly N[]) {
+  const missing = names.filter((name) => !env[name]);
+  if (missing.length > 0) throw new Error(`${app} isn't set up: set ${missing.join(", ")}`);
+  return env as Pick<Env, N>;
+}
+
+/** PyCal Join, the private App that reads org membership and the document sources. */
+export function joinApp(env: Env): AppInstallation {
+  const s = settings(env, "PyCal Join", [
+    "JOIN_APP_CLIENT_ID",
+    "JOIN_INSTALLATION_ID",
+    "JOIN_APP_PRIVATE_KEY",
+  ]);
   return {
-    clientId: env.JOIN_APP_CLIENT_ID,
-    installationId: env.JOIN_INSTALLATION_ID,
-    privateKeyPem: env.JOIN_APP_PRIVATE_KEY,
+    clientId: s.JOIN_APP_CLIENT_ID,
+    installationId: s.JOIN_INSTALLATION_ID,
+    privateKeyPem: s.JOIN_APP_PRIVATE_KEY,
+    keySetting: "JOIN_APP_PRIVATE_KEY",
   };
+}
+
+/** PyCal Gate, the private, read-only App that watches new items (plan 3.19). */
+export function gateApp(env: Env): GitHubApp {
+  const s = settings(env, "PyCal Gate", ["GATE_APP_CLIENT_ID", "GATE_APP_PRIVATE_KEY"]);
+  return {
+    clientId: s.GATE_APP_CLIENT_ID,
+    privateKeyPem: s.GATE_APP_PRIVATE_KEY,
+    keySetting: "GATE_APP_PRIVATE_KEY",
+  };
+}
+
+/** PyCal Gate acting on `installationId`, which comes with each of its events. */
+export function gateInstallation(env: Env, installationId: number): AppInstallation {
+  return { ...gateApp(env), installationId: String(installationId) };
 }
 
 /** What an installation token may do. Each job asks only for what it needs (plan 3.9). */
@@ -45,6 +71,14 @@ export const AGREEMENT_SOURCES: Scope = {
   permissions: { contents: "read" },
 };
 
+/** Listing the repos an installation covers. */
+export const INSTALLED_REPOS: Scope = { permissions: { metadata: "read" } };
+
+/** Reading people's permission on one repo, `owner/name`. */
+export function repoMetadata(fullName: string): Scope {
+  return { repositories: [fullName.slice(fullName.indexOf("/") + 1)], ...INSTALLED_REPOS };
+}
+
 // GitHub accepts a JWT up to 10 minutes ahead and recommends backdating iat by 60 seconds.
 const JWT_BACKDATE_SECONDS = 60;
 const JWT_LIFETIME_SECONDS = 9 * 60;
@@ -58,12 +92,12 @@ export const NOT_OWNER_MS = 10 * 60 * 1000;
 export const NOT_OWNER_MAX = 1000;
 
 /**
- * What one isolate remembers: the imported key, the installation tokens, and recent
- * "not an owner" answers by GitHub id, with when each expires. The Worker keeps one
- * for its lifetime; tests make a fresh one so nothing carries over between them.
+ * What one isolate remembers: each App's imported key by client id, the installation
+ * tokens, and recent "not an owner" answers by GitHub id, with when each expires. The
+ * Worker keeps one for its lifetime; tests make a fresh one so nothing carries over.
  */
 export class IsolateCache {
-  key: Promise<CryptoKey> | undefined;
+  readonly keys = new Map<string, Promise<CryptoKey>>();
   readonly tokens = new Map<string, { token: string; expiresAt: number }>();
   readonly notOwner = new Map<number, number>();
 }
@@ -71,11 +105,11 @@ export class IsolateCache {
 /** The cache the Worker uses. */
 export const isolateCache = new IsolateCache();
 
-function importKey(pem: string): Promise<CryptoKey> {
-  const body = PKCS8.exec(pem.trim())?.[1];
+function importKey(app: GitHubApp): Promise<CryptoKey> {
+  const body = PKCS8.exec(app.privateKeyPem.trim())?.[1];
   if (body === undefined) {
     throw new Error(
-      "JOIN_APP_PRIVATE_KEY must be a PKCS#8 PEM; convert GitHub's key with `openssl pkcs8 -topk8 -nocrypt`",
+      `${app.keySetting} must be a PKCS#8 PEM; convert GitHub's key with \`openssl pkcs8 -topk8 -nocrypt\``,
     );
   }
   return crypto.subtle.importKey(
@@ -92,8 +126,12 @@ function base64urlJson(value: object): string {
 }
 
 /** The JSON Web Token that authenticates as the App itself, signed RS256 with its private key. */
-export async function appJwt(app: JoinApp, now: Date, cache: IsolateCache): Promise<string> {
-  cache.key ??= importKey(app.privateKeyPem);
+export async function appJwt(app: GitHubApp, now: Date, cache: IsolateCache): Promise<string> {
+  let key = cache.keys.get(app.clientId);
+  if (key === undefined) {
+    key = importKey(app);
+    cache.keys.set(app.clientId, key);
+  }
   const seconds = Math.floor(now.getTime() / 1000);
   const unsigned = `${base64urlJson({ alg: "RS256", typ: "JWT" })}.${base64urlJson({
     iat: seconds - JWT_BACKDATE_SECONDS,
@@ -102,7 +140,7 @@ export async function appJwt(app: JoinApp, now: Date, cache: IsolateCache): Prom
   })}`;
   const signature = await crypto.subtle.sign(
     "RSASSA-PKCS1-v1_5",
-    await cache.key,
+    await key,
     new TextEncoder().encode(unsigned),
   );
   return `${unsigned}.${toBase64url(signature)}`;
@@ -118,7 +156,7 @@ export interface Clock {
  * minutes left. The token is opaque: GitHub is changing its format, so nothing reads into it.
  */
 export async function installationToken(
-  app: JoinApp,
+  app: AppInstallation,
   scope: Scope,
   { now, cache }: Clock,
 ): Promise<string> {
@@ -140,10 +178,10 @@ export async function installationToken(
 }
 
 /** GETs a GitHub API path for `step`; a 404 gives null, any other failure throws GitHubError. */
-async function getOrNull<T>(step: "owner", path: string, token: string): Promise<T | null> {
+async function getOrNull<T>(step: Step, path: string, bearer: string): Promise<T | null> {
   try {
     return await (
-      await call(step, `${API_BASE}${path}`, { headers: apiHeaders(`Bearer ${token}`) })
+      await call(step, `${API_BASE}${path}`, { headers: apiHeaders(`Bearer ${bearer}`) })
     ).json<T>();
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) return null;
@@ -151,7 +189,7 @@ async function getOrNull<T>(step: "owner", path: string, token: string): Promise
   }
 }
 
-async function askGitHub(app: JoinApp, githubId: number, clock: Clock): Promise<boolean> {
+async function askGitHub(app: AppInstallation, githubId: number, clock: Clock): Promise<boolean> {
   const token = await installationToken(app, MEMBERSHIP_READS, clock);
   const user = await getOrNull<{ login: string }>("owner", `/user/${githubId}`, token);
   if (user === null) return false;
@@ -170,7 +208,11 @@ async function askGitHub(app: JoinApp, githubId: number, clock: Clock): Promise<
  * membership endpoint takes a login. Throws GitHubError when GitHub can't answer, so
  * an outage never reads as "not an owner" and is never remembered.
  */
-export async function isOrgOwner(app: JoinApp, githubId: number, clock: Clock): Promise<boolean> {
+export async function isOrgOwner(
+  app: AppInstallation,
+  githubId: number,
+  clock: Clock,
+): Promise<boolean> {
   const { notOwner } = clock.cache;
   const now = clock.now.getTime();
   if ((notOwner.get(githubId) ?? 0) > now) return false;
@@ -180,4 +222,72 @@ export async function isOrgOwner(app: JoinApp, githubId: number, clock: Clock): 
   if (notOwner.size >= NOT_OWNER_MAX) notOwner.delete(notOwner.keys().next().value ?? githubId);
   notOwner.set(githubId, now + NOT_OWNER_MS);
   return false;
+}
+
+// GitHub's base roles: maintain reads as write and triage as read, so custom roles count by their base.
+const CAN_WRITE = new Set(["admin", "write"]);
+
+/**
+ * Whether `login` can write to `fullName`, asked live (plan 3.19 step 4). An account
+ * GitHub doesn't know can't. Throws GitHubError when GitHub can't answer.
+ */
+export async function canWrite(
+  app: AppInstallation,
+  fullName: string,
+  login: string,
+  clock: Clock,
+): Promise<boolean> {
+  const token = await installationToken(app, repoMetadata(fullName), clock);
+  const answer = await getOrNull<{ permission: string }>(
+    "gate",
+    `/repos/${fullName}/collaborators/${encodeURIComponent(login)}/permission`,
+    token,
+  );
+  return answer !== null && CAN_WRITE.has(answer.permission);
+}
+
+export interface Repo {
+  id: number;
+  full_name: string;
+}
+
+// The most repos one page lists. PyCal Gate is installed on selected project repos, far fewer.
+const PER_PAGE = 100;
+
+/** PyCal Gate's installation on ORG as GitHub has it now. */
+export interface InstallationState {
+  installationId: number;
+  suspended: boolean;
+  /** The repos it covers; none while it's suspended. */
+  repos: Repo[];
+}
+
+/**
+ * PyCal Gate's installation on ORG, or null when it isn't installed. A suspended one
+ * gets no token, so its repos aren't listed. Throws GitHubError when GitHub can't
+ * answer or lists more than one page, since a partial list would make the refresh
+ * turn off repos that are still installed.
+ */
+export async function gateRepos(env: Env, clock: Clock): Promise<InstallationState | null> {
+  const jwt = await appJwt(gateApp(env), clock.now, clock.cache);
+  const installation = await getOrNull<{ id: number; suspended_at: string | null }>(
+    "gate",
+    `/orgs/${ORG}/installation`,
+    jwt,
+  );
+  if (installation === null) return null;
+  if (installation.suspended_at) {
+    return { installationId: installation.id, suspended: true, repos: [] };
+  }
+  const app = gateInstallation(env, installation.id);
+  const token = await installationToken(app, INSTALLED_REPOS, clock);
+  const listed = await (
+    await call("gate", `${API_BASE}/installation/repositories?per_page=${PER_PAGE}`, {
+      headers: apiHeaders(`Bearer ${token}`),
+    })
+  ).json<{ total_count: number; repositories: Repo[] }>();
+  if (listed.total_count > listed.repositories.length) {
+    throw new GitHubError("gate", `${listed.total_count} repos don't fit one page`);
+  }
+  return { installationId: installation.id, suspended: false, repos: listed.repositories };
 }

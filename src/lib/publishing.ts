@@ -1,7 +1,7 @@
 import { DOCS, type DocId } from "../config";
 import type { AuditEntry, Decision } from "./audit";
 import type { Snapshot } from "./snapshot";
-import { newSubject } from "./subjects";
+import { ensureSubject, pidOf, pidRead } from "./subjects";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -29,7 +29,7 @@ export function publishReads(db: D1Database, doc: DocId, githubId: number): D1Pr
   return [
     db.prepare(`${NEWEST} AND doc_id = ?`).bind(doc),
     db.prepare("SELECT value FROM settings WHERE key = 'resign_days'"),
-    db.prepare("SELECT pid FROM subjects WHERE github_id = ?").bind(githubId),
+    pidRead(db, githubId),
   ];
 }
 
@@ -67,13 +67,7 @@ export async function decidePublish(
   const deadline =
     isMaterial && version > 1 ? new Date(Date.parse(ts) + resignDays * DAY_MS).toISOString() : null;
 
-  const statements: D1PreparedStatement[] = [];
-  let pid = (adminResult?.results[0] as { pid: string } | undefined)?.pid ?? null;
-  if (pid === null) {
-    const subject = await newSubject(db, githubId, ts);
-    pid = subject.pid;
-    statements.push(subject.statement);
-  }
+  const { pid, statements } = await ensureSubject(db, githubId, pidOf(adminResult), ts);
   const { source } = DOCS[doc];
   statements.push(
     db

@@ -7,6 +7,7 @@ import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { join } from "./routes/join";
 import { pages } from "./routes/pages";
+import { gateWebhook } from "./routes/webhooks/gate";
 
 const SELF = ["'self'"];
 
@@ -29,13 +30,15 @@ app.use(
     permissionsPolicy: { camera: [], microphone: [], geolocation: [] },
   }),
 );
-// Refuses form posts that come from another site.
+// Refuses form posts that come from another site, which is also why PyCal Gate's
+// webhook must send JSON (plan 3.19 b).
 app.use(csrf());
 
 app.route("/", pages);
 app.route("/", join);
 app.route("/", auth);
 app.route("/", admin);
+app.route("/", gateWebhook);
 
 // Cheap rejection: unknown paths never touch D1 or GitHub.
 app.notFound((c) => c.text(copy.notFound, 404));

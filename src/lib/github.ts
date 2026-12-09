@@ -9,8 +9,11 @@ export interface OAuthApp {
   clientSecret: string;
 }
 
-/** Which request failed: sign-in steps, then PyCal Join's token, owner check and source reads. */
-export type Step = "token" | "user" | "app-token" | "owner" | "source";
+/**
+ * Which request failed: sign-in steps, an App's installation token, PyCal Join's owner
+ * check and source reads, then PyCal Gate's reads.
+ */
+export type Step = "token" | "user" | "app-token" | "owner" | "source" | "gate";
 
 export class GitHubError extends Error {
   /** The HTTP status GitHub answered with, or undefined when it couldn't be reached. */

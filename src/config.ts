@@ -15,6 +15,8 @@ export const PATHS = {
   join: "/join",
   status: "/status",
   admin: "/admin/agreements",
+  gate: "/admin/gate",
+  gateWebhook: "/webhooks/gate",
   login: "/login",
   logout: "/logout",
   callback: "/auth/callback",
@@ -93,3 +95,33 @@ export const PROJECTS: Project[] = [
   orgProject("sphinx-icalendar"),
   orgProject("x-wr-timezone"),
 ];
+
+/** What the gate watches. The schema CHECKs repeat this list. */
+export const KINDS = ["issue", "pr", "discussion"] as const;
+
+export type Kind = (typeof KINDS)[number];
+
+export function isKind(value: string): value is Kind {
+  return (KINDS as readonly string[]).includes(value);
+}
+
+export interface Bot {
+  id: number;
+  login: string;
+}
+
+/**
+ * Bots whose new items the gate lets through, matched by numeric id only; the login is
+ * for people reading this (plan 3.12). Each id comes from `gh api "users/<login>" --jq .id`.
+ * A repo's list is `default` plus its `perRepo` entry. PyCal Gate always skips `self`.
+ */
+export const BOTS: { default: Bot[]; perRepo: Record<string, Bot[]>; self: Bot } = {
+  default: [
+    { id: 49699333, login: "dependabot[bot]" },
+    { id: 29139614, login: "renovate[bot]" },
+    { id: 66853113, login: "pre-commit-ci[bot]" },
+    { id: 41898282, login: "github-actions[bot]" },
+  ],
+  perRepo: {},
+  self: { id: 366838657, login: "pycal-gate[bot]" },
+};

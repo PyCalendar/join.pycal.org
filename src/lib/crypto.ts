@@ -32,11 +32,32 @@ export async function sha256Base64url(input: string): Promise<string> {
   return toBase64url(await sha256(input));
 }
 
+function hmacKey(key: Uint8Array, usage: "sign" | "verify"): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [usage]);
+}
+
 export async function hmacSha256Hex(key: Uint8Array, message: string): Promise<string> {
-  const k = await crypto.subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, false, [
-    "sign",
-  ]);
-  return toHex(await crypto.subtle.sign("HMAC", k, encoder.encode(message)));
+  return toHex(
+    await crypto.subtle.sign("HMAC", await hmacKey(key, "sign"), encoder.encode(message)),
+  );
+}
+
+/** Whether `signature`, in hex, is the HMAC-SHA256 of `message` under `secret`. Compared in constant time. */
+export async function verifyHmacSha256Hex(
+  secret: string,
+  message: Uint8Array,
+  signature: string,
+): Promise<boolean> {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(signature)) return false;
+  const expected = Uint8Array.from(signature.match(/../g) ?? [], (pair) =>
+    Number.parseInt(pair, 16),
+  );
+  return crypto.subtle.verify(
+    "HMAC",
+    await hmacKey(encoder.encode(secret), "verify"),
+    expected,
+    message,
+  );
 }
 
 /** A URL-safe random string carrying `bytes` bytes of entropy. */
