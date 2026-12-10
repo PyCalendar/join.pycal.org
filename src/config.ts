@@ -133,6 +133,12 @@ export const PROJECTS: Project[] = [
   orgProject("icalendar_compatibility"),
   orgProject("ics-query"),
   orgProject("plann", "master"),
+  {
+    name: "recurring-ical-events",
+    repos: [`${ORG}/recurring-ical-events`],
+    guide: "https://recurring-ical-events.readthedocs.io/en/latest/community/index.html",
+    external: false,
+  },
   orgProject("sphinx-icalendar"),
   orgProject("x-wr-timezone"),
 ];
