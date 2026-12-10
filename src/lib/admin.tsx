@@ -1,7 +1,9 @@
 import { createMiddleware } from "hono/factory";
 import { copy } from "../copy";
+import type { Env } from "../env";
 import { agreeLink, messagePage } from "../views/Layout";
 import { hasAgreed, standing, standingReads } from "./agreement";
+import { GitHubError } from "./github";
 import { clockAt, isOrgOwner, joinApp } from "./github-app";
 import { type AlertsTrouble, alertsTrouble, brokenRead } from "./matrix";
 import { type SecurityTrouble, securityTrouble } from "./security";
@@ -30,23 +32,40 @@ export interface AdminSection {
 }
 
 /**
- * Lets an admin into `section`, checking from cheapest to dearest: a sign-in within
- * FRESH_SIGN_IN_MS (no I/O), then the agreement rule (one D1 batch), then GitHub
- * saying the person is an active owner of ORG (plan 3.16). Being an owner is what
- * makes an admin. Admins agree to the rules like everyone else, except before every
- * document has a version, when nobody can (plan 3.15 A1). The agreement batch also reads
- * whether alerts stopped working and the alert room's drift, for the admin pages' banners
- * (plan 3.23 c, 3.25). A GitHub failure throws GitHubError, for the admin router to answer.
+ * Whether GitHub confirms `githubId` as an active owner of ORG now. When GitHub can't
+ * answer, nobody is confirmed: the failure is logged without the id and not cached, so
+ * the next request asks again (plan 3.26, 2, decision 2).
+ */
+async function confirmedOwner(env: Env, githubId: number, now: Date): Promise<boolean> {
+  try {
+    return await isOrgOwner(joinApp(env), githubId, clockAt(now));
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    console.warn(`admin owner check: ${err.message}`);
+    return false;
+  }
+}
+
+/**
+ * Lets an admin into `section` (plan 3.26, 2, replacing the 3.16 order). Being an owner
+ * is what makes an admin, so that comes first: anyone GitHub doesn't confirm as an active
+ * owner of ORG gets the plain 404 of an unknown path, and no response to them carries
+ * admin content. A "no" is cached (plan 3.16). Then, for owners only, a sign-in within
+ * FRESH_SIGN_IN_MS, then the agreement rule (one D1 batch). Admins agree to the rules
+ * like everyone else, except before every document has a version, when nobody can (plan
+ * 3.15 A1). The agreement batch also reads whether alerts stopped working and the alert
+ * room's drift, for the admin pages' banners (plan 3.23 c, 3.25).
  */
 export function requireAdmin({ home, title }: AdminSection) {
   return createMiddleware<Admin>(async (c, next) => {
     const now = new Date();
+    const githubId = c.var.githubId;
+    if (!(await confirmedOwner(c.env, githubId, now))) return c.notFound();
     // An unreadable sign-in time counts as too old. A form can't be sent again after
     // signing in, so a POST comes back to the section's first page.
     if (!(now.getTime() - c.var.signedInAt.getTime() <= FRESH_SIGN_IN_MS)) {
       return toSignIn(c, c.req.method === "GET" ? c.req.path : home);
     }
-    const githubId = c.var.githubId;
     const db = c.env.DB;
     const [broken, room, ...person] = await db.batch([
       brokenRead(db),
@@ -64,9 +83,6 @@ export function requireAdmin({ home, title }: AdminSection) {
         ),
         403,
       );
-    }
-    if (!(await isOrgOwner(joinApp(c.env), githubId, clockAt(now)))) {
-      return c.html(messagePage(title, copy.admin.notAdmin), 403);
     }
     c.set("alertsTrouble", alertsTrouble(c.env, broken));
     c.set("securityTrouble", securityTrouble(c.env, room));

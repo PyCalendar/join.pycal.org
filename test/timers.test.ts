@@ -161,9 +161,21 @@ describe("the re-sign window", () => {
     expect(s.signed.map((v) => [v.doc_id, v.version])).toEqual([
       ["coc", 2],
       ["ai-policy", 1],
-      ["contributor-terms", 1],
     ]);
     expect(s.unsigned).toEqual([]);
+  });
+
+  it("ignores the retired contributor terms, even a material version someone never signed", async () => {
+    await agreedToAll();
+    const before = await at(T0 + HOUR_MS);
+    const v1 = await insertDocVersion("contributor-terms", 1, { projectsSha: "retired" });
+    await signVersions([v1], 1, iso(T0));
+    await insertDocVersion("contributor-terms", 2, {
+      material: true,
+      deadline: iso(T0),
+      projectsSha: "retired",
+    });
+    expect(await at(T0 + HOUR_MS)).toEqual(before);
   });
 
   it("counts the people a material version would move", async () => {

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { expect } from "vitest";
-import { KINDS, type Kind, ORG, PATHS } from "../src/config";
+import { KINDS, type Kind, ORG, PACKAGES_URL, PATHS } from "../src/config";
 import { copy } from "../src/copy";
 import { hmacSha256Hex } from "../src/lib/crypto";
 import { BACKOFF_HOURS } from "../src/lib/enforce";
@@ -30,14 +30,37 @@ import {
   tokenUrl,
 } from "./helpers";
 
-// Placeholder ids and logins, shaped like the sandbox captures (plan 3.19 g).
-export const REPO = { id: 101, full_name: `${ORG}/icalendar` };
-export const OTHER_REPO = { id: 102, full_name: `${ORG}/ical2jcal` };
-export const NOT_A_PROJECT = { id: 103, full_name: `${ORG}/join.pycal.org` };
+// Placeholder ids and logins, shaped like the sandbox captures (plan 3.19 g). Repos carry
+// `private` as installation events and the installation's repo list do (F169).
+export const REPO = { id: 101, full_name: `${ORG}/icalendar`, private: false };
+export const OTHER_REPO = { id: 102, full_name: `${ORG}/ical2jcal`, private: false };
+/** A repo the gate never registers: private (plan 3.26, 4.1). */
+export const PRIVATE_REPO = { id: 103, full_name: `${ORG}/private-notes`, private: true };
+/** A repo the gate never registers: outside ORG. */
+export const OUTSIDE_REPO = { id: 106, full_name: "someone/elsewhere", private: false };
 export const INSTALLATION = 501;
 export const AUTHOR = { id: 9001, login: "example-contributor" };
 
 export const GATE_TOKEN_URL = tokenUrl(INSTALLATION);
+
+/** REPO's contributing guide, as pycal.org's package data lists it. */
+export const REPO_GUIDE = "https://icalendar.readthedocs.io/en/latest/contribute/";
+
+/** Where pycal.org's package data is read, as a mockFetch key. */
+export const PACKAGES = `GET ${PACKAGES_URL}`;
+
+/**
+ * pycal.org's package data as `/packages.json` will publish it (plan 3.26, 4.2): REPO
+ * with a guide, a package without one, and entries the reader must ignore.
+ */
+export const packagesJson: Route = () =>
+  Response.json([
+    { name: "icalendar", repo: REPO.full_name, contributing: REPO_GUIDE },
+    { name: "calendaring-config", repo: `${ORG}/calendaring-config` },
+    { name: "insecure", repo: OTHER_REPO.full_name, contributing: "http://example.org/guide" },
+    { name: "malformed", repo: "not a repo", contributing: "https://example.org/guide" },
+    "not an entry",
+  ]);
 
 /** GitHub minting PyCal Gate's tokens. */
 export const GATE_TOKEN: Record<string, Route> = { [`POST ${GATE_TOKEN_URL}`]: appToken };

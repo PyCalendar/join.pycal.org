@@ -1,4 +1,4 @@
-import { BOTS, type Kind } from "../config";
+import { BOTS, isOrgRepo, type Kind } from "../config";
 import type { Env } from "../env";
 import { agreementReads, agreementsOf, hasAgreed } from "../lib/agreement";
 import { type AuditEntry, withAuditOrPlain } from "../lib/audit";
@@ -10,7 +10,6 @@ import {
   heldIn,
   type Item,
   type ItemRef,
-  isGateable,
   itemKey,
   itemRef,
   MODES_WITH_REPOS,
@@ -148,9 +147,9 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
        FROM ${MODES_WITH_REPOS} WHERE m.mode = 'enforce'`,
     )
     .all<Enforced>();
-  // A repo only holds a project's name while GitHub names it so; one renamed away holds a
-  // placeholder until GitHub names it again, and can't be asked about meanwhile.
-  const named = enforced.filter((e) => isGateable(e.full_name));
+  // A repo renamed away holds a placeholder until GitHub names it again, and can't be
+  // asked about meanwhile.
+  const named = enforced.filter((e) => isOrgRepo(e.full_name));
   if (named.length === 0) return 0;
   const items = await newestItems(env, named, now, clock);
   if (items.length === 0) return 0;

@@ -1,13 +1,12 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import { agreementPath, DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
-import { copy, fillText } from "../src/copy";
+import { copy, fillText, PLACEHOLDER } from "../src/copy";
 import { FRESH_SIGN_IN_MS } from "../src/lib/admin";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
 import { sha256Hex } from "../src/lib/crypto";
 import { API_BASE } from "../src/lib/github";
-import { isolateCache } from "../src/lib/github-app";
-import { projectListHtml, projectsSha256 } from "../src/lib/projects";
+import { isolateCache, NOT_OWNER_MS } from "../src/lib/github-app";
 import { resignDeadline } from "../src/lib/publishing";
 import { SETTINGS } from "../src/lib/settings";
 import { DAY_MS, MINUTE_MS, utcDateTime } from "../src/lib/time";
@@ -21,10 +20,12 @@ import {
   changeRules,
   count,
   escaped,
+  expectD1Budget,
   expectPage,
+  fetchCounted,
   get,
+  getRequest,
   getText,
-  insertDocVersion,
   mockFetch,
   notFound,
   orgMembership,
@@ -53,22 +54,17 @@ function sourceText(doc: DocId) {
   return `<p>The ${wording} text of ${doc}.</p>`;
 }
 
-/** Where a document's text is read from: its pycal.org page, or its file at the current commit. */
+/** Where a document's text is read from: its pycal.org page. */
 function sourceUrl(doc: DocId) {
-  const source = DOCS[doc].source;
-  return source.kind === "page"
-    ? source.url
-    : `${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`;
+  return DOCS[doc].source.url;
 }
 
 /**
- * A source answering with `text()`, wrapped in a page for pycal.org pages. It's read on
- * every request, so tests can change the wording after mocking.
+ * A source answering with `text()`, wrapped in a page. It's read on every request, so
+ * tests can change the wording after mocking.
  */
-function sourceAnswer(doc: DocId, text: () => string): Route {
-  return DOCS[doc].source.kind === "page"
-    ? () => new Response(`<html><body><nav>pycal</nav><main>${text()}</main></body></html>`)
-    : () => new Response(text());
+function sourceAnswer(text: () => string): Route {
+  return () => new Response(`<html><body><nav>pycal</nav><main>${text()}</main></body></html>`);
 }
 
 /** GitHub and pycal.org answering for every document's source as it is now. */
@@ -79,7 +75,7 @@ function sourceRoutes(): Record<string, Route> {
     const query = new URLSearchParams({ path: source.path, per_page: "1" });
     routes[`GET ${API_BASE}/repos/${source.repo}/commits?${query}`] = () =>
       Response.json([{ sha: commit, commit: { committer: { date: COMMITTED_AT } } }]);
-    routes[`GET ${sourceUrl(doc)}`] = sourceAnswer(doc, () => sourceText(doc));
+    routes[`GET ${sourceUrl(doc)}`] = sourceAnswer(() => sourceText(doc));
   }
   return routes;
 }
@@ -132,63 +128,148 @@ beforeEach(() => {
   wording = "first";
 });
 
+/** Every admin section's first page. */
+const SECTIONS = [PATHS.admin, PATHS.gate, PATHS.security];
+
+/** A response as a client sees it: status, headers and body. */
+async function seen(res: Response) {
+  return { status: res.status, headers: [...res.headers], body: await res.text() };
+}
+
+/** A GET or a POST of `path` with `cookie`. */
+function send(method: string, path: string, cookie: string) {
+  return method === "GET" ? get(path, cookie) : post(path, [], cookie);
+}
+
+/** Every text an admin page could carry, without its placeholders. */
+function adminTexts(): string[] {
+  const all = (v: unknown): string[] =>
+    typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(all) : [];
+  return [copy.admin, copy.gate, copy.security]
+    .flatMap(all)
+    .flatMap((t) => t.split(PLACEHOLDER))
+    .filter((t) => t.trim().length > 3);
+}
+
 describe("admin guard", () => {
-  it("sends signed-out people to sign in and back", async () => {
-    expect(redirectOf(await get(`${PATHS.admin}/coc/check`))).toEqual([
-      302,
-      signInUrl(`${PATHS.admin}/coc/check`),
-    ]);
+  // Plan 3.26, 2: everyone GitHub doesn't confirm as an owner gets an unknown path's 404.
+  it.each<[string, () => Promise<string>]>([
+    ["isn't signed in", async () => ""],
+    ["hasn't agreed", () => signIn(1)],
+    [
+      "has agreed",
+      async () => {
+        const { cookie } = await changeRules(1, DAY_MS);
+        return cookie;
+      },
+    ],
+    [
+      "has a stale session",
+      async () => {
+        const cookie = await signIn(1);
+        const stale = new Date(Date.now() - FRESH_SIGN_IN_MS - MINUTE_MS).toISOString();
+        await env.DB.prepare("UPDATE sessions SET created_at = ?").bind(stale).run();
+        return cookie;
+      },
+    ],
+  ])("answers someone who %s and doesn't own the org like an unknown path", async (_, who) => {
+    const cookie = await who();
+    mockFetch(ownerAnswers(notFound, 1));
+    const unknown = [await seen(await get("/admin/nope", cookie)), await seen(await get("/nope"))];
+    expect(unknown[0]).toEqual(unknown[1]);
+    const texts = adminTexts();
+    for (const home of SECTIONS) {
+      for (const path of [home, `${home}/check`]) {
+        for (const method of ["GET", "POST"]) {
+          const res = await seen(await send(method, path, cookie));
+          expect(res, `${method} ${path}`).toEqual(unknown[0]);
+          for (const text of texts) expect(res.body).not.toContain(text);
+        }
+      }
+    }
   });
 
-  it("sends someone back to sign in when their sign-in is too old", async () => {
+  it("reads nothing and asks GitHub nothing for someone who isn't signed in", async () => {
+    const github = mockFetch({});
+    for (const home of SECTIONS) {
+      const { res, d1 } = await fetchCounted(getRequest(home));
+      expect(res.status).toBe(404);
+      expect(d1.roundTrips).toBe(0);
+    }
+    expect(github).not.toHaveBeenCalled();
+  });
+
+  it("asks GitHub about someone who doesn't own the org at most twice per ten minutes", async () => {
+    const someone = 1;
+    const github = mockFetch(ownerAnswers(notFound, someone));
+    const cookie = await signIn(someone);
+    const asks = () => calledUrls(github).filter((u) => u.startsWith(`${API_BASE}/user/`)).length;
+    expect((await get(PATHS.admin, cookie)).status).toBe(404);
+    const first = calledUrls(github).filter((u) => !u.endsWith("/access_tokens"));
+    expect(first.length).toBeLessThanOrEqual(2);
+    expect((await get(PATHS.gate, cookie)).status).toBe(404);
+    expect(asks()).toBe(1);
+    // Past the cached answer, GitHub is asked again.
+    for (const [id, until] of isolateCache.notOwner) {
+      isolateCache.notOwner.set(id, until - NOT_OWNER_MS - 1);
+    }
+    await get(PATHS.admin, cookie);
+    expect(asks()).toBe(2);
+  });
+
+  it("answers 404 when GitHub fails before confirming an owner, and asks again next time", async () => {
+    mockGitHub(status(503));
+    const cookie = await signIn(ADMIN_ID);
+    for (const res of [
+      await get(PATHS.admin, cookie),
+      await publish("coc", cookie, [["commit", "c1"]]),
+    ]) {
+      expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
+    }
+    expect(await count("document_versions")).toBe(0);
+    expect(isolateCache.notOwner.size).toBe(0);
+  });
+
+  it("sends an owner back to sign in when their sign-in is too old", async () => {
     const cookie = await signIn(ADMIN_ID);
     const stale = new Date(Date.now() - FRESH_SIGN_IN_MS - MINUTE_MS).toISOString();
     await env.DB.prepare("UPDATE sessions SET created_at = ?").bind(stale).run();
-    const github = mockFetch({});
+    mockGitHub();
     expect(redirectOf(await get(`${PATHS.admin}/coc/check`, cookie))).toEqual([
       302,
       signInUrl(`${PATHS.admin}/coc/check`),
     ]);
     expect(redirectOf(await publish("coc", cookie, []))).toEqual([303, signInUrl(PATHS.admin)]);
-    expect(github).not.toHaveBeenCalled();
   });
 
   it("counts a sign-in time it can't read as too old", async () => {
     const cookie = await signIn(ADMIN_ID);
     await env.DB.prepare("UPDATE sessions SET created_at = 'not a date'").run();
-    const github = mockFetch({});
+    mockGitHub();
     expect(redirectOf(await get(PATHS.admin, cookie))).toEqual([302, signInUrl(PATHS.admin)]);
-    expect(github).not.toHaveBeenCalled();
   });
 
-  it("refuses someone who doesn't own the org, and doesn't ask GitHub again soon", async () => {
-    const someone = 1;
-    const github = mockFetch(ownerAnswers(notFound, someone));
-    const cookie = await signIn(someone);
-    await expectPage(await get(PATHS.admin, cookie), 403, copy.admin.notAdmin);
-    const asked = calledUrls(github).length;
-    expect((await get(PATHS.admin, cookie)).status).toBe(403);
-    expect(calledUrls(github)).toHaveLength(asked);
-  });
-
-  it("asks an admin who hasn't agreed to agree first, without asking GitHub", async () => {
+  it("asks an owner who hasn't agreed to agree first", async () => {
     await publishAll();
-    const github = mockFetch({});
+    mockGitHub();
     const res = await get(PATHS.admin, await signIn(ADMIN_ID));
     expect(res.status).toBe(403);
     const body = await res.text();
     expect(body).toContain(escaped(copy.admin.notAgreed));
     expect(body).toContain(`<a href="${PATHS.join}">`);
-    expect(github).not.toHaveBeenCalled();
   });
 
-  it("lets an owner in who has agreed, asking GitHub every time", async () => {
+  it("lets an owner in who has agreed, asking GitHub every time, within three D1 round trips", async () => {
     const cookie = await signIn(ADMIN_ID);
     expect((await post(PATHS.join, agreeForm(await publishAll()), cookie)).status).toBe(303);
     const github = mockGitHub();
-    for (let i = 0; i < 2; i++) expect((await get(PATHS.admin, cookie)).status).toBe(200);
+    for (const path of SECTIONS) {
+      const { res, d1 } = await fetchCounted(getRequest(path, cookie));
+      expect(res.status).toBe(200);
+      expectD1Budget(d1);
+    }
     const memberships = calledUrls(github).filter((url) => url.includes("/memberships/"));
-    expect(memberships).toHaveLength(2);
+    expect(memberships).toHaveLength(SECTIONS.length);
   });
 
   it.each([
@@ -200,11 +281,10 @@ describe("admin guard", () => {
     expect((await get(PATHS.admin, cookie)).status).toBe(200);
   });
 
-  it("refuses an owner whose grace has ended, without asking GitHub", async () => {
+  it("refuses an owner whose grace has ended", async () => {
     const { cookie } = await changeRules(ADMIN_ID, await pastGrace());
-    const github = mockGitHub();
+    mockGitHub();
     await expectPage(await get(PATHS.admin, cookie), 403, copy.admin.notAgreed);
-    expect(github).not.toHaveBeenCalled();
   });
 
   it("lets an admin in while a document is unpublished, since nobody can agree yet", async () => {
@@ -213,22 +293,10 @@ describe("admin guard", () => {
     expect((await get(PATHS.admin, await signIn(ADMIN_ID))).status).toBe(200);
   });
 
-  it("refuses an admin GitHub doesn't list as an active owner", async () => {
+  it("answers an active member who isn't an owner with a plain 404", async () => {
     mockGitHub(orgMembership("active", "member"));
-    await expectPage(await get(PATHS.admin, await signIn(ADMIN_ID)), 403, copy.admin.notAdmin);
-  });
-
-  it("answers 502 when GitHub fails, and publishes nothing", async () => {
-    mockGitHub(status(503));
-    const cookie = await signIn(ADMIN_ID);
-    for (const res of [
-      await get(PATHS.admin, cookie),
-      await publish("coc", cookie, [["commit", "c1"]]),
-    ]) {
-      await expectPage(res, 502, copy.admin.githubFailed);
-    }
-    expect(await count("document_versions")).toBe(0);
-    expect(isolateCache.notOwner.size).toBe(0);
+    const res = await get(PATHS.admin, await signIn(ADMIN_ID));
+    expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
   });
 
   it.each([
@@ -246,31 +314,29 @@ describe("admin guard", () => {
     expect(await count("document_versions")).toBe(0);
   });
 
-  // A page and a file: a file has no page to resolve the relative link against, so
-  // sanitizing alone would drop the link and keep "[email protected]".
-  it.each(["coc", "contributor-terms"] as const)(
-    "refuses %s when Cloudflare hid its email addresses, and publishes nothing",
+  it("refuses a page when Cloudflare hid its email addresses, and publishes nothing", async () => {
+    // What Email Address Obfuscation makes of a mailto link; the code after # changes every read.
+    const hidden = `<p><a href="/cdn-cgi/l/email-protection#5a2e3f">[email&#160;protected]</a></p>`;
+    mockGitHub(activeOwner, { [`GET ${sourceUrl("coc")}`]: sourceAnswer(() => hidden) });
+    const cookie = await signIn(ADMIN_ID);
+    for (const res of [
+      await get(`${PATHS.admin}/coc/check`, cookie),
+      await publish("coc", cookie, [["commit", commit]]),
+    ]) {
+      await expectPage(res, 422, copy.admin.emailHidden);
+    }
+    expect(await count("document_versions")).toBe(0);
+  });
+
+  it.each(["membership-terms", "contributor-terms"])(
+    "answers 404 for the document %s, which doesn't exist",
     async (doc) => {
-      // What Email Address Obfuscation makes of a mailto link; the code after # changes every read.
-      const hidden = `<p><a href="/cdn-cgi/l/email-protection#5a2e3f">[email&#160;protected]</a></p>`;
-      mockGitHub(activeOwner, { [`GET ${sourceUrl(doc)}`]: sourceAnswer(doc, () => hidden) });
+      mockGitHub();
       const cookie = await signIn(ADMIN_ID);
-      for (const res of [
-        await get(`${PATHS.admin}/${doc}/check`, cookie),
-        await publish(doc, cookie, [["commit", commit]]),
-      ]) {
-        await expectPage(res, 422, copy.admin.emailHidden);
-      }
-      expect(await count("document_versions")).toBe(0);
+      expect((await get(`${PATHS.admin}/${doc}/check`, cookie)).status).toBe(404);
+      expect((await publish(doc, cookie, [])).status).toBe(404);
     },
   );
-
-  it("answers 404 for a document that doesn't exist", async () => {
-    mockGitHub();
-    const cookie = await signIn(ADMIN_ID);
-    expect((await get(`${PATHS.admin}/membership-terms/check`, cookie)).status).toBe(404);
-    expect((await publish("nope", cookie, [])).status).toBe(404);
-  });
 
   it("answers other admin paths with a plain 404, without the admin check", async () => {
     const github = mockFetch({});
@@ -333,18 +399,6 @@ describe("publishing", () => {
 
     // The public page serves exactly the bytes whose hash was stored.
     expect(await getText(agreementPath("coc", 1))).toContain(row?.html);
-  });
-
-  it("stores the project list with the contributor terms", async () => {
-    mockGitHub();
-    const cookie = await signIn(ADMIN_ID);
-    await publish("contributor-terms", cookie, await checked("contributor-terms", cookie));
-    const [row] = await versions("contributor-terms");
-    const listHash = await projectsSha256();
-    expect(row?.html).toBe(`${sourceText("contributor-terms")}\n${projectListHtml()}`);
-    expect(row?.projects_sha256).toBe(listHash);
-    const [entry] = await auditEntries();
-    expect(entry?.data).toMatchObject({ projects_sha256: listHash });
   });
 
   it("has nothing to publish when the text is the same as the newest version", async () => {
@@ -427,17 +481,6 @@ describe("publishing", () => {
     expect(await count("document_versions")).toBe(1);
     expect(await count("subjects")).toBe(1);
     expect(await verifyRows(await auditRows(), GENESIS_HEAD)).toEqual({ ok: true, checked: 1 });
-  });
-
-  it.each([
-    ["changed", false, true],
-    ["is the same", true, false],
-  ])("notices when the project list %s since the terms", async (_, current, notice) => {
-    const projectsSha = current ? await projectsSha256() : "an-older-list";
-    await insertDocVersion("contributor-terms", 1, { projectsSha });
-    mockGitHub();
-    const body = await getText(PATHS.admin, await signIn(ADMIN_ID));
-    expect(body.includes(escaped(copy.admin.projectsChanged))).toBe(notice);
   });
 
   it("keeps the admin's GitHub id only in sessions and subjects", async () => {

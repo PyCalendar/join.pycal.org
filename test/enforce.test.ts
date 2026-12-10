@@ -53,6 +53,8 @@ import {
   issueMode,
   newItem,
   OTHER_REPO,
+  PACKAGES,
+  packagesJson,
   permission,
   permissionAsks,
   permissionCheck,
@@ -514,6 +516,7 @@ describe("each delivery is handled once", () => {
   });
 
   it("records a redelivered installation event once", async () => {
+    mockFetch({ [PACKAGES]: packagesJson });
     const created = installationEvent("created", { repositories: [REPO] });
     for (let i = 0; i < 2; i++) {
       expect((await deliver("installation", created, SAME_DELIVERY)).res.status).toBe(204);
@@ -635,14 +638,15 @@ describe("reopened items", () => {
     expect((await ops()).length).toBe(before);
   });
 
-  it("leaves a reopen alone once the repo has left the projects", async () => {
+  it("leaves a reopen alone once the repo was deleted", async () => {
     await closedByGate(true);
     const github = mockFetch({});
-    const [event, payload] = reopened("issue", MAINTAINER);
-    await deliver(event, { ...payload, repository: { ...REPO, full_name: "someone/elsewhere" } });
+    await deliver("repository", installationEvent("deleted", { repository: REPO }));
+    await deliver(...reopened("issue", MAINTAINER));
     expect(github).not.toHaveBeenCalled();
     expect(await items()).toEqual([{ kind: "issue", number: 7, outcome: "closed" }]);
-    expect(await outbox("matrix_send")).toEqual([]);
+    // Only the alert that the deleted repo stopped being gated.
+    expect((await outbox("matrix_send")).map((o) => o.payload.template)).toEqual(["repo_lost"]);
   });
 
   it("ignores reopens in observe", async () => {
@@ -685,12 +689,13 @@ describe("the op runner", () => {
     ],
     ["the author agreed", "agreed", () => agree(AUTHOR.id)],
     [
-      "the repo left the projects",
+      "the repo was made private",
       "not-enforced",
       () =>
-        env.DB.prepare(
-          "UPDATE github_ops SET payload = json_set(payload, '$.full_name', 'someone/elsewhere')",
-        ).run(),
+        deliver(
+          "repository",
+          installationEvent("privatized", { repository: { ...REPO, private: true } }),
+        ),
     ],
     ["a maintainer reopened the item", "overridden", () => seenItem(7, "overridden").run()],
   ] as const)("drops a close when %s, sending nothing", async (_, reason, change) => {
@@ -702,7 +707,10 @@ describe("the op runner", () => {
     expect(await ops()).toMatchObject([
       { status: "failed", last_error: cancelledAs(reason), payload: redacted("issue") },
     ]);
-    expect(await outbox("matrix_send")).toEqual([]);
+    // A dropped close never alerts; a repo made private alerts that it stopped being gated.
+    expect((await outbox("matrix_send")).map((o) => o.payload.template)).not.toContain(
+      "close_failed",
+    );
   });
 
   it("never posts a comment it already posted", async () => {

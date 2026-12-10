@@ -113,6 +113,8 @@ gate.get(PATHS.gate, async (c) => {
     id: r.repo_id,
     name: r.full_name,
     status: r.status,
+    hidden: r.public === 0,
+    guide: r.guide_url,
   }));
   return c.html(
     titledPage(
@@ -132,6 +134,14 @@ gate.get(PATHS.gate, async (c) => {
             <h2>
               {repo.name} ({copy.gate.status[repo.status]})
             </h2>
+            {repo.hidden && <p>{copy.gate.private}</p>}
+            <p>
+              {repo.guide === null ? (
+                copy.gate.noGuide
+              ) : (
+                <a href={repo.guide}>{copy.projectsPage.guide}</a>
+              )}
+            </p>
             {KINDS.map((kind) => {
               const id = `mode-${repo.id}-${kind}`;
               const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
@@ -256,7 +266,7 @@ gate.post(`${PATHS.gate}/mode`, async (c) => {
     decideMode(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
   );
   if (outcome === "missing") return c.notFound();
-  if (outcome === "not-gateable") return refused(c, copy.gate.notGateable);
+  if (outcome === "private") return refused(c, copy.gate.private);
   if (outcome === "no-write") return refused(c, copy.gate.enforceRefused, 409);
   return backToGate(c);
 });

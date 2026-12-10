@@ -15,6 +15,8 @@ export interface CurrentVersion {
   version: number;
   content_sha256: string;
   published_at: string;
+  /** The stored snapshot, read only for /join, which shows it inline (plan 3.26, 3.2). */
+  html?: string;
 }
 
 /**
@@ -111,7 +113,8 @@ function stageOf(column: string): string {
  * state at `?1` (plan 3.20, 3.1). The single place the timer rule lives: request-time
  * reads and the timers job both select from it. `scope` filters on `subject_id`.
  * Each document's deadline is that of the oldest material version the person hasn't
- * signed, and the earliest across documents applies. Times compare as text, so every
+ * signed, and the earliest across documents applies. Only REQUIRED_DOCS count, so a
+ * retired document's signatures change nothing (plan 3.26, 3.3). Times compare as text, so every
  * one is normalised to the `toISOString` form that callers pass as `?1`.
  */
 export function derivedStates(scope: string): string {
@@ -120,6 +123,7 @@ export function derivedStates(scope: string): string {
       SELECT s.subject_id, d.doc_id, MAX(d.version) AS version
       FROM (SELECT subject_id, doc_version_id FROM signatures WHERE ${scope}) s
       JOIN document_versions d ON d.id = s.doc_version_id
+      WHERE d.doc_id IN (${sqlList(REQUIRED_DOCS)})
       GROUP BY s.subject_id, d.doc_id
     ),
     outdated AS (
@@ -159,11 +163,11 @@ export function derivedStates(scope: string): string {
 /** The timer rule for the person whose GitHub id is bound at `?2`. */
 const PERSON = derivedStates(`subject_id = ${subjectOf("?2")}`);
 
-/** The newest version of each document, for a batch. */
-function versionsRead(db: D1Database): D1PreparedStatement {
+/** The newest version of each document, for a batch, with its text when `withText`. */
+function versionsRead(db: D1Database, withText = false): D1PreparedStatement {
   return db.prepare(
-    `SELECT id, doc_id, version, content_sha256, published_at FROM document_versions d
-     WHERE ${IS_NEWEST}`,
+    `SELECT id, doc_id, version, content_sha256, published_at${withText ? ", html" : ""}
+     FROM document_versions d WHERE ${IS_NEWEST}`,
   );
 }
 
@@ -174,14 +178,15 @@ function currentVersions(result: D1Result | undefined): CurrentVersion[] | null 
   return ordered.every((v) => v !== undefined) ? ordered : null;
 }
 
-/** The reads `standing` needs at `now`, for one batch. */
+/** The reads `standing` needs at `now`, for one batch; `withText` adds the versions' text. */
 export function standingReads(
   db: D1Database,
   githubId: number,
   now: string,
+  withText = false,
 ): D1PreparedStatement[] {
   return [
-    versionsRead(db),
+    versionsRead(db, withText),
     db
       .prepare(
         `${PERSON} SELECT s.pid, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
@@ -223,13 +228,14 @@ export async function readStanding(
   db: D1Database,
   githubId: number,
   now: string,
+  withText = false,
 ): Promise<Standing> {
-  return standing(await db.batch(standingReads(db, githubId, now)));
+  return standing(await db.batch(standingReads(db, githubId, now, withText)));
 }
 
-/** The signed-in person's standing now. */
-export function standingNow(c: Context<SignedIn>): Promise<Standing> {
-  return readStanding(c.env.DB, c.var.githubId, new Date().toISOString());
+/** The signed-in person's standing now, with the current versions' text when `withText`. */
+export function standingNow(c: Context<SignedIn>, withText = false): Promise<Standing> {
+  return readStanding(c.env.DB, c.var.githubId, new Date().toISOString(), withText);
 }
 
 /** What deciding whether someone has agreed, or lapsed, needs. */
@@ -345,20 +351,33 @@ export function transition(
 /** Stored rows whose derived state is further along, for the timers job (plan 3.20, 3.4). */
 export const BEHIND = `${stageOf("t.derived")} > ${stageOf("t.state")}`;
 
+/** Why the agree form came back: the versions changed, or a document's box wasn't ticked. */
+export type AgreeProblem = { kind: "changed" } | { kind: "unticked"; doc: DocId };
+
 export type AgreeOutcome =
   | { kind: "not-open" }
+  /** Agreed already, before this request. */
   | { kind: "agreed" }
-  | { kind: "form"; versions: CurrentVersion[]; problem?: "changed" | "unticked" };
+  /** Agreed by this request. */
+  | { kind: "joined" }
+  | {
+      kind: "form";
+      versions: CurrentVersion[];
+      /** The current versions the person hasn't signed, which each need a tick. */
+      unsigned: CurrentVersion[];
+      problem?: AgreeProblem;
+    };
 
 /** What the agree page shows before anything is posted. */
 export function agreePage(s: Standing): AgreeOutcome {
   if (s.versions === null) return { kind: "not-open" };
   if (s.timing?.derived === "active") return { kind: "agreed" };
-  return { kind: "form", versions: s.versions };
+  return { kind: "form", versions: s.versions, unsigned: s.unsigned };
 }
 
 export interface AgreeForm {
-  ticked: boolean;
+  /** The documents whose box was ticked (plan 3.26, 3.2). */
+  ticked: ReadonlySet<string>;
   /** The `document_versions.id` of each document the page showed. */
   shown: string[];
 }
@@ -384,9 +403,11 @@ export async function decideAgreement(
   const shown = agreePage(s);
   if (shown.kind !== "form") return { result: shown };
   if (!showedCurrent(form.shown, shown.versions)) {
-    return { result: { ...shown, problem: "changed" } };
+    return { result: { ...shown, problem: { kind: "changed" } } };
   }
-  if (!form.ticked) return { result: { ...shown, problem: "unticked" } };
+  const unticked = s.unsigned.find((v) => !form.ticked.has(v.doc_id));
+  if (unticked)
+    return { result: { ...shown, problem: { kind: "unticked", doc: unticked.doc_id } } };
 
   const { pid, statements } = await ensureSubject(db, githubId, s.pid, ts);
   for (const v of s.unsigned) {
@@ -424,7 +445,7 @@ export async function decideAgreement(
     action: derived && RENEWING.has(derived) ? "member.renewed" : "member.joined",
     data: { previous: caughtUp?.stored.state ?? s.timing?.state ?? null },
   });
-  return { result: { kind: "agreed" }, change: { statements, entries } };
+  return { result: { kind: "joined" }, change: { statements, entries } };
 }
 
 /** Counts a filled honeypot for the UTC day. Nothing else about the request is kept. */

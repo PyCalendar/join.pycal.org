@@ -1,10 +1,10 @@
 import { escapeToBuffer } from "hono/utils/html";
-import { isKind, itemUrl, type Kind, PATHS, repoUrl, SITE_REPOS } from "../config";
+import { isKind, isOrgRepo, itemUrl, type Kind, PATHS, repoUrl } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import type { Env } from "../env";
 import { firstOf } from "./d1";
 import { type Claimed, leaseEnd, type OpRef, queueOp, type Sent, settleOp } from "./enforce";
-import { type InstallAction, isGateable, OUTCOMES, type Outcome } from "./gate";
+import { type InstallAction, OUTCOMES, type Outcome } from "./gate";
 import { SETTINGS, settingSql, settingWrite } from "./settings";
 import { HOUR_MS, utcDate } from "./time";
 
@@ -17,6 +17,7 @@ type Template =
   | "installation_lost"
   | "installation_added"
   | "installation_unknown"
+  | "repo_lost"
   | "override"
   | "digest"
   | "owners_changed"
@@ -28,6 +29,7 @@ type Template =
 const URGENT = new Set<Template>([
   "close_failed",
   "installation_lost",
+  "repo_lost",
   "owners_changed",
   "write_access_changed",
 ]);
@@ -75,14 +77,13 @@ export type DigestRow = [string, Kind, DigestOutcome, number];
 type Check = (value: unknown) => boolean;
 
 const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
-const projectRepo: Check = (v) => typeof v === "string" && isGateable(v);
-// The repos the security checks watch: projects', and the site's (plan 3.25, 3.1).
-const watchedRepo: Check = (v) => projectRepo(v) || SITE_REPOS.includes(v as string);
-// Repos an installation event names that aren't projects: public `owner/name` only.
+// A repo of ORG by its shape: a login has no `/` and an id is a number (plan 3.26, 4.1).
+const orgRepo: Check = (v) => typeof v === "string" && isOrgRepo(v);
+// Repos an installation event names that the gate doesn't register: `owner/name` only.
 const anyRepo: Check = (v) => typeof v === "string" && /^[\w.-]+\/[\w.-]+$/.test(v);
 const kind: Check = (v) => typeof v === "string" && isKind(v);
 const installAction: Check = (v) => typeof v === "string" && v in copy.alerts.actions;
-const flag: Check = (v) => typeof v === "boolean";
+const repoLostAction: Check = (v) => typeof v === "string" && v in copy.alerts.repoActions;
 const day: Check = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const listOf =
   (check: Check): Check =>
@@ -91,18 +92,18 @@ const listOf =
 const digestRow: Check = (v) =>
   Array.isArray(v) &&
   v.length === 4 &&
-  projectRepo(v[0]) &&
+  orgRepo(v[0]) &&
   kind(v[1]) &&
   isDigestOutcome(v[2]) &&
   count(v[3]);
 
 /**
- * What each template may carry (plan 3.23 e): counts, fixed words, and the public names
- * and numbers of projects' repos and items. Never a login, a GitHub id or free text, so
+ * What each template may carry (plan 3.23 e): counts, fixed words, and the names and
+ * numbers of ORG's repos and items. Never a login, a GitHub id or free text, so
  * nothing about a person reaches the room. Links are built when the message is.
  */
-const INSTALLATION_ARGS = { action: installAction, count, repos: listOf(projectRepo) };
-const ITEM_ARGS = { repo: projectRepo, kind, number: count };
+const INSTALLATION_ARGS = { action: installAction, count, repos: listOf(orgRepo) };
+const ITEM_ARGS = { repo: orgRepo, kind, number: count };
 
 /** The arguments naming an item, for the templates about one. */
 export function itemArgs(fullName: string, itemKind: Kind, number: number) {
@@ -125,15 +126,15 @@ const ARGS: Record<Template, Record<string, Check>> = {
   installation_lost: INSTALLATION_ARGS,
   installation_added: INSTALLATION_ARGS,
   installation_unknown: { repos: listOf(anyRepo) },
+  repo_lost: { repo: orgRepo, action: repoLostAction },
   override: ITEM_ARGS,
   digest: {
     day,
     gate: listOf(digestRow),
     ...Object.fromEntries(DIGEST_COUNTS.map((name) => [name, count])),
-    projects_changed: flag,
   },
   owners_changed: { unexpected: count, missing: count },
-  write_access_changed: { repo: watchedRepo, before: count, after: count },
+  write_access_changed: { repo: orgRepo, before: count, after: count },
   invitations_changed: { owners: count, others: count },
   test: {},
 };
@@ -246,26 +247,30 @@ function alertBlocks(a: Alert, origin: string): Block[] {
     case "override":
       return [p(...fillParts<Piece>(t.override, { item: itemLink(x) }))];
     case "installation_lost":
-    case "installation_added": {
-      const repos = x.repos as string[];
-      // With no project left to name, the list would be empty (plan 3.24, 6).
-      const template =
-        repos.length === 0
-          ? t.installationGone
-          : a.template === "installation_lost"
-            ? t.installationLost
-            : t.installationAdded;
+    case "installation_added":
       return [
         p(
-          ...fillParts<Piece | Piece[]>(template, {
-            action: t.actions[x.action as InstallAction],
-            count: x.count as number,
-            repos: repoLinks(repos),
-            link: admin,
-          }).flat(),
+          ...fillParts<Piece | Piece[]>(
+            a.template === "installation_lost" ? t.installationLost : t.installationAdded,
+            {
+              action: t.actions[x.action as InstallAction],
+              count: x.count as number,
+              repos: repoLinks(x.repos as string[]),
+              link: admin,
+            },
+          ).flat(),
         ),
       ];
-    }
+    case "repo_lost":
+      return [
+        p(
+          ...fillParts<Piece>(t.repoLost, {
+            repo: repoLink(x.repo as string),
+            action: t.repoActions[x.action as keyof typeof t.repoActions],
+            link: admin,
+          }),
+        ),
+      ];
     case "installation_unknown":
       return [
         p(...fillParts(t.installationUnknown, { repos: repoLinks(x.repos as string[]) }).flat()),
@@ -319,7 +324,6 @@ function digestBlocks(x: Record<string, unknown>, admin: Link): Block[] {
     blocks.push(p(fillText(t.ops, { failed: n("failed"), queued: n("queued") })));
   }
   if (n("honeypot") > 0) blocks.push(p(fillText(t.honeypot, { hits: n("honeypot") })));
-  if (x.projects_changed === true) blocks.push(p(copy.admin.projectsChanged));
   blocks.push(p(admin));
   return blocks;
 }

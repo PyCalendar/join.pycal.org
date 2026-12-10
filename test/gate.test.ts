@@ -3,13 +3,14 @@ import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifestJson from "../docs/apps/pycal-gate.json?raw";
 import migration0003 from "../migrations/0003_gate_repo_status.sql?raw";
-import { BOTS, KINDS, ORG, PATHS, PROJECTS } from "../src/config";
+import { BOTS, KINDS, ORG, PACKAGES_URL, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { GITHUB_ACTOR, pidActor } from "../src/lib/audit";
 import { rowsOf } from "../src/lib/d1";
 import { storedRepos } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache, PER_PAGE } from "../src/lib/github-app";
+import { MAX_PACKAGES_BYTES } from "../src/lib/packages";
 import { DAY_MS, utcDay } from "../src/lib/time";
 import { WEEK_DAYS } from "../src/routes/admin/gate";
 import { MAX_BODY_BYTES } from "../src/routes/webhooks/gate";
@@ -30,15 +31,19 @@ import {
   installationEvent,
   issueMode,
   modes,
-  NOT_A_PROJECT,
   newItem,
   ORG_INSTALLATION,
   OTHER_REPO,
+  OUTSIDE_REPO,
+  PACKAGES,
+  PRIVATE_REPO,
+  packagesJson,
   permission,
   permissionAsks,
   permissionCheck,
   permissionUrl,
   REPO,
+  REPO_GUIDE,
   refresh,
   repoEvent,
   repoHeading,
@@ -68,7 +73,6 @@ import {
   redirectOf,
   SOURCES,
   signIn,
-  signInUrl,
   status,
 } from "./helpers";
 
@@ -299,15 +303,15 @@ describe("observing new items", () => {
     expect(github).not.toHaveBeenCalled();
   });
 
-  it("counts nothing for a kind that's off or a repo that isn't a project", async () => {
+  it("counts nothing for a kind that's off or a repo it doesn't register, asking nobody", async () => {
     await env.DB.prepare("UPDATE gate_modes SET mode = 'off' WHERE kind = 'pr'").run();
     const github = mockFetch({});
     await deliver(...newItem("pr"));
-    const stray = await deliver(...newItem("issue", { repo: NOT_A_PROJECT }));
+    const stray = await deliver(...newItem("issue", { repo: PRIVATE_REPO }));
     expect(await counted()).toEqual([]);
     expect(github).not.toHaveBeenCalled();
-    // Only the delivery count: no read for a repo the gate may not watch.
-    expect(stray.d1.roundTrips).toBe(1);
+    // Step 0a is the decision batch's mode read, then the delivery count (plan 3.26, 4.1).
+    expect(stray.d1.roundTrips).toBe(2);
     expect(await deliveries()).toMatchObject({ events: 2 });
   });
 
@@ -333,11 +337,16 @@ describe("observing new items", () => {
 });
 
 describe("installation events", () => {
-  it("adds the project repos it's installed on with every kind off, and nothing else", async () => {
-    const github = mockFetch({});
-    const { res } = await deliver(
+  // pycal.org answers any add that doesn't mock it itself, so no test reaches the network.
+  beforeEach(() => {
+    mockFetch({ [PACKAGES]: packagesJson });
+  });
+
+  it("registers the public PyCalendar repos it's installed on with every kind off, and nothing else", async () => {
+    const github = mockFetch({ [PACKAGES]: packagesJson });
+    const { res, d1 } = await deliver(
       "installation",
-      installationEvent("created", { repositories: [REPO, NOT_A_PROJECT] }),
+      installationEvent("created", { repositories: [REPO, PRIVATE_REPO, OUTSIDE_REPO] }),
     );
     expect(res.status).toBe(204);
     expect(await modes()).toEqual(everyKind(REPO.id, "off"));
@@ -347,15 +356,70 @@ describe("installation events", () => {
       "gate.installation_changed",
       { installation_id: INSTALLATION, action: "created", repo_ids: [REPO.id] },
     ]);
-    expect(github).not.toHaveBeenCalled();
+    expect(calledUrls(github)).toEqual([PACKAGES_URL]);
     expect((await outbox("matrix_send")).map((o) => o.payload)).toMatchObject([
       {
         template: "installation_added",
         args: { action: "created", count: 1, repos: [REPO.full_name] },
       },
-      { template: "installation_unknown", args: { repos: [NOT_A_PROJECT.full_name] } },
+      {
+        template: "installation_unknown",
+        args: { repos: [PRIVATE_REPO.full_name, OUTSIDE_REPO.full_name] },
+      },
     ]);
+    expect(await guides()).toEqual([{ repo_id: REPO.id, public: 1, guide_url: REPO_GUIDE }]);
+    // Plan 3.26, 4.4: one read, one write, one fetch.
+    expect(d1.roundTrips).toBeLessThanOrEqual(3);
   });
+
+  it("registers a repo whose visibility isn't given as nothing, like a private one", async () => {
+    mockFetch({});
+    const { private: _, ...unknown } = REPO;
+    await deliver(...repoEvent("added", [unknown]));
+    expect(await modes()).toEqual([]);
+  });
+
+  it("ignores guides that aren't https or name no repo, and clears one pycal.org dropped", async () => {
+    mockFetch({ [PACKAGES]: packagesJson });
+    await deliver(...repoEvent("added", [REPO, OTHER_REPO]));
+    expect(await guides()).toEqual([
+      { repo_id: REPO.id, public: 1, guide_url: REPO_GUIDE },
+      { repo_id: OTHER_REPO.id, public: 1, guide_url: null },
+    ]);
+    vi.restoreAllMocks();
+    mockFetch({ [PACKAGES]: () => Response.json([]) });
+    await deliver(...repoEvent("added", [REPO]));
+    expect((await guides())[0]?.guide_url).toBeNull();
+  });
+
+  it("stores a guide written without its slashes in normal form, so the repo still registers", async () => {
+    mockFetch({
+      [PACKAGES]: () =>
+        Response.json([{ repo: REPO.full_name, contributing: "https:example.org/guide" }]),
+    });
+    await deliver(...repoEvent("added", [REPO]));
+    expect(await modes()).toEqual(everyKind(REPO.id, "off"));
+    expect((await guides())[0]?.guide_url).toBe("https://example.org/guide");
+  });
+
+  it.each<[string, Route]>([
+    ["can't be read", status(404)],
+    ["isn't a list", () => Response.json({ repo: REPO.full_name })],
+    ["is too large", () => new Response("[".padEnd(MAX_PACKAGES_BYTES + 1, " "))],
+  ])(
+    "still registers repos when pycal.org's package data %s, keeping the guides",
+    async (_, answer) => {
+      await addGateRepo(REPO, INSTALLATION);
+      await env.DB.prepare("UPDATE gate_repos SET guide_url = ?").bind(REPO_GUIDE).run();
+      mockFetch({ [PACKAGES]: answer });
+      await deliver(...repoEvent("added", [REPO, OTHER_REPO]));
+      expect(await modes()).toEqual([
+        ...everyKind(REPO.id, "off"),
+        ...everyKind(OTHER_REPO.id, "off"),
+      ]);
+      expect((await guides())[0]?.guide_url).toBe(REPO_GUIDE);
+    },
+  );
 
   it("adds repos added to the installation, keeping the modes of repos it had", async () => {
     await watch();
@@ -369,7 +433,7 @@ describe("installation events", () => {
   it.each<[string, string, Record<string, unknown>]>([
     ["deleted", "installation", installationEvent("deleted")],
     ["suspend", "installation", installationEvent("suspend")],
-    ["removed", ...repoEvent("removed", [REPO, NOT_A_PROJECT])],
+    ["removed", ...repoEvent("removed", [REPO, PRIVATE_REPO])],
   ])(
     "turns every kind off when the installation is %s, and records it",
     async (action, event, payload) => {
@@ -434,7 +498,7 @@ describe("installation events", () => {
 
   it("adds a repo under a name that a renamed repo still holds", async () => {
     await watch();
-    const sameName = { id: 104, full_name: REPO.full_name };
+    const sameName = { id: 104, full_name: REPO.full_name, private: false };
     const { res } = await deliver(...repoEvent("added", [sameName]));
     expect(res.status).toBe(204);
     const { results } = await env.DB.prepare(
@@ -447,7 +511,7 @@ describe("installation events", () => {
   });
 
   it("keeps each repo's status as the newest change left it, which the 0003 backfill finds again", async () => {
-    const third = { id: 104, full_name: `${ORG}/ics-query` };
+    const third = { id: 104, full_name: `${ORG}/ics-query`, private: false };
     const untouched = { id: 105, full_name: `${ORG}/plann` };
     await watch();
     await addGateRepo(untouched, INSTALLATION + 1);
@@ -503,19 +567,164 @@ describe("installation events", () => {
     expect(read.join("\n")).not.toContain("audit_log");
   });
 
-  it("records nothing for repos it doesn't keep", async () => {
-    await deliver(...repoEvent("added", [NOT_A_PROJECT]));
+  it("records nothing for repos it doesn't keep, and reads no guides", async () => {
+    const github = mockFetch({});
+    await deliver(...repoEvent("added", [PRIVATE_REPO, OUTSIDE_REPO]));
     expect([await modes(), await auditRows()]).toEqual([[], []]);
+    expect(github).not.toHaveBeenCalled();
   });
 });
 
+/** Each stored repo's visibility and guide. */
+async function guides() {
+  const { results } = await env.DB.prepare(
+    "SELECT repo_id, public, guide_url FROM gate_repos ORDER BY repo_id",
+  ).all();
+  return results;
+}
+
+/** A `repository` event for `repo` with `action`. */
+function repositoryEvent(action: string, repo: object): [string, Record<string, unknown>] {
+  return ["repository", installationEvent(action, { repository: repo })];
+}
+
+describe("repository events", () => {
+  beforeEach(() => watch({ issue: "enforce" }));
+
+  it.each<[string, Record<string, unknown>, Record<string, unknown>]>([
+    ["privatized", { ...REPO, private: true }, { public: 0, status: "installed" }],
+    [
+      "transferred",
+      { ...REPO, full_name: "someone/icalendar" },
+      { public: 1, status: "removed", full_name: REPO.full_name },
+    ],
+    ["deleted", REPO, { public: 1, status: "removed" }],
+  ])("turns every kind off and hides a repo %s", async (action, repo, row) => {
+    const github = mockFetch({});
+    const { res, d1 } = await deliver(...repositoryEvent(action, repo));
+    expect(res.status).toBe(204);
+    expect(await modes()).toEqual(everyKind(REPO.id, "off"));
+    expect(await repoRow()).toMatchObject(row);
+    expect((await auditEntries()).map((e) => [e.actor, e.action, e.data])).toEqual([
+      [GITHUB_ACTOR, "gate.repo_changed", { repo_id: REPO.id, action }],
+    ]);
+    expect(github).not.toHaveBeenCalled();
+    expect(d1.roundTrips).toBeLessThanOrEqual(3);
+    expect(await getText(PATHS.projects)).not.toContain(REPO.full_name);
+    expect((await outbox("matrix_send")).map((o) => o.payload)).toMatchObject([
+      { template: "repo_lost", args: { repo: REPO.full_name, action } },
+    ]);
+  });
+
+  it("alerts only for a repo that was closing items", async () => {
+    await env.DB.prepare("UPDATE gate_modes SET mode = 'observe' WHERE mode = 'enforce'").run();
+    await deliver(...repositoryEvent("privatized", { ...REPO, private: true }));
+    expect(await modes()).toEqual(everyKind(REPO.id, "off"));
+    expect(await outbox("matrix_send")).toEqual([]);
+  });
+
+  it("shows a repo made public again, with its modes still off", async () => {
+    await deliver(...repositoryEvent("privatized", { ...REPO, private: true }));
+    await deliver(...repositoryEvent("publicized", REPO));
+    expect(await modes()).toEqual(everyKind(REPO.id, "off"));
+    expect(await repoRow()).toMatchObject({ public: 1 });
+    expect(await getText(PATHS.projects)).toContain(REPO.full_name);
+  });
+
+  it("registers a repo it didn't keep once it's made public", async () => {
+    mockFetch({ [PACKAGES]: packagesJson });
+    await deliver(...repositoryEvent("publicized", OTHER_REPO));
+    expect((await modes()).filter((m) => m.repo_id === OTHER_REPO.id)).toEqual(
+      everyKind(OTHER_REPO.id, "off"),
+    );
+  });
+
+  it("takes a repo's new name, freeing it from a repo that held it", async () => {
+    await addGateRepo(OTHER_REPO, INSTALLATION);
+    await deliver(...repositoryEvent("renamed", { ...REPO, full_name: OTHER_REPO.full_name }));
+    expect(await repoRow()).toMatchObject({ full_name: OTHER_REPO.full_name });
+    const other = await env.DB.prepare("SELECT full_name FROM gate_repos WHERE repo_id = ?")
+      .bind(OTHER_REPO.id)
+      .first("full_name");
+    expect(other).toBe(`#${OTHER_REPO.id}`);
+    expect(await issueMode()).toMatchObject({ mode: "enforce" });
+  });
+
+  it("records an event that changes nothing, or about a repo it doesn't keep, only as a delivery", async () => {
+    for (const [action, repo] of [
+      ["publicized", REPO],
+      ["renamed", REPO],
+      ["deleted", OTHER_REPO],
+      ["privatized", PRIVATE_REPO],
+    ] as const) {
+      await deliver(...repositoryEvent(action, repo));
+    }
+    await deliver(...repositoryEvent("edited", REPO));
+    expect(await auditRows()).toEqual([]);
+    expect(await deliveries()).toMatchObject({ events: 4 });
+  });
+
+  it("finds a repo made private while its event was missed, on a refresh", async () => {
+    asOwner({
+      [ORG_INSTALLATION]: () => Response.json({ id: INSTALLATION }),
+      ...GATE_TOKEN,
+      [`GET ${API_BASE}/installation/repositories?per_page=${PER_PAGE}`]: () =>
+        Response.json({ total_count: 1, repositories: [{ ...REPO, private: true }] }),
+      [PACKAGES]: packagesJson,
+    });
+    await refresh(await signIn(ADMIN_ID));
+    expect(await modes()).toEqual(everyKind(REPO.id, "off"));
+    expect(await repoRow()).toMatchObject({ public: 0, status: "installed" });
+  });
+});
+
+/** REPO's row. */
+function repoRow() {
+  return env.DB.prepare("SELECT full_name, status, public FROM gate_repos WHERE repo_id = ?")
+    .bind(REPO.id)
+    .first();
+}
+
 describe("/admin/gate", () => {
-  it("sends signed-out people to sign in, and refuses someone who doesn't own the org", async () => {
-    expect(redirectOf(await get(PATHS.gate))).toEqual([302, signInUrl(PATHS.gate)]);
+  it("answers signed-out people and someone who doesn't own the org with a plain 404", async () => {
+    expect((await get(PATHS.gate)).status).toBe(404);
     mockFetch(ownerAnswers(notFound, 1));
     const cookie = await signIn(1);
-    expect((await get(PATHS.gate, cookie)).status).toBe(403);
-    expect((await setMode(cookie, "observe")).status).toBe(403);
+    expect((await get(PATHS.gate, cookie)).status).toBe(404);
+    expect((await setMode(cookie, "observe")).status).toBe(404);
+  });
+
+  it("sets observe on a registered repo that no config lists", async () => {
+    const recurring = { id: 107, full_name: `${ORG}/recurring-ical-events` };
+    await addGateRepo(recurring, INSTALLATION);
+    asOwner();
+    const cookie = await signIn(ADMIN_ID);
+    expect(redirectOf(await setMode(cookie, "observe", "issue", String(recurring.id)))).toEqual([
+      303,
+      PATHS.gate,
+    ]);
+    expect(await issueMode()).toMatchObject({ repo_id: recurring.id, mode: "observe" });
+  });
+
+  it("refuses to gate a private repo, and shows it as private", async () => {
+    await watch({ issue: "off" });
+    await env.DB.prepare("UPDATE gate_repos SET public = 0").run();
+    asOwner();
+    const cookie = await signIn(ADMIN_ID);
+    await expectPage(await setMode(cookie, "observe"), 400, copy.gate.private);
+    expect(await getText(PATHS.gate, cookie)).toContain(escaped(copy.gate.private));
+    expect(await auditRows()).toEqual([]);
+  });
+
+  it("shows each repo's guide, or says pycal.org lists none", async () => {
+    await watch();
+    await addGateRepo(OTHER_REPO, INSTALLATION);
+    await env.DB.prepare("UPDATE gate_repos SET guide_url = ? WHERE repo_id = ?")
+      .bind(REPO_GUIDE, REPO.id)
+      .run();
+    const body = await adminPageText();
+    expect(body).toContain(`href="${REPO_GUIDE}"`);
+    expect(body.split(escaped(copy.gate.noGuide))).toHaveLength(2);
   });
 
   it("shows each repo with its modes, today's and the week's counts, and the deliveries", async () => {
@@ -597,7 +806,7 @@ describe("/admin/gate", () => {
 
   it("refreshes from GitHub: adds what's listed, turns off what isn't any more", async () => {
     await watch();
-    installedOn(listing([OTHER_REPO, NOT_A_PROJECT]));
+    installedOn(listing([OTHER_REPO, PRIVATE_REPO]));
     const cookie = await signIn(ADMIN_ID);
     expect((await refresh(cookie)).status).toBe(303);
     expect(await modes()).toEqual([
@@ -678,7 +887,7 @@ describe("PyCal Gate registration", () => {
       discussions: "write",
       metadata: "read",
     });
-    expect(manifest.default_events).toEqual(["issues", "pull_request", "discussion"]);
+    expect(manifest.default_events).toEqual(["issues", "pull_request", "discussion", "repository"]);
     expect(manifest.hook_attributes).toEqual({
       url: `${env.PUBLIC_ORIGIN}${PATHS.gateWebhook}`,
       active: true,
@@ -692,9 +901,11 @@ describe("PyCal Gate registration", () => {
     }
   });
 
-  it("watches only the repos of PyCalendar's own projects", () => {
-    expect(PROJECTS.some((p) => p.repos.includes(REPO.full_name) && !p.external)).toBe(true);
-    expect(PROJECTS.some((p) => p.repos.includes(NOT_A_PROJECT.full_name))).toBe(false);
+  it("takes its repos from the installation, not from a list in the code", () => {
+    for (const text of SOURCES) {
+      expect(text).not.toMatch(/\bPROJECTS\b/);
+      expect(text).not.toContain("isGateable");
+    }
   });
 
   it("never reads author_association", () => {

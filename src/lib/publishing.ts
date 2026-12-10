@@ -18,11 +18,10 @@ export interface StoredVersion {
   version: number;
   content_sha256: string;
   source_commit: string;
-  projects_sha256: string | null;
   published_at: string;
 }
 
-const NEWEST = `SELECT doc_id, version, content_sha256, source_commit, projects_sha256, published_at
+const NEWEST = `SELECT doc_id, version, content_sha256, source_commit, published_at
   FROM document_versions d WHERE ${IS_NEWEST}`;
 
 /** The newest stored version of every document that has one. One query. */
@@ -80,9 +79,9 @@ export async function decidePublish(
     db
       .prepare(
         `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
-           content_sha256, html, min_read_seconds, material, resign_deadline, projects_sha256,
-           published_at, published_by_pid)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           content_sha256, html, min_read_seconds, material, resign_deadline, published_at,
+           published_by_pid)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         doc,
@@ -95,7 +94,6 @@ export async function decidePublish(
         snapshot.minReadSeconds,
         isMaterial ? 1 : 0,
         deadline,
-        snapshot.projectsSha256,
         ts,
         pid,
       ),
@@ -109,7 +107,6 @@ export async function decidePublish(
       sha256: snapshot.sha256,
       commit: snapshot.commit,
       material: isMaterial,
-      ...(snapshot.projectsSha256 === null ? {} : { projects_sha256: snapshot.projectsSha256 }),
     },
   };
   return { result: { kind: "published", version }, change: { statements, entries: [entry] } };

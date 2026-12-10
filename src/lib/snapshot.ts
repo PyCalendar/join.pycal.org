@@ -7,7 +7,6 @@ import {
   type Clock,
   installationToken,
 } from "./github-app";
-import { projectListHtml, projectsSha256 } from "./projects";
 import { sanitize, wordCount } from "./sanitize";
 
 /** What a new version of a document would store. */
@@ -22,8 +21,6 @@ export interface Snapshot {
   /** SHA-256 of `html`: what people see and sign. */
   sha256: string;
   minReadSeconds: number;
-  /** Set for the contributor terms only, as the schema requires. */
-  projectsSha256: string | null;
 }
 
 const WORDS_PER_MINUTE = 250;
@@ -39,9 +36,6 @@ export class HiddenEmailError extends Error {
     this.name = "HiddenEmailError";
   }
 }
-
-// The one document that lists the projects below its text (plan 3.7 addendum).
-const LISTS_PROJECTS: DocId = "contributor-terms";
 
 interface Commit {
   sha: string;
@@ -60,7 +54,7 @@ async function lastCommit(repo: string, path: string, token: string) {
 
 /**
  * Reads a document's source as it is now and builds the version it would publish.
- * Calls GitHub (and pycal.org for pages) and touches no D1. Throws GitHubError when
+ * Calls GitHub and pycal.org and touches no D1. Throws GitHubError when
  * a source can't be read, and HiddenEmailError when Cloudflare scrambled its addresses.
  */
 export async function takeSnapshot(
@@ -71,30 +65,17 @@ export async function takeSnapshot(
   const source = DOCS[doc].source;
   const token = await installationToken(app, AGREEMENT_SOURCES, clock);
   const { sha: commit, committedAt } = await lastCommit(source.repo, source.path, token);
-  const res =
-    source.kind === "page"
-      ? await call("source", source.url, { headers: { "user-agent": USER_AGENT } })
-      : await apiCall(
-          "source",
-          `/repos/${source.repo}/contents/${source.path}?ref=${commit}`,
-          token,
-          {
-            headers: { accept: "application/vnd.github.raw+json" },
-          },
-        );
+  const res = await call("source", source.url, { headers: { "user-agent": USER_AGENT } });
   const raw = await res.text();
   // Checked before sanitizing, which may drop the scrambled link and keep only its text.
   if (raw.includes(HIDDEN_EMAIL)) throw new HiddenEmailError(source.repo, source.path);
-  let html = await sanitize(raw, source.kind === "page" ? { page: new URL(source.url) } : {});
+  const html = await sanitize(raw, { page: new URL(source.url) });
   if (html === "") throw new GitHubError("source", `no text in ${source.repo}/${source.path}`);
-  const lists = doc === LISTS_PROJECTS;
-  if (lists) html = `${html}\n${projectListHtml()}`;
   return {
     commit,
     committedAt,
     html,
     sha256: await sha256Hex(html),
     minReadSeconds: Math.ceil(((await wordCount(html)) * 60) / WORDS_PER_MINUTE),
-    projectsSha256: lists ? await projectsSha256() : null,
   };
 }

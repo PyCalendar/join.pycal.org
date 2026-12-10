@@ -13,7 +13,7 @@ import {
   sendAction,
   settleOp,
 } from "../lib/enforce";
-import { type ItemRef, isGateable, itemKey, modeKey, OVERRIDDEN } from "../lib/gate";
+import { type ItemRef, itemKey, modeKey, OVERRIDDEN } from "../lib/gate";
 import type { Clock } from "../lib/github-app";
 import { alert, itemArgs } from "../lib/matrix";
 
@@ -38,7 +38,8 @@ function recheckReads(db: D1Database, actions: GateAction[], now: string) {
 /**
  * Sends the closes that are due (plan 3.22, 2.3): the webhook's that failed, and the
  * safety pass's. Each is checked again first, and dropped when its repo stopped
- * enforcing or left the projects, its author has agreed or a maintainer reopened the item. A close that fails
+ * enforcing, its author has agreed or a maintainer reopened the item. A repo removed,
+ * made private or deleted has its modes turned off, so it stops enforcing (plan 3.26, 4.1). A close that fails
  * for the last time queues an urgent alert (plan 3.23 a), built only from the item, never
  * from who opened it. Three D1 round trips: the claim, the checks, and one write with
  * every result. Returns how many it sent.
@@ -60,8 +61,7 @@ export async function runOps(env: Env, clock: Clock): Promise<number> {
   const overridden = new Set(rowsOf<ItemRef>(overrides).map(itemKey));
   const agreementOf = agreementsOf(people);
   const dropped = (a: GateAction): CancelReason | null => {
-    // A repo that left the projects isn't gated any more (step 0a).
-    if (!isGateable(a.full_name) || !enforced.has(modeKey(a))) return "not-enforced";
+    if (!enforced.has(modeKey(a))) return "not-enforced";
     if (overridden.has(itemKey(a))) return "overridden";
     return hasAgreed(agreementOf(a.author_id)) ? "agreed" : null;
   };

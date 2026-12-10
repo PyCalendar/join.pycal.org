@@ -1,11 +1,17 @@
-import { SITE_REPOS } from "../config";
+import { isOrgRepo, SITE_REPOS } from "../config";
 import type { Env } from "../env";
 import { hmacSha256Hex } from "./crypto";
 import { firstOf, rowOf } from "./d1";
-import { isGateable } from "./gate";
 import { type Account, type Collaborator, mayWrite, type WatchedRepo } from "./github-app";
 import { type MatrixConfig, matrixConfig, type RoomFlag } from "./matrix";
 import { CHECK_PREFIX } from "./settings";
+import { DAY_MS, HOUR_MS } from "./time";
+
+/**
+ * How many watched repos are checked every day: the hourly cron takes one per run. Past
+ * this, some aren't, and /admin/security says so (plan 3.26, 4.3).
+ */
+export const REPOS_PER_DAY = DAY_MS / HOUR_MS;
 
 /** The setting listing the owners the owner check expects. */
 const OWNER_IDS = "EXPECTED_OWNER_IDS" satisfies keyof Env;
@@ -150,13 +156,17 @@ export function checksRead(db: D1Database): D1PreparedStatement {
     `SELECT
        (SELECT json_group_array(json_array(full_name, installation_id)) FROM (
           SELECT full_name, installation_id FROM gate_repos
-          WHERE status = 'installed' ORDER BY full_name)) AS repos,
+          WHERE status = 'installed' AND public = 1 ORDER BY full_name)) AS repos,
        (SELECT json_group_object(key, value) FROM settings
         WHERE key LIKE '${CHECK_PREFIX}%') AS checks`,
   );
 }
 
-/** What `checksRead` found: the watched repos, projects' first, and each check's row by key. */
+/**
+ * What `checksRead` found: the watched repos, those PyCal Gate registered and is installed
+ * on first, then SITE_REPOS it doesn't, each once (plan 3.26, 4.3); and each check's row
+ * by key.
+ */
 export interface Checked {
   repos: WatchedRepo[];
   checks: Record<string, string>;
@@ -164,13 +174,18 @@ export interface Checked {
 
 export function checkedOf(result: D1Result | undefined): Checked {
   const row = rowOf<{ repos: string; checks: string }>(result);
-  const installed = JSON.parse(row.repos) as [string, number][];
+  // A repo waiting for GitHub to name it again can't be asked about meanwhile.
+  const installed = (JSON.parse(row.repos) as [string, number][])
+    .filter(([name]) => isOrgRepo(name))
+    .map(([full_name, installation_id]) => ({ full_name, installation_id }));
+  const registered = new Set(installed.map((r) => r.full_name));
   return {
     repos: [
-      ...installed
-        .filter(([name]) => isGateable(name))
-        .map(([full_name, installation_id]) => ({ full_name, installation_id })),
-      ...SITE_REPOS.map((full_name) => ({ full_name, installation_id: null })),
+      ...installed,
+      ...SITE_REPOS.filter((name) => !registered.has(name)).map((full_name) => ({
+        full_name,
+        installation_id: null,
+      })),
     ],
     checks: JSON.parse(row.checks) as Record<string, string>,
   };

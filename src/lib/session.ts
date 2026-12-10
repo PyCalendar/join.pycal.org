@@ -74,15 +74,26 @@ export function toSignIn<E extends WithEnv>(c: Context<E>, next = c.req.path): R
 
 /**
  * Lets signed-in requests through with their GitHub id in `c.var.githubId` and the
- * time they signed in in `c.var.signedInAt`, and sends everyone else to sign in first.
+ * time they signed in in `c.var.signedInAt`, and answers everyone else with `signedOut`.
  */
-export const requireSession = createMiddleware<SignedIn>(async (c, next) => {
-  const session = await currentSession(c, new Date());
-  if (session === null) return toSignIn(c);
-  c.set("githubId", session.github_id);
-  c.set("signedInAt", new Date(session.created_at));
-  await next();
-});
+function sessionGuard(signedOut: (c: Context<SignedIn>) => Response | Promise<Response>) {
+  return createMiddleware<SignedIn>(async (c, next) => {
+    const session = await currentSession(c, new Date());
+    if (session === null) return signedOut(c);
+    c.set("githubId", session.github_id);
+    c.set("signedInAt", new Date(session.created_at));
+    await next();
+  });
+}
+
+/** Sends people who aren't signed in to sign in first. */
+export const requireSession = sessionGuard((c) => toSignIn(c));
+
+/**
+ * For the admin pages: people who aren't signed in get the plain 404 of an unknown path,
+ * so nothing says the page exists. Owners sign in with `/login?next=` (plan 3.26, 2).
+ */
+export const sessionOrNotFound = sessionGuard((c) => c.notFound());
 
 /** Deletes sessions expired at `now`, which still hold a GitHub id (plan 3.20). */
 export function purgeSessions(db: D1Database, now: string): Promise<D1Result> {

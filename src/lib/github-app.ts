@@ -284,6 +284,11 @@ export interface Repo {
   full_name: string;
 }
 
+/** A repo as installation events and the installation's repo list bring it (F169). */
+export interface ListedRepo extends Repo {
+  private?: boolean;
+}
+
 /**
  * Whether `installationId` has accepted write on every item permission, asked with the
  * App's own token (plan 3.22, 2.1). Throws GitHubError when GitHub can't answer.
@@ -298,7 +303,7 @@ export async function canAct(env: Env, installationId: number, clock: Clock): Pr
   return ITEM_PERMISSIONS.every((p) => installation?.permissions[p] === "write");
 }
 
-// The most repos one page lists. PyCal Gate is installed on selected project repos, far fewer.
+// The most repos one page lists. PyCal Gate is installed on PyCalendar's repos, far fewer.
 export const PER_PAGE = 100;
 
 /** PyCal Gate's installation on ORG as GitHub has it now. */
@@ -306,7 +311,7 @@ export interface InstallationState {
   installationId: number;
   suspended: boolean;
   /** The repos it covers; none while it's suspended. */
-  repos: Repo[];
+  repos: ListedRepo[];
 }
 
 /**
@@ -329,11 +334,17 @@ export async function gateRepos(env: Env, clock: Clock): Promise<InstallationSta
   const token = await gateToken(env, installation.id, INSTALLED_REPOS, clock);
   const listed = await (
     await apiCall("gate", `/installation/repositories?per_page=${PER_PAGE}`, token)
-  ).json<{ total_count: number; repositories: Repo[] }>();
+  ).json<{ total_count: number; repositories: ListedRepo[] }>();
   if (listed.total_count > listed.repositories.length) {
     throw new GitHubError("gate", `${listed.total_count} repos don't fit one page`);
   }
-  return { installationId: installation.id, suspended: false, repos: listed.repositories };
+  const repos = listed.repositories.map((r) => ({
+    id: r.id,
+    full_name: r.full_name,
+    // A repo whose visibility isn't given counts as private.
+    private: r.private !== false,
+  }));
+  return { installationId: installation.id, suspended: false, repos };
 }
 
 /**
@@ -382,8 +393,9 @@ export async function orgOwners(env: Env, clock: Clock): Promise<Account[]> {
 }
 
 /**
- * A repo the security checks watch: a project repo PyCal Gate is installed on, under its
- * installation, or one of SITE_REPOS, read by PyCal Join (null) (plan 3.25, 3.1).
+ * A repo the security checks watch: a repo PyCal Gate registered and is installed on,
+ * under its installation, or one of SITE_REPOS it doesn't, read by PyCal Join (null)
+ * (plan 3.25, 3.1; 3.26, 4.3).
  */
 export interface WatchedRepo {
   full_name: string;

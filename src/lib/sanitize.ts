@@ -96,3 +96,16 @@ export async function wordCount(html: string): Promise<number> {
   );
   return text.split(/\s+/).filter(Boolean).length;
 }
+
+/**
+ * `html` with every heading id and every same-page link prefixed with `prefix`, so
+ * several documents on one page can't clash (plan 3.26, 3.2). The stored text is untouched.
+ */
+export function prefixIds(html: string, prefix: string): Promise<string> {
+  const rewriter = new HTMLRewriter()
+    .on("[id]", { element: (e) => void e.setAttribute("id", `${prefix}${e.getAttribute("id")}`) })
+    .on("a[href^='#']", {
+      element: (e) => void e.setAttribute("href", `#${prefix}${e.getAttribute("href")?.slice(1)}`),
+    });
+  return rewrite(rewriter, html);
+}

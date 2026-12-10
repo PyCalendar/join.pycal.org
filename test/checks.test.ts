@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { PATHS, SITE_REPOS } from "../src/config";
+import { ORG, PATHS, SITE_REPOS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { CHECK_STATEMENTS, DAILY_CHECKS_HOUR, DAILY_GAP_MS, runChecks } from "../src/cron/checks";
 import { CHECKS_ACTOR, pidActor } from "../src/lib/audit";
@@ -8,6 +8,7 @@ import { sha256Hex } from "../src/lib/crypto";
 import { clockAt } from "../src/lib/github-app";
 import { alertEvent, roomFlags } from "../src/lib/matrix";
 import {
+  REPOS_PER_DAY,
   type RoomWatch,
   roomWatch,
   type StateHash,
@@ -61,7 +62,6 @@ import {
   setSetting,
   settingValue,
   signIn,
-  signInUrl,
   status,
 } from "./helpers";
 
@@ -283,6 +283,30 @@ describe("the collaborator check", () => {
     const watched = [OTHER_REPO.full_name, REPO.full_name, ...SITE_REPOS];
     for (let i = 0; i <= watched.length; i++) await check(HOURLY_RUN);
     expect(askedRepos(github)).toEqual([...watched, watched[0]]);
+  });
+
+  it("leaves out a repo that went private", async () => {
+    await watch();
+    await addGateRepo(OTHER_REPO, INSTALLATION);
+    await env.DB.prepare("UPDATE gate_repos SET public = 0 WHERE repo_id = ?")
+      .bind(OTHER_REPO.id)
+      .run();
+    const github = mockFetch(quietOrg());
+    const watched = [REPO.full_name, ...SITE_REPOS];
+    for (let i = 0; i < watched.length; i++) await check(HOURLY_RUN);
+    expect(askedRepos(github)).toEqual(watched);
+  });
+
+  it("watches a site repo PyCal Gate registered once, with PyCal Gate's token", async () => {
+    const [site = ""] = SITE_REPOS;
+    await addGateRepo({ id: 108, full_name: site }, INSTALLATION);
+    const github = mockFetch(quietOrg());
+    for (let i = 0; i <= SITE_REPOS.length; i++) await check(HOURLY_RUN);
+    expect(askedRepos(github)).toEqual([...SITE_REPOS, site]);
+    const gateTokens = calledUrls(github).filter((u) =>
+      u.includes(`/${INSTALLATION}/access_tokens`),
+    );
+    expect(gateTokens.length).toBeGreaterThan(0);
   });
 
   it("takes the same repo again when its change didn't fit the run", async () => {
@@ -509,18 +533,36 @@ describe("the daily checks", () => {
   });
 });
 
+/** /admin/security as an owner sees it. */
+async function adminSecurityPage() {
+  asOwner();
+  return getText(PATHS.security, await signIn(ADMIN_ID));
+}
+
 describe("/admin/security", () => {
   const run = `${PATHS.security}/run`;
   const accept = `${PATHS.security}/accept`;
 
-  it("is only for admins", async () => {
-    expect(redirectOf(await get(PATHS.security))).toEqual([302, signInUrl(PATHS.security)]);
+  it("is only for admins: anyone else gets a plain 404", async () => {
+    expect((await get(PATHS.security)).status).toBe(404);
     mockFetch(ownerAnswers(notFound, 1));
     const cookie = await signIn(1);
     for (const path of [run, accept, `${PATHS.security}/room-fixed`]) {
-      expect((await post(path, [], cookie)).status).toBe(403);
+      expect((await post(path, [], cookie)).status).toBe(404);
     }
-    expect((await get(PATHS.security, cookie)).status).toBe(403);
+    expect((await get(PATHS.security, cookie)).status).toBe(404);
+  });
+
+  it("says when there are more watched repos than days have hours", async () => {
+    const banner = copyLead(copy.security.notDaily);
+    expect(await adminSecurityPage()).not.toContain(escaped(banner));
+    for (let id = 1; id <= REPOS_PER_DAY; id++) {
+      await addGateRepo({ id, full_name: `${ORG}/repo-${id}` }, INSTALLATION);
+    }
+    const count = REPOS_PER_DAY + SITE_REPOS.length;
+    expect(await adminSecurityPage()).toContain(
+      escaped(fillText(copy.security.notDaily, { count })),
+    );
   });
 
   it("says which checks aren't set up", async () => {

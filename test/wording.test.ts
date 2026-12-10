@@ -8,7 +8,6 @@ import { HONEYPOT } from "../src/routes/join";
 import {
   agreeForm,
   get,
-  graceMs,
   insertDocVersion,
   iso,
   post,
@@ -42,23 +41,25 @@ async function renderedPages() {
     await post(PATHS.join, agreeForm([]), cookie),
     await post(PATHS.join, agreeForm(ids), cookie),
     await get(PATHS.status, cookie),
-    await get(agreementPath("contributor-terms")),
+    await get(PATHS.thanks),
     await get(agreementPath("coc", 1)),
     await get(PATHS.rules),
     await get(PATHS.projects),
     await get(PATHS.contact),
   ];
-  // The window to agree again, then grace, then a lapse: the earliest deadline applies.
-  const changes: [string, number, string | null][] = [
-    ["coc", DAY_MS, null],
-    ["ai-policy", -DAY_MS, null],
-    ["contributor-terms", -(await graceMs()) - DAY_MS, "projects-sha"],
+  // The window to agree again, then grace: the earliest deadline applies.
+  const changes: [string, number][] = [
+    ["coc", DAY_MS],
+    ["ai-policy", -DAY_MS],
   ];
-  for (const [doc, offset, projectsSha] of changes) {
+  for (const [doc, offset] of changes) {
     const deadline = iso(Date.now() + offset);
-    await insertDocVersion(doc, 2, { material: true, deadline, projectsSha });
-    responses.push(await get(PATHS.status, cookie));
+    await insertDocVersion(doc, 2, { material: true, deadline });
+    responses.push(await get(PATHS.status, cookie), await get(PATHS.join, cookie));
   }
+  // Past grace, a lapse.
+  await env.DB.prepare("UPDATE memberships SET state = 'removed', removed_reason = 'lapsed'").run();
+  responses.push(await get(PATHS.status, cookie));
   return Promise.all(responses.map((r) => r.text()));
 }
 
@@ -79,5 +80,12 @@ describe("wording", () => {
     const schema = env.TEST_MIGRATIONS.flatMap((m) => m.queries);
     expect(SOURCES.length).toBeGreaterThan(0);
     for (const text of [...SOURCES, ...schema]) expect(text).not.toContain("membership-terms");
+  });
+
+  it("leaves no trace of the retired contributor terms or their project list in the code", () => {
+    for (const text of SOURCES) {
+      expect(text).not.toContain("contributor-terms");
+      expect(text).not.toContain("projects_sha256");
+    }
   });
 });

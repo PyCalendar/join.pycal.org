@@ -2,10 +2,10 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import joinCss from "../public/assets/css/join.css?raw";
-import { DOCS, PATHS, REQUIRED_DOCS } from "../src/config";
-import { copy } from "../src/copy";
+import { agreementPath, PATHS, REQUIRED_DOCS } from "../src/config";
+import { copy, fillText } from "../src/copy";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
-import { HONEYPOT } from "../src/routes/join";
+import { agreeField, HONEYPOT } from "../src/routes/join";
 import {
   agreeForm,
   auditEntries,
@@ -30,6 +30,7 @@ import {
   signIn,
   signInUrl,
   signVersions,
+  TICKED,
 } from "./helpers";
 
 /** Publishes every document, signs in, and returns the version ids and the cookie. */
@@ -52,7 +53,7 @@ const NOTHING = { subjects: 0, signatures: 0, memberships: 0, audit: 0 };
 describe("agreeing", () => {
   it("signs every current version, starts an active membership and audits it", async () => {
     const { ids, cookie } = await ready();
-    expect(redirectOf(await post(PATHS.join, agreeForm(ids), cookie))).toEqual([303, PATHS.status]);
+    expect(redirectOf(await post(PATHS.join, agreeForm(ids), cookie))).toEqual([303, PATHS.thanks]);
 
     const subject = await env.DB.prepare(
       "SELECT id, pid, length(user_key) AS keyLength FROM subjects",
@@ -76,17 +77,24 @@ describe("agreeing", () => {
       ]),
       [pidActor(pid), pid, "member.joined", { previous: null }],
     ]);
-    expect(await verifyRows(rows, GENESIS_HEAD)).toEqual({ ok: true, checked: 4 });
+    expect(await verifyRows(rows, GENESIS_HEAD)).toEqual({
+      ok: true,
+      checked: REQUIRED_DOCS.length + 1,
+    });
   });
 
   it("keeps one record when two posts race", async () => {
     const { ids, cookie } = await ready();
     const responses = await Promise.all([1, 2].map(() => post(PATHS.join, agreeForm(ids), cookie)));
-    expect(responses.map(redirectOf)).toEqual([
-      [303, PATHS.status],
-      [303, PATHS.status],
-    ]);
-    expect(await written()).toEqual({ subjects: 1, signatures: 3, memberships: 1, audit: 4 });
+    expect(responses.map((r) => r.headers.get("location")).sort()).toEqual(
+      [PATHS.status, PATHS.thanks].sort(),
+    );
+    expect(await written()).toEqual({
+      subjects: 1,
+      signatures: REQUIRED_DOCS.length,
+      memberships: 1,
+      audit: REQUIRED_DOCS.length + 1,
+    });
   });
 
   it("refuses versions that changed while the person read", async () => {
@@ -102,27 +110,30 @@ describe("agreeing", () => {
     expect(await written()).toEqual(NOTHING);
   });
 
-  it("asks again when the box isn't ticked", async () => {
+  it.each(REQUIRED_DOCS)("asks again, naming it, when the %s box isn't ticked", async (doc) => {
     const { ids, cookie } = await ready();
-    const res = await post(PATHS.join, agreeForm(ids, []), cookie);
+    const others = TICKED.filter(([field]) => field !== agreeField(doc));
+    const res = await post(PATHS.join, agreeForm(ids, others), cookie);
     expect(res.status).toBe(400);
     const body = await res.text();
-    expect(body).toContain(`<a href="#agree">${escaped(copy.join.unticked)}</a>`);
+    const message = fillText(copy.join.unticked, { doc: copy.docNames[doc] });
+    expect(body).toContain(`<a href="#${agreeField(doc)}">${escaped(message)}</a>`);
     expect(body).toMatch(/<div role="alert" tabindex="-1" autofocus="">/);
+    // The boxes that were ticked stay ticked.
+    for (const [field] of others) expect(body).toMatch(new RegExp(`name="${field}"[^>]*checked`));
+    expect(await written()).toEqual(NOTHING);
+  });
+
+  it("asks again when no box is ticked", async () => {
+    const { ids, cookie } = await ready();
+    expect((await post(PATHS.join, agreeForm(ids, []), cookie)).status).toBe(400);
     expect(await written()).toEqual(NOTHING);
   });
 
   it("counts a filled honeypot and keeps nothing about the person", async () => {
     const { ids, cookie } = await ready();
     for (const _ of [1, 2]) {
-      const res = await post(
-        PATHS.join,
-        agreeForm(ids, [
-          ["agree", "yes"],
-          [HONEYPOT, "x"],
-        ]),
-        cookie,
-      );
+      const res = await post(PATHS.join, agreeForm(ids, [...TICKED, [HONEYPOT, "x"]]), cookie);
       expect(res.status).toBe(200);
       expect(await res.text()).toContain(rendered(copy.join.refused, { email: EMAIL_HTML }));
     }
@@ -153,14 +164,69 @@ describe("agreeing", () => {
     expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/);
   });
 
-  it("labels the checkbox with links to all three documents", async () => {
+  it("shows each stored text inline, followed by its own required box", async () => {
     const { cookie } = await ready();
-    const body = await getText(PATHS.join, cookie);
-    const links = Object.fromEntries(
-      REQUIRED_DOCS.map((doc) => [doc, `<a href="${DOCS[doc].link}">${copy.docNames[doc]}</a>`]),
-    );
-    expect(body).toContain(`<label for="agree">${rendered(copy.join.agree, links)}</label>`);
+    const res = await get(PATHS.join, cookie);
+    const csp = res.headers.get("content-security-policy") ?? "";
+    const body = await res.text();
+    let at = 0;
+    for (const doc of REQUIRED_DOCS) {
+      const text = body.indexOf(`<p>${doc} v1</p>`, at);
+      const field = agreeField(doc);
+      const box = body.indexOf(
+        `<input type="checkbox" id="${field}" name="${field}" value="yes" required=""/>`,
+      );
+      expect(text).toBeGreaterThan(at);
+      expect(box).toBeGreaterThan(text);
+      const label = fillText(copy.join.agreeDoc, { doc: copy.docNames[doc] });
+      expect(body).toContain(`<label for="${field}">${escaped(label)}</label>`);
+      at = box;
+    }
     expect(body).toContain(`<button type="submit">${copy.join.submit}</button>`);
+    // No frame, no script and nothing from another site (plan 3.26, 3.1).
+    expect(body).not.toMatch(/<iframe|<script|src="https?:/);
+    expect(csp).not.toContain("frame-src");
+    expect(csp).toContain("script-src 'none'");
+  });
+
+  it("prefixes the inline texts' heading ids and their links with the document", async () => {
+    const html = '<h2 id="scope">Scope</h2><p><a href="#scope">up</a></p>';
+    for (const doc of REQUIRED_DOCS) {
+      await env.DB.prepare(
+        `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
+           content_sha256, html, min_read_seconds, material, published_at, published_by_pid)
+         VALUES (?, 1, 'PyCalendar/pycal.org', 'x', 'abc', 'sha', ?, 30, 1, ?, 'pid')`,
+      )
+        .bind(doc, html, LONG_AGO)
+        .run();
+    }
+    const cookie = await signIn(PERSON_ID);
+    const body = await getText(PATHS.join, cookie);
+    for (const doc of REQUIRED_DOCS) {
+      expect(body).toContain(`<h2 id="${doc}-scope">Scope</h2><p><a href="#${doc}-scope">up</a>`);
+    }
+    // The agreement pages still serve the bytes as stored.
+    expect(await getText(agreementPath("coc"))).toContain('<h2 id="scope">');
+  });
+
+  it("shows boxes only for the versions a person hasn't signed", async () => {
+    const { ids, cookie } = await ready();
+    const [first, ...rest] = REQUIRED_DOCS;
+    await returning("removed", "conduct");
+    await signVersions([ids[0] ?? 0]);
+    const body = await getText(PATHS.join, cookie);
+    expect(body).not.toContain(`name="${agreeField(first ?? "coc")}"`);
+    expect(body).toContain(
+      escaped(
+        fillText(copy.join.alreadyAgreed, { doc: copy.docNames[first ?? "coc"], version: 1 }),
+      ),
+    );
+    for (const doc of rest) expect(body).toContain(`name="${agreeField(doc)}"`);
+    const ticks = rest.map((doc): [string, string] => [agreeField(doc), "yes"]);
+    expect(redirectOf(await post(PATHS.join, agreeForm(ids, ticks), cookie))).toEqual([
+      303,
+      PATHS.thanks,
+    ]);
   });
 
   it.each([
@@ -224,11 +290,10 @@ describe("agreeing", () => {
 
   it("isn't open while a document is unpublished", async () => {
     await publishVersion("coc");
-    await publishVersion("ai-policy");
     const cookie = await signIn(PERSON_ID);
     for (const res of [
       await get(PATHS.join, cookie),
-      await post(PATHS.join, agreeForm([1, 2]), cookie),
+      await post(PATHS.join, agreeForm([1]), cookie),
     ]) {
       await expectPage(res, 503, copy.join.notOpen);
     }

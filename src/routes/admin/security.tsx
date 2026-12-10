@@ -13,6 +13,7 @@ import {
   expectedOwners,
   ownerDrift,
   parseBaseline,
+  REPOS_PER_DAY,
   roomWatch,
   stateHasher,
   type Writers,
@@ -62,6 +63,9 @@ security.get(PATHS.security, async (c) => {
         )}
         <p>{t.intro}</p>
         <h2>{t.reposTitle}</h2>
+        {repos.length > REPOS_PER_DAY && (
+          <p role="status">{fillParts(t.notDaily, { count: repos.length })}</p>
+        )}
         <ul>
           {repos.map(({ full_name: repo }) => {
             const kept = parseBaseline(checks[repoCheckKey(repo)]);

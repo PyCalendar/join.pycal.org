@@ -1,4 +1,4 @@
-import { BOTS, KINDS, type Kind, PROJECTS } from "../config";
+import { BOTS, isOrgRepo, KINDS, type Kind } from "../config";
 import type { Env } from "../env";
 import {
   type Agreement,
@@ -30,18 +30,13 @@ import {
   canWrite,
   gateInstallation,
   type InstallationState,
+  type ListedRepo,
   type Repo,
 } from "./github-app";
 import { type Alert, alert, itemArgs, queueAlertsNow } from "./matrix";
+import { contributingGuides } from "./packages";
 import { actingSubject, pidRead } from "./subjects";
 import { utcDay } from "./time";
-
-/** The repos the gate may watch: those of ORG's projects. Outside repos come with their own slice. */
-const GATEABLE = new Set(PROJECTS.filter((p) => !p.external).flatMap((p) => p.repos));
-
-export function isGateable(fullName: string): boolean {
-  return GATEABLE.has(fullName);
-}
 
 /** The modes an admin can set for a repo's kind. The schema CHECK repeats this list. */
 export const MODES = ["off", "observe", "enforce"] as const;
@@ -107,12 +102,12 @@ const ITEM_EVENTS = new Map<string, { kind: Kind; field: string; created: string
 interface Payload {
   action?: string;
   installation: { id: number };
-  repository: Repo;
+  repository: ListedRepo;
   sender?: Account;
   changes?: { old_issue?: unknown };
-  repositories?: Repo[];
-  repositories_added?: Repo[];
-  repositories_removed?: Repo[];
+  repositories?: ListedRepo[];
+  repositories_added?: ListedRepo[];
+  repositories_removed?: ListedRepo[];
   [field: string]: unknown;
 }
 
@@ -374,8 +369,9 @@ function nothingToSend(): Handled {
 }
 
 /**
- * Decides a new item (plan 3.19 and 3.22): step 0a, then 2 (allowed bot), 3 (has
- * agreed) and 4 (can write, asked live). Observe counts what it would close; enforce
+ * Decides a new item (plan 3.19 and 3.22): step 0a (the repo is registered and the
+ * kind's mode isn't off, from the decision batch's mode read, plan 3.26, 4.1), then 2
+ * (allowed bot), 3 (has agreed) and 4 (can write, asked live). Observe counts what it would close; enforce
  * queues closing it, in one audited write. Everything is written with the delivery's
  * GUID, so a redelivery changes nothing. Throws GitHubError when GitHub can't answer
  * step 4, writing nothing, so GitHub can deliver it again.
@@ -388,8 +384,8 @@ export async function handleNew(
 ): Promise<Handled> {
   const db = env.DB;
   const record = deliveryStatements(db, d);
-  // Nothing to read for an item the gate never watches; a redelivery fails on its GUID.
-  if (!isGateable(item.repo.full_name) || item.author.id === BOTS.self.id) {
+  // Nothing to read for the gate's own items; a redelivery fails on its GUID.
+  if (item.author.id === BOTS.self.id) {
     await db.batch(record);
     return nothingToSend();
   }
@@ -438,13 +434,12 @@ export function handleReopened(
   d: Delivery,
   clock: Clock,
 ): Promise<Handled> {
-  // Like observe, a repo the gate doesn't watch (step 0a) leaves nothing to record.
-  if (!isGateable(item.repo.full_name)) return Promise.resolve(nothingToSend());
   const db = env.DB;
   const record = deliveryStatements(db, d);
   const canWriteNow = writeChecks(env, clock);
   return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
     const f = found(results);
+    // Like observe, a repo the gate doesn't enforce on (step 0a) leaves nothing to record.
     if (f.seen || f.mode?.mode !== "enforce") return { write: [] };
     if (f.outcome !== "closed" || sender.id === BOTS.self.id) return { write: record };
     if (await canWriteNow(item.installationId, item.repo.full_name, sender.login)) {
@@ -542,6 +537,14 @@ function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedSt
     .bind(day, bytes);
 }
 
+/**
+ * Whether the gate registers `r`: a public repo of ORG (plan 3.26, 4.1). A repo whose
+ * visibility isn't given counts as private. Outside repos come with their own slice.
+ */
+function registrable(r: ListedRepo): boolean {
+  return r.private === false && isOrgRepo(r.full_name);
+}
+
 /** What happened to an installation, as GitHub names its actions (F149). */
 export type InstallAction = "created" | "added" | "deleted" | "suspend" | "unsuspend" | "removed";
 
@@ -561,7 +564,7 @@ export interface InstallationChange {
   installationId: number;
   action: InstallAction;
   /** The repos the event names, or null when it covers the whole installation. */
-  repos: Repo[] | null;
+  repos: ListedRepo[] | null;
 }
 
 type RepoList = "repositories" | "repositories_added" | "repositories_removed";
@@ -591,33 +594,76 @@ export function installationChange(event: string, p: Payload): InstallationChang
   };
 }
 
+/** The `repository` event's actions the gate acts on (plan 3.26, 4.1, F168). */
+const REPO_ACTIONS = ["privatized", "publicized", "renamed", "transferred", "deleted"] as const;
+
+export type RepoAction = (typeof REPO_ACTIONS)[number];
+
+/** A change to one repo: from a `repository` event, or a refresh finding it private. */
+export interface RepoChange {
+  installationId: number;
+  action: RepoAction;
+  repo: ListedRepo;
+}
+
+/** The repo change a `repository` event brings, or null for every other event and action. */
+export function repositoryChange(event: string, p: Payload): RepoChange | null {
+  const action = REPO_ACTIONS.find((a) => a === p.action);
+  if (event !== "repository" || action === undefined) return null;
+  const { id, full_name, private: hidden } = p.repository;
+  return {
+    installationId: p.installation.id,
+    action,
+    repo: { id, full_name, private: hidden === true },
+  };
+}
+
+/** What the gate records: a change to the installation, or to one repo. */
+export type GateChange = InstallationChange | RepoChange;
+
+function isRepoChange(c: GateChange): c is RepoChange {
+  return "repo" in c;
+}
+
 /** A repo the gate keeps, with where the installation changes left it. */
 export interface StoredRepo {
   repo_id: number;
   full_name: string;
   installation_id: number;
   status: InstallStatus;
+  /** 1 for a public repo, 0 once GitHub says it's private (plan 3.26, 4.4). */
+  public: number;
+  guide_url: string | null;
+  /** 1 when any kind closes items on it. */
+  enforcing: number;
 }
 
 /** Reads every stored repo with its status, which install handling keeps (plan 3.25, 3.4). */
 export function storedRepos(db: D1Database): D1PreparedStatement {
   return db.prepare(
-    "SELECT repo_id, full_name, installation_id, status FROM gate_repos ORDER BY full_name",
+    `SELECT repo_id, full_name, installation_id, status, public, guide_url,
+       EXISTS (SELECT 1 FROM gate_modes m WHERE m.repo_id = gate_repos.repo_id
+         AND m.mode = 'enforce') AS enforcing
+     FROM gate_repos ORDER BY full_name`,
   );
 }
 
 const ADDS = new Set<InstallAction>(["created", "added"]);
 const TURNS_OFF = new Set<InstallAction>(["deleted", "suspend", "removed"]);
 
+function isAdd(c: GateChange): c is InstallationChange {
+  return !isRepoChange(c) && ADDS.has(c.action);
+}
+
 /**
- * The repos a change actually changes: for an add, project repos that are new, not
- * installed, or moved or renamed; otherwise stored repos it names (or its whole
- * installation) that aren't already where it leaves them. Nothing else is recorded.
+ * The repos a change actually changes: for an add, public repos of ORG that are new, not
+ * installed, private before, or moved or renamed; otherwise stored repos it names (or its
+ * whole installation) that aren't already where it leaves them. Nothing else is recorded.
  */
 function touched({ action, installationId, repos }: InstallationChange, stored: StoredRepo[]) {
   const byId = new Map(stored.map((r) => [r.repo_id, r]));
   const candidates: Repo[] = ADDS.has(action)
-    ? (repos ?? []).filter((r) => isGateable(r.full_name))
+    ? (repos ?? []).filter(registrable)
     : stored
         .filter((r) =>
           // A repo already removed from the installation isn't part of it any more.
@@ -631,142 +677,310 @@ function touched({ action, installationId, repos }: InstallationChange, stored: 
     if (known === undefined || known.status !== INSTALL_STATUS[action]) return true;
     return (
       ADDS.has(action) &&
-      (known.installation_id !== installationId || known.full_name !== r.full_name)
+      (known.installation_id !== installationId ||
+        known.full_name !== r.full_name ||
+        known.public === 0)
     );
+  });
+}
+
+/**
+ * The changes `changes` implies once the stored repos are known: each add, followed by
+ * any stored public repo it lists as private, which GitHub made private while the event
+ * saying so was missed (plan 3.26, 4.1).
+ */
+function withPrivatized(changes: GateChange[], stored: StoredRepo[]): GateChange[] {
+  return changes.flatMap((c) => {
+    if (!isAdd(c)) return [c];
+    const hidden = (c.repos ?? []).filter(
+      (r) => r.private === true && stored.some((s) => s.repo_id === r.id && s.public === 1),
+    );
+    return [
+      c,
+      ...hidden.map(
+        (repo): RepoChange => ({ installationId: c.installationId, action: "privatized", repo }),
+      ),
+    ];
   });
 }
 
 /**
  * The alert for a change that touched `repos` (plan 3.23 a): urgent when the gate went
- * off for them, a notice otherwise. Only project repos are named; others are counted.
+ * off for them, a notice otherwise. Repos waiting for GitHub to name them are counted only.
  */
 function installationAlert(action: InstallAction, repos: Repo[]): Alert {
   return alert(TURNS_OFF.has(action) ? "installation_lost" : "installation_added", {
     action,
     count: repos.length,
-    repos: repos.map((r) => r.full_name).filter(isGateable),
+    repos: repos.map((r) => r.full_name).filter(isOrgRepo),
   });
 }
 
-/** A notice for repos an installation event adds that aren't projects, so the gate ignores them. */
-function unknownRepos(changes: InstallationChange[]): Alert[] {
+/** A notice for repos an installation event adds that the gate doesn't register (plan 3.26, 4.1). */
+function unknownRepos(changes: GateChange[]): Alert[] {
   const names = changes
-    .filter((c) => ADDS.has(c.action))
-    .flatMap((c) => (c.repos ?? []).map((r) => r.full_name))
-    .filter((n) => !isGateable(n));
+    .filter(isAdd)
+    .flatMap((c) => (c.repos ?? []).filter((r) => !registrable(r)).map((r) => r.full_name));
   return names.length === 0 ? [] : [alert("installation_unknown", { repos: names })];
+}
+
+/** `repos` as JSON pairs of id and name, for statements that read them with json_each. */
+function idNamePairs(repos: Repo[]): string {
+  return JSON.stringify(repos.map((r) => [r.id, r.full_name]));
+}
+
+/**
+ * What a repo GitHub renamed away holds instead of a name, before its id, as SQL. It
+ * can't clash with a real name, and isOrgRepo refuses it.
+ */
+const PLACEHOLDER_SQL = "'#'";
+
+/**
+ * Frees the names `repos` take: a stored repo GitHub renamed may still hold one, and gets
+ * a placeholder that can't clash, until GitHub names it again.
+ */
+function freeNames(db: D1Database, repos: Repo[], ts: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE gate_repos SET full_name = ${PLACEHOLDER_SQL} || repo_id, updated_at = ?1
+       WHERE EXISTS (SELECT 1 FROM json_each(?2) j
+         WHERE json_extract(j.value, '$[1]') = gate_repos.full_name
+           AND json_extract(j.value, '$[0]') <> gate_repos.repo_id)`,
+    )
+    .bind(ts, idNamePairs(repos));
+}
+
+/** Turns every kind of `ids` off, modes first as the 0004 triggers expect (plan 3.26, 4.1). */
+function modesOff(db: D1Database, ids: number[], ts: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE gate_modes SET mode = 'off', updated_at = ?
+       WHERE mode <> 'off' AND repo_id IN (SELECT value FROM json_each(?))`,
+    )
+    .bind(ts, JSON.stringify(ids));
+}
+
+/** One column of one stored repo, set to `value`. */
+function setRepo(
+  db: D1Database,
+  id: number,
+  column: "public" | "status" | "full_name",
+  value: number | string,
+  ts: string,
+): D1PreparedStatement {
+  return db
+    .prepare(`UPDATE gate_repos SET ${column} = ?, updated_at = ? WHERE repo_id = ?`)
+    .bind(value, ts, id);
 }
 
 function installationStatements(
   db: D1Database,
-  changes: InstallationChange[],
-  stored: StoredRepo[],
+  change: InstallationChange,
+  repos: Repo[],
   ts: string,
-) {
+): D1PreparedStatement[] {
+  const ids = JSON.stringify(repos.map((r) => r.id));
   const statements: D1PreparedStatement[] = [];
-  const entries: Omit<AuditEntry, "actor">[] = [];
-  const alerts: Alert[] = [];
-  for (const change of changes) {
-    const repos = touched(change, stored);
-    if (repos.length === 0) continue;
-    alerts.push(installationAlert(change.action, repos));
-    const ids = JSON.stringify(repos.map((r) => r.id));
-    if (ADDS.has(change.action)) {
-      for (const r of repos) {
-        // A stored repo GitHub renamed may still hold this name; it gets a placeholder
-        // that can't clash, until GitHub names it again.
-        statements.push(
-          db
-            .prepare(
-              "UPDATE gate_repos SET full_name = '#' || repo_id, updated_at = ? WHERE full_name = ? AND repo_id <> ?",
-            )
-            .bind(ts, r.full_name, r.id),
-          db
-            .prepare(
-              `INSERT INTO gate_repos (repo_id, full_name, installation_id, updated_at) VALUES (?, ?, ?, ?)
-               ON CONFLICT (repo_id) DO UPDATE SET full_name = excluded.full_name,
-                 installation_id = excluded.installation_id, updated_at = excluded.updated_at`,
-            )
-            .bind(r.id, r.full_name, change.installationId, ts),
-        );
-      }
-      // Every kind starts off; a repo added again keeps the modes it had.
-      statements.push(
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO gate_modes (repo_id, kind, updated_at)
-             SELECT r.value, k.value, ? FROM json_each(?) r, json_each(?) k`,
-          )
-          .bind(ts, ids, JSON.stringify(KINDS)),
-      );
-    }
-    // Where the change leaves its repos, in the same write as its audit row (plan 3.25, 3.4).
+  if (ADDS.has(change.action)) {
     statements.push(
+      freeNames(db, repos, ts),
       db
         .prepare(
-          "UPDATE gate_repos SET status = ?, updated_at = ? WHERE repo_id IN (SELECT value FROM json_each(?))",
+          `INSERT INTO gate_repos (repo_id, full_name, installation_id, updated_at)
+           SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]'), ?1, ?2
+           FROM json_each(?3) WHERE true
+           ON CONFLICT (repo_id) DO UPDATE SET full_name = excluded.full_name,
+             installation_id = excluded.installation_id, public = 1,
+             updated_at = excluded.updated_at`,
         )
-        .bind(INSTALL_STATUS[change.action], ts, ids),
+        .bind(change.installationId, ts, idNamePairs(repos)),
+      // Every kind starts off; a repo added again keeps the modes it had.
+      db
+        .prepare(
+          `INSERT OR IGNORE INTO gate_modes (repo_id, kind, updated_at)
+           SELECT r.value, k.value, ? FROM json_each(?) r, json_each(?) k`,
+        )
+        .bind(ts, ids, JSON.stringify(KINDS)),
     );
-    if (TURNS_OFF.has(change.action)) {
-      statements.push(
-        db
-          .prepare(
-            `UPDATE gate_modes SET mode = 'off', updated_at = ?
-             WHERE mode <> 'off' AND repo_id IN (SELECT value FROM json_each(?))`,
-          )
-          .bind(ts, ids),
-      );
-    }
-    entries.push({
-      action: "gate.installation_changed",
-      data: {
-        installation_id: change.installationId,
-        action: change.action,
-        repo_ids: repos.map((r) => r.id),
-      },
-    });
   }
-  return { statements, entries, alerts };
+  if (TURNS_OFF.has(change.action)) {
+    statements.push(
+      modesOff(
+        db,
+        repos.map((r) => r.id),
+        ts,
+      ),
+    );
+  }
+  // Where the change leaves its repos, in the same write as its audit row (plan 3.25, 3.4).
+  statements.push(
+    db
+      .prepare(
+        "UPDATE gate_repos SET status = ?, updated_at = ? WHERE repo_id IN (SELECT value FROM json_each(?))",
+      )
+      .bind(INSTALL_STATUS[change.action], ts, ids),
+  );
+  return statements;
 }
 
-/** Who reported an installation change: GitHub's event, or an admin's refresh. */
+/**
+ * What a repo change writes, or null when the stored repo is already where it leaves it
+ * (plan 3.26, 4.1): made private, deleted or transferred out of ORG, its modes go off and
+ * it's hidden; made public, it shows again with its modes still off; renamed, it takes
+ * its new name. A repo the gate doesn't keep is left alone.
+ */
+function repoStatements(
+  db: D1Database,
+  { action, repo }: RepoChange,
+  known: StoredRepo | undefined,
+  ts: string,
+): D1PreparedStatement[] | null {
+  if (known === undefined) return null;
+  const off = modesOff(db, [repo.id], ts);
+  const rename = () =>
+    known.full_name === repo.full_name
+      ? null
+      : [freeNames(db, [repo], ts), setRepo(db, repo.id, "full_name", repo.full_name, ts)];
+  const remove = () =>
+    known.status === "removed" ? null : [off, setRepo(db, repo.id, "status", "removed", ts)];
+  switch (action) {
+    case "privatized":
+      return known.public === 0 ? null : [off, setRepo(db, repo.id, "public", 0, ts)];
+    case "publicized":
+      return known.public === 1 ? null : [setRepo(db, repo.id, "public", 1, ts)];
+    case "renamed":
+      return rename();
+    case "transferred":
+      return isOrgRepo(repo.full_name) ? rename() : remove();
+    case "deleted":
+      return remove();
+  }
+}
+
+/**
+ * Whether a repo change turns the gate off for the repo: made private, deleted or moved
+ * out of ORG. A repo that was closing items then alerts the room (owner, 2026-12-10).
+ */
+function stopsGating({ action, repo }: RepoChange): boolean {
+  return (
+    action === "privatized" ||
+    action === "deleted" ||
+    (action === "transferred" && !isOrgRepo(repo.full_name))
+  );
+}
+
+/** Writes every guide pycal.org lists for `ids`, and clears those it no longer lists. */
+function guideStatement(db: D1Database, guides: Map<string, string>, ids: number[]) {
+  return db
+    .prepare(
+      `UPDATE gate_repos SET guide_url = (SELECT json_extract(j.value, '$[1]') FROM json_each(?1) j
+         WHERE json_extract(j.value, '$[0]') = gate_repos.full_name)
+       WHERE repo_id IN (SELECT value FROM json_each(?2))`,
+    )
+    .bind(JSON.stringify([...guides]), JSON.stringify(ids));
+}
+
+/** Who reported a change: GitHub's event, or an admin's refresh. */
 export type Reporter = typeof GITHUB_ACTOR | { githubId: number };
 
 /**
- * Records installation changes in one audited write, together with `alongside`:
- * project repos added with every kind off, and repos removed or suspended turned off
- * (plan 3.19 d), each with its alert (plan 3.23 a). An event that adds repos which
- * aren't projects also queues a notice; a refresh lists them every time, so it doesn't.
- * `changes` is worked out from the stored repos, read in the same batch as the chain
- * head. When nothing changes, `alongside` and any notice are written on their own.
- * Returns the alerts to send.
+ * Records installation and repo changes in one audited write, together with `alongside`:
+ * public repos of ORG added with every kind off, repos removed, suspended or made private
+ * turned off (plan 3.19 d, 3.26, 4.1), each installation change with its alert (plan 3.23
+ * a). An event that adds repos the gate doesn't register also queues a notice; a refresh
+ * lists them every time, so it doesn't. When something is added, the contributing guides
+ * are read from pycal.org, at most once, and written for the added repos; a failed read
+ * leaves them as they were (plan 3.26, 4.2). `changes` is worked out from the stored
+ * repos, read in the same batch as the chain head. When nothing changes, `alongside`, the
+ * guides and any notice are written on their own. Returns the alerts to send.
  */
 export async function recordInstallations(
   db: D1Database,
   ts: string,
   by: Reporter,
-  changes: (stored: StoredRepo[]) => InstallationChange[],
+  changes: (stored: StoredRepo[]) => GateChange[],
   alongside: D1PreparedStatement[] = [],
 ): Promise<Alert[]> {
   const reads = [storedRepos(db), ...(by === GITHUB_ACTOR ? [] : [pidRead(db, by.githubId)])];
+  let guides: Promise<Map<string, string> | null> | undefined;
   return withAuditOrPlain(db, ts, reads, async ([storedResult, pidResult]) => {
     const stored = rowsOf<StoredRepo>(storedResult);
-    const found = changes(stored);
-    const recorded = installationStatements(db, found, stored, ts);
-    const alerts = [...recorded.alerts, ...(by === GITHUB_ACTOR ? unknownRepos(found) : [])];
+    const found = withPrivatized(changes(stored), stored);
+    const statements: D1PreparedStatement[] = [];
+    const entries: Omit<AuditEntry, "actor">[] = [];
+    const changed: Alert[] = [];
+    for (const change of found) {
+      if (isRepoChange(change)) {
+        const known = stored.find((r) => r.repo_id === change.repo.id);
+        const written = repoStatements(db, change, known, ts);
+        if (written === null) continue;
+        statements.push(...written);
+        if (known?.enforcing === 1 && stopsGating(change)) {
+          changed.push(alert("repo_lost", { repo: known.full_name, action: change.action }));
+        }
+        entries.push({
+          action: "gate.repo_changed",
+          data: { repo_id: change.repo.id, action: change.action },
+        });
+        continue;
+      }
+      const repos = touched(change, stored);
+      if (repos.length === 0) continue;
+      statements.push(...installationStatements(db, change, repos, ts));
+      changed.push(installationAlert(change.action, repos));
+      entries.push({
+        action: "gate.installation_changed",
+        data: {
+          installation_id: change.installationId,
+          action: change.action,
+          repo_ids: repos.map((r) => r.id),
+        },
+      });
+    }
+    const listed = found.filter(isAdd).flatMap((c) => (c.repos ?? []).filter(registrable));
+    if (listed.length > 0) guides ??= contributingGuides();
+    const read = listed.length > 0 ? await guides : null;
+    const guided = read
+      ? [
+          guideStatement(
+            db,
+            read,
+            listed.map((r) => r.id),
+          ),
+        ]
+      : [];
+    const alerts = [...changed, ...(by === GITHUB_ACTOR ? unknownRepos(found) : [])];
     const queued = queueAlertsNow(db, alerts, ts);
-    if (recorded.entries.length === 0) return { result: alerts, plain: [...alongside, ...queued] };
+    if (entries.length === 0) {
+      return { result: alerts, plain: [...alongside, ...guided, ...queued] };
+    }
     const admin = by === GITHUB_ACTOR ? null : await actingSubject(db, by.githubId, pidResult, ts);
     const actor = admin?.actor ?? GITHUB_ACTOR;
     return {
       result: alerts,
       change: {
-        statements: [...(admin?.statements ?? []), ...recorded.statements, ...queued, ...alongside],
-        entries: recorded.entries.map((e) => ({ ...e, actor })),
+        statements: [
+          ...(admin?.statements ?? []),
+          ...statements,
+          ...guided,
+          ...queued,
+          ...alongside,
+        ],
+        entries: entries.map((e) => ({ ...e, actor })),
       },
     };
   });
+}
+
+/**
+ * The changes a `repository` event brings, once the stored repos are known: a public repo
+ * of ORG the gate doesn't keep yet, such as one made public, is registered like an add,
+ * unless it was deleted; anything else is the repo change itself (plan 3.26, 4.1).
+ */
+export function repositoryChanges(change: RepoChange, stored: StoredRepo[]): GateChange[] {
+  const kept = stored.some((r) => r.repo_id === change.repo.id);
+  if (kept || change.action === "deleted" || !registrable(change.repo)) return [change];
+  return [{ installationId: change.installationId, action: "added", repos: [change.repo] }];
 }
 
 /**
@@ -790,7 +1004,7 @@ export function refreshChanges(
   ];
 }
 
-export type ModeOutcome = "saved" | "missing" | "not-gateable" | "no-write";
+export type ModeOutcome = "saved" | "missing" | "private" | "no-write";
 
 export interface ModeRequest {
   repoId: number;
@@ -800,17 +1014,29 @@ export interface ModeRequest {
   ts: string;
 }
 
+/** A repo the public pages list, with its guide and its mode for each kind. */
+export interface ListedProject {
+  full_name: string;
+  guide_url: string | null;
+  outside: number;
+  /** Each kind's mode, as a JSON object. */
+  modes: string;
+}
+
 /**
- * Every repo's mode for each kind, for the public pages, from one query. A repo the gate
- * has no row for is `off`.
+ * The repos the public pages list, for a batch: registered, installed and public, by
+ * name (plan 3.26, 4.3). A repo waiting for GitHub to name it again isn't listed.
  */
-export async function publicModes(db: D1Database): Promise<(fullName: string, kind: Kind) => Mode> {
-  const { results } = await db
-    .prepare(`SELECT r.full_name, m.kind, m.mode FROM ${MODES_WITH_REPOS}`)
-    .all<{ full_name: string; kind: Kind; mode: Mode }>();
-  const key = (fullName: string, kind: Kind) => `${fullName} ${kind}`;
-  const modes = new Map(results.map((r) => [key(r.full_name, r.kind), r.mode]));
-  return (fullName, kind) => modes.get(key(fullName, kind)) ?? "off";
+export function listedProjects(db: D1Database): D1PreparedStatement {
+  return db.prepare(
+    `SELECT r.full_name, r.guide_url, r.outside,
+       (SELECT json_group_object(m.kind, m.mode) FROM gate_modes m WHERE m.repo_id = r.repo_id)
+         AS modes
+     FROM gate_repos r
+     WHERE r.status = 'installed' AND r.public = 1
+       AND r.full_name NOT LIKE ${PLACEHOLDER_SQL} || '%'
+     ORDER BY r.full_name`,
+  );
 }
 
 /** The reads `decideMode` needs, for one batch: the repo's current mode and the admin's pid. */
@@ -818,7 +1044,7 @@ export function modeReads(db: D1Database, { repoId, kind, githubId }: ModeReques
   return [
     db
       .prepare(
-        `SELECT r.full_name, r.installation_id, m.mode FROM ${MODES_WITH_REPOS}
+        `SELECT r.installation_id, r.public, m.mode FROM ${MODES_WITH_REPOS}
          WHERE m.repo_id = ? AND m.kind = ?`,
       )
       .bind(repoId, kind),
@@ -837,9 +1063,10 @@ export async function decideMode(
   [current, pidResult]: D1Result[],
   canEnforce: (installationId: number) => Promise<boolean>,
 ): Promise<Decision<ModeOutcome>> {
-  const row = firstOf<{ full_name: string; installation_id: number; mode: string }>(current);
+  const row = firstOf<{ installation_id: number; public: number; mode: string }>(current);
   if (row === undefined) return { result: "missing" };
-  if (req.mode !== "off" && !isGateable(row.full_name)) return { result: "not-gateable" };
+  // The 0004 triggers refuse it too; this answers with a page instead (plan 3.26, 4.4).
+  if (req.mode !== "off" && row.public === 0) return { result: "private" };
   if (row.mode === req.mode) return { result: "saved" };
   if (req.mode === "enforce" && !(await canEnforce(row.installation_id))) {
     return { result: "no-write" };

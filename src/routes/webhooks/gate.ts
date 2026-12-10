@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { PATHS } from "../../config";
 import type { Env } from "../../env";
 import { GITHUB_ACTOR } from "../../lib/audit";
+import { readCapped } from "../../lib/body";
 import { verifyHmacSha256Hex } from "../../lib/crypto";
 import { sendQueued } from "../../lib/enforce";
 import {
@@ -13,6 +14,8 @@ import {
   isAlreadyHandled,
   itemEvent,
   recordInstallations,
+  repositoryChange,
+  repositoryChanges,
 } from "../../lib/gate";
 import { GitHubError } from "../../lib/github";
 import { clockAt } from "../../lib/github-app";
@@ -24,35 +27,11 @@ export const gateWebhook = new Hono<{ Bindings: Env }>();
 export const MAX_BODY_BYTES = 1024 * 1024;
 const SIGNATURE_PREFIX = "sha256=";
 
-/** The body, or null as soon as it passes `max` bytes, by its declared length or as it streams in. */
-async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
-  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = req.body?.getReader();
-  for (;;) {
-    const read = await reader?.read();
-    if (read === undefined || read.done) break;
-    size += read.value.byteLength;
-    if (size > max) {
-      await reader?.cancel();
-      return null;
-    }
-    chunks.push(read.value);
-  }
-  const body = new Uint8Array(size);
-  let at = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, at);
-    at += chunk.byteLength;
-  }
-  return body;
-}
-
 /**
  * PyCal Gate's events (plan 3.19 a, 3.22). Checks run cheapest first and nothing is
- * parsed before the signature holds. Only new and reopened items and installation
- * changes touch D1 or GitHub; every other event is answered 204 at once. Each delivery
+ * parsed before the signature holds. Only new and reopened items, installation changes
+ * and repos made private or public, renamed, transferred or deleted (plan 3.26, 4.1)
+ * touch D1, GitHub or pycal.org; every other event is answered 204 at once. Each delivery
  * is handled once, by its GUID. A close is sent after the response, so GitHub's 10
  * second limit holds, and the cron retries it if that fails.
  */
@@ -74,7 +53,8 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
   const payload = JSON.parse(new TextDecoder().decode(body));
   const items = itemEvent(event, payload);
   const install = items === null ? installationChange(event, payload) : null;
-  if (items === null && install === null) return c.body(null, 204);
+  const repo = items === null && install === null ? repositoryChange(event, payload) : null;
+  if (items === null && install === null && repo === null) return c.body(null, 204);
   const id = c.req.header("x-github-delivery");
   if (!id) return c.body(null, 400);
 
@@ -91,10 +71,17 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
           : await handleReopened(c.env, items.item, items.sender, d, clock);
       if (action !== null) c.executionCtx.waitUntil(sendQueued(c.env, action, clock));
       c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
-    } else if (install !== null) {
+    } else {
       // Recorded in the same write as the change, so a redelivery never records it twice.
       const record = deliveryStatements(db, d);
-      const alerts = await recordInstallations(db, d.ts, GITHUB_ACTOR, () => [install], record);
+      const alerts = await recordInstallations(
+        db,
+        d.ts,
+        GITHUB_ACTOR,
+        (stored) =>
+          install !== null ? [install] : repo !== null ? repositoryChanges(repo, stored) : [],
+        record,
+      );
       c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
     }
   } catch (err) {

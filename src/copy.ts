@@ -34,7 +34,6 @@ export const copy = {
   docNames: {
     coc: "Code of Conduct",
     "ai-policy": "AI Policy",
-    "contributor-terms": "contributor terms",
   } satisfies Record<DocId, string>,
   version: "Version {version}, published {date}",
   notFound: "Not found",
@@ -94,7 +93,6 @@ export const copy = {
     guide: "Contributing guide",
     ours: "PyCalendar project",
     outside: "Outside project",
-    footnote: "This list is part of the {terms}.",
   },
   // What PyCal Gate writes on an item it closes (plan 3.22, 2.5). `why` is the docs lead's
   // paragraph, word for word, and goes only with `first`.
@@ -127,16 +125,22 @@ export const copy = {
   join: {
     title: "Agree to the rules",
     intro:
-      "New issues, pull requests and discussions in PCE repositories are open to people who have agreed to these rules. Ticking the box signs the versions listed here.",
-    // `{coc}`, `{ai-policy}` and `{contributor-terms}` become links to the documents.
-    agree:
-      "I agree to follow the {coc}, {ai-policy} and {contributor-terms} of the PyCalendar organization.",
+      "New issues, pull requests and discussions in PCE repositories are open to people who have agreed to these rules. Read each document, then tick the box below it to sign the version shown.",
+    // One box per document (plan 3.26, 3.2).
+    agreeDoc: "I agree to follow the {doc} of the PyCalendar organization.",
+    alreadyAgreed: "You've already agreed to version {version} of the {doc}.",
     submit: "Agree and continue",
     honeypotLabel: "Website",
-    unticked: "Tick the box to agree to the rules.",
+    unticked: "Tick the box for the {doc} to agree to it.",
     changed: "These documents changed while you were reading. Please read the new versions.",
     notOpen: "Agreeing isn't open yet. Please check back soon.",
     refused: "We couldn't complete this. If you think that's wrong, write to {email}.",
+  },
+  // After agreeing (plan 3.26, 3.4).
+  thanks: {
+    title: "Thank you",
+    text: "Thank you for agreeing to the PyCalendar rules. You can contribute to every PCE project.",
+    guides: "Before you contribute to a project, read its contributing guide:",
   },
   status: {
     title: "Your agreement",
@@ -153,13 +157,9 @@ export const copy = {
     signed: "{doc}: you agreed to version {version} on {date}.",
     signOut: "Sign out",
   },
-  projects: {
-    external: "outside PyCalendar",
-  },
   // Admin-only pages.
   admin: {
     title: "Agreements",
-    notAdmin: "This page is for owners of the PyCalendar organization on GitHub.",
     notAgreed: "Admins agree to the current rules like everyone else.",
     githubFailed: "GitHub didn't answer. Please try again in a minute.",
     emailHidden:
@@ -168,8 +168,6 @@ export const copy = {
       "Each document is published from its source. Check a source to see its text as it is now, then publish it as a new version.",
     notPublished: "Not published yet",
     check: "Check the source",
-    projectsChanged:
-      "The project list changed since the contributor terms were last published. Publish a new version of them.",
     source: "Source: {repo} at commit {commit}, committed {date}",
     compare: "See what changed on GitHub",
     unchanged: "This is the same text as version {version}, so there's nothing to publish.",
@@ -189,11 +187,17 @@ export const copy = {
     override: "A maintainer reopened {item}, which PyCal Gate had closed.",
     installationLost:
       "PyCal Gate was {action}, so the gate is off on these repos ({count}): {repos}. {link}",
-    installationAdded: "PyCal Gate was {action} on these repos ({count}): {repos}. {link}",
+    installationAdded:
+      "PyCal Gate was {action} on these repos ({count}): {repos}. They start with every kind off. {link}",
+    repoLost: "{repo} was {action}, so PyCal Gate stopped closing items there. {link}",
+    // What happened to a repo that was closing items, for repoLost.
+    repoActions: {
+      privatized: "made private",
+      deleted: "deleted",
+      transferred: "moved out of PyCalendar",
+    },
     installationUnknown:
-      "PyCal Gate was installed on repos that aren't PyCalendar projects, so it ignores them: {repos}.",
-    installationGone:
-      "PyCal Gate was {action} on {count} repos that are no longer projects. {link}",
+      "PyCal Gate was installed on repos it doesn't register, because they're private or outside PyCalendar: {repos}.",
     ownersChanged:
       "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}",
     writeAccessChanged:
@@ -229,8 +233,8 @@ export const copy = {
   gate: {
     title: "Gate",
     intro:
-      "PyCal Gate watches new issues, pull requests and discussions in the project repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment.",
-    none: "PyCal Gate isn't watching any project repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.",
+      "PyCal Gate watches new issues, pull requests and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment.",
+    none: "PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.",
     notInstalled: "PyCal Gate isn't installed on the PyCalendar organization.",
     refresh: "Refresh from GitHub",
     installationChanged:
@@ -269,7 +273,8 @@ export const copy = {
     count: "{outcome}: {today} today, {week} in the last {days} days",
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That isn't a mode PyCal Gate has.",
-    notGateable: "This repo isn't one of the PyCalendar projects, so it stays off.",
+    private: "This repo is private, so the gate stays off.",
+    noGuide: "No contributing guide is listed on pycal.org for this repo.",
   },
   // Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
   security: {
@@ -289,6 +294,8 @@ export const copy = {
     } satisfies Record<RoomFlag, string>,
     markFixed: "Mark fixed",
     reposTitle: "Watched repos",
+    notDaily:
+      "The checks watch {count} repos and take one each hour, so some aren't checked every day.",
     baseline: "{repo}: {writers} can write, as last accepted.",
     noBaseline: "{repo}: no baseline yet. The next check of it records one.",
     run: "Run checks now",

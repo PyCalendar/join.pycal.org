@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { itemUrl, PATHS, repoUrl, SITE_REPOS } from "../src/config";
+import { itemUrl, ORG, PATHS, repoUrl, SITE_REPOS } from "../src/config";
 import { copy, fillParts, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import {
@@ -35,7 +35,6 @@ import {
   escaped,
   type FetchSpy,
   getText,
-  insertDocVersion,
   iso,
   MATRIX,
   MATRIX_ENV,
@@ -101,8 +100,11 @@ describe("what an alert may carry", () => {
     ["override", ISSUE_ARGS],
     ["installation_lost", { action: "suspend", count: 2, repos: [REPO.full_name] }],
     ["installation_unknown", { repos: ["someone/elsewhere"] }],
+    ["repo_lost", { repo: REPO.full_name, action: "privatized" }],
     ...SECURITY_ARGS,
     ["write_access_changed", { repo: SITE_REPO, before: 2, after: 1 }],
+    // Any repo of the org, by its shape: registration comes from the installation (plan 3.26, 4.1).
+    ["override", { ...ISSUE_ARGS, repo: `${ORG}/recurring-ical-events` }],
     ["test", {}],
   ];
   it.each(ok)("lets %s carry its arguments", (template, args) => {
@@ -113,10 +115,12 @@ describe("what an alert may carry", () => {
     ["a login", "override", { ...ISSUE_ARGS, repo: AUTHOR.login }],
     ["a GitHub id where a name goes", "override", { ...ISSUE_ARGS, repo: AUTHOR.id }],
     ["free text", "installation_lost", { action: "suspend", count: 1, repos: ["hi there"] }],
-    ["a repo outside the projects", "override", { ...ISSUE_ARGS, repo: "someone/elsewhere" }],
+    ["a repo outside PyCalendar", "override", { ...ISSUE_ARGS, repo: "someone/elsewhere" }],
+    ["a placeholder name", "override", { ...ISSUE_ARGS, repo: `#${REPO.id}` }],
     ["an extra field", "override", { ...ISSUE_ARGS, login: "x" }],
     ["a missing field", "close_failed", PR_ARGS],
     ["an unknown action", "installation_added", { action: "hacked", count: 1, repos: [] }],
+    ["a repo change that keeps the gate", "repo_lost", { repo: REPO.full_name, action: "renamed" }],
     ["a login where a count goes", "owners_changed", { unexpected: AUTHOR.login, missing: 0 }],
     ["GitHub ids where a count goes", "invitations_changed", { owners: [AUTHOR.id], others: 0 }],
     [
@@ -125,7 +129,7 @@ describe("what an alert may carry", () => {
       { repo: AUTHOR.login, before: 0, after: 1 },
     ],
     [
-      "a repo nobody watches",
+      "a repo outside PyCalendar",
       "write_access_changed",
       { repo: "someone/elsewhere", before: 0, after: 1 },
     ],
@@ -177,20 +181,27 @@ describe("how alerts read", () => {
     );
   });
 
-  it.each(["installation_lost", "installation_added"] as const)(
-    "says repos are no longer projects when %s has none to name, never an empty list",
-    (template) => {
-      const event = alertEvent(alert(template, { action: "removed", count: 2, repos: [] }), ORIGIN);
-      const text = fillText(copy.alerts.installationGone, {
-        action: copy.alerts.actions.removed,
-        count: 2,
-        link: `${ORIGIN}${PATHS.gate}`,
-      });
-      expect(event.body).toContain(text);
-      expect(event.body).not.toContain(": .");
-      expect(event.formatted_body).not.toContain(": .");
-    },
-  );
+  it("pings the room when a repo that was closing items stops being gated", () => {
+    const event = alertEvent(
+      alert("repo_lost", { repo: REPO.full_name, action: "transferred" }),
+      ORIGIN,
+    );
+    expect(event.body).toMatch(/^@room /);
+    expect(event.body).toContain(copy.alerts.repoActions.transferred);
+    expect(event.formatted_body).toContain(
+      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a>`,
+    );
+  });
+
+  it("says an added repo starts with every kind off", () => {
+    const event = alertEvent(
+      alert("installation_added", { action: "added", count: 1, repos: [REPO.full_name] }),
+      ORIGIN,
+    );
+    expect(event.body).toContain(
+      copy.alerts.installationAdded.split("{repos}")[1]?.split("{link}")[0],
+    );
+  });
 
   it("leaves a placeholder with no value showing, so a gap is never silent", () => {
     expect(fillText("{a} and {b}", { a: 1 })).toBe("1 and {b}");
@@ -336,19 +347,18 @@ describe("the daily digest", () => {
     expect(event.body).toContain(`${copy.alerts.digest.gate} ${copy.alerts.digest.nothingNew}`);
     // Lines with nothing to count are left out.
     const { agreements, ops, honeypot } = copy.alerts.digest;
-    for (const line of [agreements, ops, honeypot, copy.admin.projectsChanged]) {
+    for (const line of [agreements, ops, honeypot]) {
       expect(event.body).not.toContain(copyLead(line));
     }
   });
 
-  it("counts yesterday's items per repo and kind, says when the project list changed, and counts bot traps", async () => {
+  it("counts yesterday's items per repo and kind, and counts bot traps", async () => {
     await watch();
     const yesterday = utcDay(shiftIso(DIGEST_RUN, -DAY_MS));
     await env.DB.batch([
       addDaily(yesterday, "pr", 3),
       env.DB.prepare("INSERT INTO honeypot_daily (day, hits) VALUES (?, 2)").bind(yesterday),
     ]);
-    await insertDocVersion("contributor-terms", 1, { projectsSha: "stale" });
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
     await runAlerts(MATRIX_ENV, DIGEST_RUN);
     const event = await onlySent(room);
@@ -362,9 +372,32 @@ describe("the daily digest", () => {
     expect(event.formatted_body).toContain(
       `<p><a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a></p><ul><li>${counts}</li></ul>`,
     );
-    expect(event.body).toContain(copy.admin.projectsChanged);
     expect(event.body).toContain(fillText(copy.alerts.digest.honeypot, { hits: 2 }));
     expect(event.body).not.toContain(OTHER_REPO.full_name);
+  });
+});
+
+describe("a digest queued before 3.26", () => {
+  it("still sends with its old project list flag, which is ignored", async () => {
+    const old = {
+      key: crypto.randomUUID(),
+      template: "digest",
+      args: {
+        day: "2026-12-09",
+        gate: [],
+        resign_required: 0,
+        grace: 0,
+        lapsed: 0,
+        failed: 0,
+        queued: 0,
+        honeypot: 0,
+        projects_changed: true,
+      },
+    } as Alert;
+    await queueDueAlerts(old);
+    const room = mockFetch({ [MATRIX_SEND]: matrixSent });
+    expect(await runAlerts(MATRIX_ENV, QUIET_RUN)).toBe(1);
+    expect((await onlySent(room)).body).toContain(copy.alerts.digest.nothingNew);
   });
 });
 

@@ -1,4 +1,4 @@
-import { env } from "cloudflare:test";
+import { applyD1Migrations, env, reset } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { REQUIRED_DOCS } from "../src/config";
 import { SETTINGS } from "../src/lib/settings";
@@ -146,6 +146,43 @@ describe("schema", () => {
       ).run(),
     ).rejects.toThrow(/consent/);
     await setMode(2, "pr", "enforce", NOW, "hide", 1);
+  });
+
+  it("keeps every kind of a private repo off, and still needs consent for an outside one", async () => {
+    await addRepo(1, "PyCalendar/a", 0, null);
+    await setMode(1, "issue", "observe", null);
+    await env.DB.prepare("UPDATE gate_modes SET mode = 'off'").run();
+    await env.DB.prepare("UPDATE gate_repos SET public = 0").run();
+    await expect(setMode(1, "pr", "observe", null)).rejects.toThrow(/private/);
+    await expect(
+      env.DB.prepare("UPDATE gate_modes SET mode = 'observe' WHERE repo_id = 1").run(),
+    ).rejects.toThrow(/private/);
+    await setMode(1, "discussion", "off", null);
+    await addRepo(2, "other/b", 1, consent);
+    await expect(setMode(2, "pr", "observe", null)).rejects.toThrow(/consent/);
+  });
+
+  it("refuses a guide that isn't https", async () => {
+    await addRepo(1, "PyCalendar/a", 0, null);
+    await expect(
+      env.DB.prepare("UPDATE gate_repos SET guide_url = 'http://example.org'").run(),
+    ).rejects.toThrow(/CHECK/);
+  });
+
+  it("marks the repos stored before 0004 public, with no guide", async () => {
+    const [before, registry] = [
+      env.TEST_MIGRATIONS.filter((m) => m.name < "0004"),
+      env.TEST_MIGRATIONS.filter((m) => m.name.startsWith("0004")),
+    ];
+    expect(registry).toHaveLength(1);
+    await reset();
+    await applyD1Migrations(env.DB, before);
+    await addRepo(1, "PyCalendar/a", 0, null);
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    expect(await env.DB.prepare("SELECT public, guide_url FROM gate_repos").first()).toEqual({
+      public: 1,
+      guide_url: null,
+    });
   });
 
   it("counts gate outcomes per day, repo, kind and subject", async () => {

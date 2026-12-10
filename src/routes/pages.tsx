@@ -6,15 +6,15 @@ import {
   type Clause,
   COC_ENFORCEMENT,
   KINDS,
+  type Kind,
   PATHS,
-  PROJECTS,
   REQUIRED_DOCS,
   repoUrl,
 } from "../config";
 import { copy, fillParts } from "../copy";
 import { dueDocs, type Standing, standingNow } from "../lib/agreement";
 import { docParam, versionPage } from "../lib/documents";
-import { publicModes } from "../lib/gate";
+import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate, utcDateTime } from "../lib/time";
@@ -51,7 +51,7 @@ pages.get("/", (c) =>
  */
 export const PUBLIC_CACHE = "public, max-age=300";
 
-for (const path of [PATHS.rules, PATHS.contact, PATHS.projects]) {
+for (const path of [PATHS.rules, PATHS.contact, PATHS.projects, PATHS.thanks]) {
   pages.use(path, async (c, next) => {
     await next();
     // Only a page that rendered: an error or a 404 must not be kept.
@@ -128,37 +128,75 @@ pages.get(PATHS.contact, (c) => {
   );
 });
 
+/** The repos the public pages list, read in one round trip (plan 3.26, 4.3). */
+async function readProjects(db: D1Database): Promise<ListedProject[]> {
+  return (await listedProjects(db).all<ListedProject>()).results;
+}
+
+/**
+ * A listed repo's links: the repo, then its contributing guide when pycal.org lists one,
+ * opening in a new tab (plan 3.26, 3.1). /projects and /thanks share them.
+ */
+function projectLinks(p: ListedProject) {
+  return [
+    <a href={repoUrl(p.full_name)}>{p.full_name}</a>,
+    ...(p.guide_url === null
+      ? []
+      : [
+          <a href={p.guide_url} target="_blank" rel="noopener">
+            {copy.projectsPage.guide}
+          </a>,
+        ]),
+  ];
+}
+
 pages.get(PATHS.projects, async (c) => {
-  const mode = await publicModes(c.env.DB);
   const t = copy.projectsPage;
+  const projects = await readProjects(c.env.DB);
+  return c.html(
+    titledPage(
+      t.title,
+      projects.map((p) => {
+        const modes = JSON.parse(p.modes ?? "{}") as Partial<Record<Kind, Mode>>;
+        return (
+          <section>
+            <h2>{withDots(projectLinks(p))}</h2>
+            <p>{p.outside ? t.outside : t.ours}</p>
+            <ul>
+              {KINDS.map((kind) => (
+                <li>
+                  {copy.kinds[kind]}: {copy.modes[modes[kind] ?? "off"]}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      }),
+    ),
+  );
+});
+
+// Where agreeing leads: public and cookie-free, like /projects (plan 3.26, 3.4).
+pages.get(PATHS.thanks, async (c) => {
+  const t = copy.thanks;
+  const projects = await readProjects(c.env.DB);
   return c.html(
     titledPage(
       t.title,
       <>
-        {PROJECTS.map((p) => (
-          <section>
-            <h2>{p.name}</h2>
-            <p>{withDots([p.external ? t.outside : t.ours, <a href={p.guide}>{t.guide}</a>])}</p>
-            {p.repos.map((repo) => (
-              <>
-                <h3>
-                  <a href={repoUrl(repo)}>{repo}</a>
-                </h3>
-                <ul>
-                  {KINDS.map((kind) => (
-                    <li>
-                      {copy.kinds[kind]}: {copy.modes[mode(repo, kind)]}
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ))}
-          </section>
-        ))}
+        <p>{t.text}</p>
+        {projects.length > 0 && (
+          <>
+            <p>{t.guides}</p>
+            <ul>
+              {projects.map((p) => (
+                <li>{withDots(projectLinks(p))}</li>
+              ))}
+            </ul>
+          </>
+        )}
         <p>
-          {fillParts(t.footnote, {
-            terms: docLink("contributor-terms"),
-          })}
+          <a href={PATHS.status}>{copy.status.title}</a>
         </p>
       </>,
     ),

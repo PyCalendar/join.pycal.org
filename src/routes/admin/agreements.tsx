@@ -6,7 +6,6 @@ import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
 import { docParam } from "../../lib/documents";
 import { clockAt, joinApp } from "../../lib/github-app";
-import { projectsChanged } from "../../lib/projects";
 import {
   decidePublish,
   newestVersions,
@@ -90,16 +89,12 @@ function checkPage(
 
 agreements.get(PATHS.admin, async (c) => {
   const newest = await newestVersions(c.env.DB);
-  const listChanged = await projectsChanged(
-    newest.find((v) => v.projects_sha256 !== null)?.projects_sha256 ?? null,
-  );
   return c.html(
     titledPage(
       copy.admin.title,
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.admin.intro}</p>
-        {listChanged && <p role="status">{copy.admin.projectsChanged}</p>}
         <ul>
           {REQUIRED_DOCS.map((doc) => {
             const v = newest.find((n) => n.doc_id === doc);

@@ -102,7 +102,7 @@ describe("App authentication", () => {
 
   it("asks only for what each job needs", () => {
     expect(AGREEMENT_SOURCES).toEqual({
-      repositories: ["pycal.org", "join.pycal.org"],
+      repositories: ["pycal.org"],
       permissions: { contents: "read" },
     });
     expect(MEMBERSHIP_READS).toEqual({ permissions: { members: "read" } });

@@ -1,7 +1,7 @@
 {
   "name": "PyCal Gate",
   "url": "https://join.pycal.org",
-  "description": "Closes and locks new issues, pull requests and discussions in PyCalendar's project repos from people who haven't agreed to the PyCalendar rules, with a comment explaining why.",
+  "description": "Closes and locks new issues, pull requests and discussions in PyCalendar's public repos from people who haven't agreed to the PyCalendar rules, with a comment explaining why.",
   "public": false,
   "hook_attributes": {
     "url": "https://join.pycal.org/webhooks/gate",
@@ -13,7 +13,7 @@
     "discussions": "write",
     "metadata": "read"
   },
-  "default_events": ["issues", "pull_request", "discussion"],
+  "default_events": ["issues", "pull_request", "discussion", "repository"],
   "request_oauth_on_install": false,
   "setup_on_update": false
 }

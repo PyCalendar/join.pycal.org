@@ -8,14 +8,14 @@ import {
   CONTACT_EMAIL,
   KINDS,
   PATHS,
-  PROJECTS,
   REQUIRED_DOCS,
+  repoUrl,
 } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { SETTINGS } from "../src/lib/settings";
 import { utcDate, utcDateTime, utcDay } from "../src/lib/time";
 import { PUBLIC_CACHE } from "../src/routes/pages";
-import { INSTALLATION, REPO } from "./gate-fixtures";
+import { INSTALLATION, OTHER_REPO, REPO } from "./gate-fixtures";
 import {
   addGateRepo,
   agree,
@@ -92,7 +92,7 @@ describe("status", () => {
 });
 
 describe("public pages about the rules", () => {
-  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.contact];
+  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.contact, PATHS.thanks];
 
   it.each(PUBLIC)(
     "%s is public, cacheable, one read at most, and asks GitHub nothing",
@@ -150,24 +150,54 @@ describe("public pages about the rules", () => {
     }
   });
 
-  it("shows each project with its guide and each repo's mode per kind", async () => {
+  /** REPO observing issues, with a guide, and OTHER_REPO with none. */
+  async function listed() {
     await addGateRepo(REPO, INSTALLATION, { issue: "observe" });
+    await addGateRepo(OTHER_REPO, INSTALLATION);
+    await env.DB.prepare("UPDATE gate_repos SET guide_url = ? WHERE repo_id = ?")
+      .bind(GUIDE, REPO.id)
+      .run();
+  }
+  const GUIDE = "https://icalendar.readthedocs.io/en/latest/contribute/";
+  const guideLink = `<a href="${GUIDE}" target="_blank" rel="noopener">${copy.projectsPage.guide}</a>`;
+
+  it("lists the installed public repos by name, with their guides and each kind's mode", async () => {
+    await listed();
+    const hidden = { id: 104, full_name: "PyCalendar/hidden" };
+    const gone = { id: 105, full_name: "PyCalendar/gone" };
+    await addGateRepo(hidden, INSTALLATION);
+    await addGateRepo(gone, INSTALLATION);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE gate_repos SET public = 0 WHERE repo_id = ?").bind(hidden.id),
+      env.DB.prepare("UPDATE gate_repos SET status = 'removed' WHERE repo_id = ?").bind(gone.id),
+    ]);
     const body = await getText(PATHS.projects);
-    for (const p of PROJECTS) {
-      expect(body).toContain(`<h2>${p.name}</h2>`);
-      expect(body).toContain(`href="${p.guide}"`);
-    }
-    expect(body).toContain(`<li>${copy.kinds.issue}: ${escaped(copy.modes.observe)}</li>`);
-    // Every other kind of that repo, and every repo the gate isn't installed on, is open.
+    const heads = [...body.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]);
+    expect(heads).toEqual([
+      `<a href="${repoUrl(OTHER_REPO.full_name)}">${OTHER_REPO.full_name}</a>`,
+      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a> · ${guideLink}`,
+    ]);
+    expect(body).toContain(`<p>${copy.projectsPage.ours}</p>`);
     const kinds = KINDS.map((k) => copy.kinds[k]).join("|");
     const labels = [...body.matchAll(new RegExp(`<li>(?:${kinds}): (.*?)</li>`, "g"))].map(
       (m) => m[1],
     );
-    expect(labels).toHaveLength(PROJECTS.flatMap((p) => p.repos).length * KINDS.length);
+    expect(labels).toHaveLength(2 * KINDS.length);
     expect(labels.filter((l) => l !== escaped(copy.modes.off))).toEqual([
       escaped(copy.modes.observe),
     ]);
-    expect(body).toContain(`href="${agreementPath("contributor-terms")}"`);
+  });
+
+  it("thanks people and lists each repo's guide, then links their agreement", async () => {
+    await listed();
+    const { res, d1 } = await fetchCounted(getRequest(PATHS.thanks));
+    expect(d1.roundTrips).toBe(1);
+    const body = await res.text();
+    expect(body).toContain(escaped(copy.thanks.text));
+    expect(body).toContain(escaped(copy.thanks.guides));
+    expect(body.split('target="_blank"')).toHaveLength(2);
+    expect(body).toContain(guideLink);
+    expect(body).toContain(`<a href="${PATHS.status}">${copy.status.title}</a>`);
   });
 
   it("gives the address to write to", async () => {
@@ -203,6 +233,9 @@ describe("agreement pages", () => {
   it.each([
     agreementPath("coc"),
     agreementPath("membership-terms"),
+    // Retired in plan 3.26, decision 6.
+    agreementPath("contributor-terms"),
+    agreementPath("contributor-terms", 1),
     agreementPath("ai-policy", 2),
     agreementPath("ai-policy", 0),
     agreementPath("ai-policy", "01"),

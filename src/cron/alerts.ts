@@ -1,3 +1,4 @@
+import { isOrgRepo } from "../config";
 import type { Env } from "../env";
 import { derivedStates } from "../lib/agreement";
 import { rowsOf } from "../lib/d1";
@@ -9,7 +10,7 @@ import {
   QUEUED_CLOSES,
   queueOp,
 } from "../lib/enforce";
-import { ITEM_COUNTS, isGateable, OVERRIDDEN } from "../lib/gate";
+import { ITEM_COUNTS, OVERRIDDEN } from "../lib/gate";
 import {
   alert,
   BROKEN_SQL,
@@ -21,7 +22,6 @@ import {
   matrixConfig,
   sendEach,
 } from "../lib/matrix";
-import { projectsChanged } from "../lib/projects";
 import { DAY_MS, shiftIso, utcDay } from "../lib/time";
 
 /**
@@ -40,7 +40,6 @@ interface DigestState extends DigestCounts {
   broken: string | null;
   gate: string;
   overrides: string;
-  projects_sha256: string | null;
 }
 
 /** The UTC day a digest sent at `now` covers: the one before. */
@@ -52,8 +51,7 @@ function coveredDay(now: string): string {
  * Everything the digest says, in one statement (plan 3.23 b): yesterday's gate counts
  * and overrides per repo and kind, agreements waiting to be renewed, those that lapsed
  * in the last day, whether the cron has stored that yet or not, closes
- * that failed in the last day or still wait, yesterday's honeypot hits, and the project
- * list the newest contributor terms carry.
+ * that failed in the last day or still wait, and yesterday's honeypot hits.
  */
 function digestRead(db: D1Database, now: string): D1PreparedStatement {
   const today = utcDay(now);
@@ -80,10 +78,7 @@ function digestRead(db: D1Database, now: string): D1PreparedStatement {
          (SELECT COUNT(*) FROM github_ops
           WHERE ${GATE_OPS} AND ${FAILED_ON_GITHUB} AND next_at >= ?4) AS failed,
          (SELECT COUNT(*) FROM github_ops WHERE ${QUEUED_CLOSES}) AS queued,
-         (SELECT COALESCE(SUM(hits), 0) FROM honeypot_daily WHERE day = ?2) AS honeypot,
-         -- Only contributor-terms versions carry the hash (the table's CHECK).
-         (SELECT projects_sha256 FROM document_versions WHERE projects_sha256 IS NOT NULL
-          ORDER BY version DESC LIMIT 1) AS projects_sha256`,
+         (SELECT COALESCE(SUM(hits), 0) FROM honeypot_daily WHERE day = ?2) AS honeypot`,
     )
     .bind(now, yesterday, today, dayAgo);
 }
@@ -92,16 +87,15 @@ function digestRead(db: D1Database, now: string): D1PreparedStatement {
  * The digest alert from what `digestRead` found at `now`, titled with the UTC day it
  * covers. Repos waiting for GitHub to name them are left out.
  */
-async function digestAlert(s: DigestState, now: string) {
+function digestAlert(s: DigestState, now: string) {
   const rows = [
     ...(JSON.parse(s.gate) as DigestRow[]),
     ...(JSON.parse(s.overrides) as DigestRow[]),
-  ].filter(([repo]) => isGateable(repo));
+  ].filter(([repo]) => isOrgRepo(repo));
   return alert("digest", {
     day: coveredDay(now),
     gate: rows,
     ...Object.fromEntries(DIGEST_COUNTS.map((name) => [name, s[name]])),
-    projects_changed: await projectsChanged(s.projects_sha256),
   });
 }
 
@@ -123,7 +117,7 @@ export async function runAlerts(env: Env, now: string): Promise<number> {
   if (limit === 0) return 0;
   const results = await db.batch([
     ...(digestDue && state !== null
-      ? [queueOp(db, "matrix_send", await digestAlert(state, now), now)]
+      ? [queueOp(db, "matrix_send", digestAlert(state, now), now)]
       : []),
     claimDue(db, "matrix_send", now, limit),
   ]);

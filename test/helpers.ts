@@ -32,6 +32,7 @@ import {
 } from "../src/lib/settings";
 import { pidRead, pidOf as subjectPid } from "../src/lib/subjects";
 import { DAY_MS, HOUR_MS } from "../src/lib/time";
+import { agreeField } from "../src/routes/join";
 
 export const NOW = "2026-12-03T12:00:00Z";
 /** A time before anything in a test happened. */
@@ -411,8 +412,7 @@ export async function insertDocVersion(
 
 /** Publishes a valid version of `doc` and returns its `document_versions.id`. */
 export function publishVersion(doc: DocId, version = 1, material = version === 1) {
-  const projectsSha = doc === "contributor-terms" ? "projects-sha" : null;
-  return insertDocVersion(doc, version, { material, projectsSha });
+  return insertDocVersion(doc, version, { material });
 }
 
 /** Publishes version 1 of every required document and returns their ids in order. */
@@ -586,8 +586,11 @@ export function escaped(text: string) {
   return buffer.join("");
 }
 
-/** The /join form fields for the shown version ids, ticked unless `extra` says otherwise. */
-export function agreeForm(ids: number[], extra: [string, string][] = [["agree", "yes"]]) {
+/** Every document's box on /join, ticked. */
+export const TICKED: [string, string][] = REQUIRED_DOCS.map((doc) => [agreeField(doc), "yes"]);
+
+/** The /join form fields for the shown version ids, every box ticked unless `extra` says otherwise. */
+export function agreeForm(ids: number[], extra: [string, string][] = TICKED) {
   return [...ids.map((id): [string, string] => ["version", String(id)]), ...extra];
 }
 
