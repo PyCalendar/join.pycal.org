@@ -5,11 +5,24 @@ import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 /** A `{name}` placeholder in a copy string. */
 export const PLACEHOLDER = /\{([a-z-]+)\}/g;
 
-/** A copy string with its `{name}` placeholders filled, as text; a name without a slot stays. */
+/**
+ * A copy string split around its `{name}` placeholders, each filled from `slots`, so
+ * values and links can sit inside a sentence that lives here. A name with no value
+ * stays as `{name}`, so a missing one shows instead of leaving a gap.
+ */
+export function fillParts<T>(
+  template: string,
+  slots: Record<string, T | null | undefined>,
+): (string | T)[] {
+  return template.split(PLACEHOLDER).map((part, i) => {
+    if (i % 2 === 0) return part;
+    return (Object.hasOwn(slots, part) ? slots[part] : null) ?? `{${part}}`;
+  });
+}
+
+/** A copy string with its `{name}` placeholders filled, as text. */
 export function fillText(template: string, slots: Record<string, string | number>): string {
-  return template.replace(PLACEHOLDER, (all, name: string) =>
-    name in slots ? String(slots[name]) : all,
-  );
+  return fillParts(template, slots).join("");
 }
 
 // Every user-facing string. Public copy says "agree to the rules to contribute"

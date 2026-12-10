@@ -1,13 +1,14 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { itemUrl, PATHS } from "../src/config";
-import { copy, fillText } from "../src/copy";
+import { itemUrl, PATHS, repoUrl } from "../src/config";
+import { copy, fillParts, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import {
   ALERT_BACKOFF_HOURS,
   type Alert,
   alert,
   alertEvent,
+  blocksHtml,
   isAllowed,
   itemArgs,
 } from "../src/lib/matrix";
@@ -47,6 +48,7 @@ import {
   QUIET_RUN,
   queueDueAlerts,
   type Route,
+  rendered,
   setSetting,
   settingValue,
   signIn,
@@ -118,16 +120,57 @@ describe("how alerts read", () => {
     expect(event.body).toMatch(/^@room /);
     expect(event.body).toContain(itemUrl(REPO.full_name, "pr", 7));
     expect(event.body).toContain(`${ORIGIN}${PATHS.gate}`);
+    expect(event.format).toBe("org.matrix.custom.html");
+    expect(event.formatted_body).toMatch(/^<p>@room /);
+    expect(event.formatted_body).toContain(
+      `<a href="${itemUrl(REPO.full_name, "pr", 7)}">${REPO.full_name}#7</a>`,
+    );
   });
 
   it("sends a quiet notice for an override, with no mentions", () => {
     const event = alertEvent(alert("override", ISSUE_ARGS), ORIGIN);
+    const url = itemUrl(REPO.full_name, "issue", 7);
     expect(event).toEqual({
       msgtype: "m.notice",
-      body: fillText(copy.alerts.override, {
-        item: `${REPO.full_name}#7 (${itemUrl(REPO.full_name, "issue", 7)})`,
-      }),
+      body: fillText(copy.alerts.override, { item: `${REPO.full_name}#7 (${url})` }),
+      format: "org.matrix.custom.html",
+      formatted_body: `<p>${rendered(copy.alerts.override, {
+        item: `<a href="${url}">${REPO.full_name}#7</a>`,
+      })}</p>`,
+      "m.mentions": {},
     });
+  });
+
+  it("pings the room about a lost installation, linking each repo", () => {
+    const event = alertEvent(
+      alert("installation_lost", { action: "suspend", count: 1, repos: [REPO.full_name] }),
+      ORIGIN,
+    );
+    expect(event.body).toMatch(/^@room /);
+    expect(event.formatted_body).toMatch(/^<p>@room /);
+    expect(event.formatted_body).toContain(
+      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a>`,
+    );
+  });
+
+  it("leaves a placeholder with no value showing, so a gap is never silent", () => {
+    expect(fillText("{a} and {b}", { a: 1 })).toBe("1 and {b}");
+    expect(fillParts("{a} and {constructor}", { a: null })).toEqual([
+      "",
+      "{a}",
+      " and ",
+      "{constructor}",
+      "",
+    ]);
+  });
+
+  it("escapes every value in the HTML, in text and in links", () => {
+    const html = blocksHtml([
+      { tag: "p", line: [`<b>&"'`, { text: "<i>", href: `https://x.test/?a=1&b="2"` }] },
+    ]);
+    expect(html).toBe(
+      '<p>&lt;b&gt;&amp;&quot;&#39;<a href="https://x.test/?a=1&amp;b=&quot;2&quot;">&lt;i&gt;</a></p>',
+    );
   });
 });
 
@@ -253,9 +296,15 @@ describe("the daily digest", () => {
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
     await runAlerts(MATRIX_ENV, DIGEST_RUN);
     const event = await onlySent(room);
-    expect(event.body).toContain(fillText(copy.alerts.digest.title, { date: utcDate(yesterday) }));
-    expect(event.body).toContain(
-      `${REPO.full_name}, ${copy.kinds.pr}: ${copy.gate.outcomes.observed} 3`,
+    const title = fillText(copy.alerts.digest.title, { date: utcDate(yesterday) });
+    const counts = `${copy.kinds.pr}: ${copy.gate.outcomes.observed} 3`;
+    expect(event.body).toContain(title);
+    expect(event.body).toContain(`${REPO.full_name} (${repoUrl(REPO.full_name)})\n\n- ${counts}`);
+    expect(
+      String(event.formatted_body).startsWith(`<p><strong>${escaped(title)}</strong></p>`),
+    ).toBe(true);
+    expect(event.formatted_body).toContain(
+      `<p><a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a></p><ul><li>${counts}</li></ul>`,
     );
     expect(event.body).toContain(copy.admin.projectsChanged);
     expect(event.body).toContain(fillText(copy.alerts.digest.honeypot, { hits: 2 }));

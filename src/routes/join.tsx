@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { DOCS, PATHS, REQUIRED_DOCS } from "../config";
-import { copy } from "../copy";
+import { copy, fillParts } from "../copy";
 import {
   type AgreeOutcome,
   agreePage,
@@ -16,7 +16,6 @@ import { requireSession, type SignedIn } from "../lib/session";
 import {
   docLink,
   emailLink,
-  fill,
   messagePage,
   Problem,
   type ProblemProps,
@@ -60,7 +59,7 @@ function joinPage(versions: CurrentVersion[], problem?: ProblemProps) {
         </div>
         <p>
           <input type="checkbox" id="agree" name="agree" value="yes" required />{" "}
-          <label for="agree">{fill(copy.join.agree, docLinks)}</label>
+          <label for="agree">{fillParts(copy.join.agree, docLinks)}</label>
         </p>
         <button type="submit">{copy.join.submit}</button>
       </form>
@@ -96,7 +95,7 @@ join.post(PATHS.join, async (c) => {
   const trap = body[HONEYPOT];
   if (trap !== undefined && trap !== "") {
     await countHoneypot(db, ts);
-    return c.html(messagePage(copy.join.title, fill(copy.join.refused, { email: emailLink })));
+    return c.html(messagePage(copy.join.title, fillParts(copy.join.refused, { email: emailLink })));
   }
   const form = {
     ticked: body.agree !== undefined,

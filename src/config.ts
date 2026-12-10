@@ -100,7 +100,7 @@ function orgProject(name: string, branch = "main"): Project {
   return {
     name,
     repos: [`${ORG}/${name}`],
-    guide: `${GITHUB_WEB}/${ORG}/${name}/blob/${branch}/CONTRIBUTING.md`,
+    guide: `${repoUrl(`${ORG}/${name}`)}/blob/${branch}/CONTRIBUTING.md`,
     external: false,
   };
 }
@@ -134,6 +134,11 @@ export function isKind(value: string): value is Kind {
   return (KINDS as readonly string[]).includes(value);
 }
 
+/** A repo on GitHub, from its `owner/name`. */
+export function repoUrl(fullName: string): string {
+  return `${GITHUB_WEB}/${fullName}`;
+}
+
 /** Where GitHub shows an item of each kind. */
 const ITEM_PATHS = {
   issue: "issues",
@@ -142,7 +147,7 @@ const ITEM_PATHS = {
 } as const satisfies Record<Kind, string>;
 
 export function itemUrl(fullName: string, kind: Kind, number: number): string {
-  return `${GITHUB_WEB}/${fullName}/${ITEM_PATHS[kind]}/${number}`;
+  return `${repoUrl(fullName)}/${ITEM_PATHS[kind]}/${number}`;
 }
 
 export interface Bot {

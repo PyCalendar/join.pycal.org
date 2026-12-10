@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
-import { DOCS, type DocId, GITHUB_WEB, PATHS, REQUIRED_DOCS } from "../../config";
-import { copy } from "../../copy";
+import { DOCS, type DocId, PATHS, REQUIRED_DOCS, repoUrl } from "../../config";
+import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
@@ -15,7 +15,7 @@ import {
 } from "../../lib/publishing";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
-import { AlertsBanner, fill, Problem, page, titledPage, versionLine } from "../../views/Layout";
+import { AlertsBanner, Problem, page, titledPage, versionLine } from "../../views/Layout";
 
 export const agreements = new Hono<Admin>();
 
@@ -47,18 +47,18 @@ function checkPage(
       {moved && <Problem message={copy.admin.moved} />}
       <h1>{copy.docNames[doc]}</h1>
       <p>
-        {fill(copy.admin.source, { repo, commit, date: utcDateTime(snap.committedAt) })}
+        {fillParts(copy.admin.source, { repo, commit, date: utcDateTime(snap.committedAt) })}
         {newest && newest.source_commit !== snap.commit && (
           <>
             {" "}
-            <a href={`${GITHUB_WEB}/${repo}/compare/${newest.source_commit}...${snap.commit}`}>
+            <a href={`${repoUrl(repo)}/compare/${newest.source_commit}...${snap.commit}`}>
               {copy.admin.compare}
             </a>
           </>
         )}
       </p>
       {newest?.content_sha256 === snap.sha256 ? (
-        <p>{fill(copy.admin.unchanged, { version: newest.version })}</p>
+        <p>{fillParts(copy.admin.unchanged, { version: newest.version })}</p>
       ) : (
         <form method="post" action={`${PATHS.admin}/${doc}`}>
           <input type="hidden" name="commit" value={snap.commit} />
@@ -74,15 +74,15 @@ function checkPage(
                 <input type="radio" id="material" name="kind" value="material" />{" "}
                 <label for="material">{copy.admin.material}</label>
               </p>
-              <p>{fill(copy.admin.materialMoves, { count: moves })}</p>
+              <p>{fillParts(copy.admin.materialMoves, { count: moves })}</p>
             </fieldset>
           )}
           <button type="submit">
-            {fill(copy.admin.publish, { version: (newest?.version ?? 0) + 1 })}
+            {fillParts(copy.admin.publish, { version: (newest?.version ?? 0) + 1 })}
           </button>
         </form>
       )}
-      <p>{fill(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
+      <p>{fillParts(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
       <div dangerouslySetInnerHTML={{ __html: snap.html }} />
     </>,
   );

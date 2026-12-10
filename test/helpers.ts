@@ -11,7 +11,7 @@ import {
   PATHS,
   REQUIRED_DOCS,
 } from "../src/config";
-import { PLACEHOLDER } from "../src/copy";
+import { fillParts, PLACEHOLDER } from "../src/copy";
 import { DIGEST_HOUR } from "../src/cron/alerts";
 import type { Env } from "../src/env";
 import worker from "../src/index";
@@ -501,9 +501,9 @@ export async function pidOf(githubId: number): Promise<string> {
 
 /** A copy string as a page renders it: text escaped, each slot's HTML as given. */
 export function rendered(template: string, slots: Record<string, string>) {
-  return template
-    .split(PLACEHOLDER)
-    .map((part, i) => (i % 2 === 1 ? (slots[part] ?? `{${part}}`) : escaped(part)))
+  const html = Object.fromEntries(Object.entries(slots).map(([k, v]) => [k, { html: v }]));
+  return fillParts(template, html)
+    .map((part) => (typeof part === "string" ? escaped(part) : part.html))
     .join("");
 }
 

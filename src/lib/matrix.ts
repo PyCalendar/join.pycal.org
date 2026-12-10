@@ -1,5 +1,6 @@
-import { isKind, itemUrl, type Kind, PATHS } from "../config";
-import { copy, fillText } from "../copy";
+import { escapeToBuffer } from "hono/utils/html";
+import { isKind, itemUrl, type Kind, PATHS, repoUrl } from "../config";
+import { copy, fillParts, fillText } from "../copy";
 import type { Env } from "../env";
 import type { Decision } from "./audit";
 import { firstOf } from "./d1";
@@ -21,6 +22,9 @@ type Template =
 
 /** The alerts that ping everyone in the room. */
 const URGENT = new Set<Template>(["close_failed", "installation_lost"]);
+
+/** What an urgent alert starts with, so the room is notified (F112). */
+const ROOM_MENTION = "@room ";
 
 /** An alert for the outbox. `key` finds its op again after the write that queued it. */
 export interface Alert {
@@ -118,89 +122,179 @@ export function alert(template: Template, args: Record<string, unknown>): Alert 
   return { key: crypto.randomUUID(), template, args };
 }
 
-/** "owner/name#7", linked to the item on GitHub, from an alert's ITEM_ARGS. */
-function itemText(x: Record<string, unknown>): string {
-  const [repo, k, n] = [x.repo as string, x.kind as Kind, x.number as number];
-  return `${repo}#${n} (${itemUrl(repo, k, n)})`;
+/** A link in an alert. Plain text shows the address after its words, unless they're the same. */
+interface Link {
+  text: string;
+  href: string;
 }
 
-/** The text of an alert, from its template and arguments. */
-function alertText(a: Alert, origin: string): string {
+/** A piece of a line in an alert: words, a count, or a link. */
+type Piece = string | number | Link;
+
+/** One part of an alert: a line, a bold title, or a bullet list. */
+type Block = { tag: "p" | "strong"; line: Piece[] } | { tag: "ul"; items: Piece[][] };
+
+const link = (href: string, text = href): Link => ({ text, href });
+const p = (...line: Piece[]): Block => ({ tag: "p", line });
+
+/** `text` safe inside HTML, attribute values included, escaped as the pages escape it. */
+function escapeHtml(text: string): string {
+  const buffer = [""];
+  escapeToBuffer(text, buffer);
+  return buffer.join("");
+}
+
+function pieceText(piece: Piece): string {
+  if (typeof piece !== "object") return String(piece);
+  return piece.text === piece.href ? piece.href : `${piece.text} (${piece.href})`;
+}
+
+function pieceHtml(piece: Piece): string {
+  if (typeof piece !== "object") return escapeHtml(String(piece));
+  return `<a href="${escapeHtml(piece.href)}">${escapeHtml(piece.text)}</a>`;
+}
+
+/** An alert as plain text, for the event's `body`. */
+function blocksText(blocks: Block[]): string {
+  const line = (pieces: Piece[]) => pieces.map(pieceText).join("");
+  return blocks
+    .map((b) => (b.tag === "ul" ? b.items.map((i) => `- ${line(i)}`).join("\n") : line(b.line)))
+    .join("\n\n");
+}
+
+/** An alert as HTML, for the event's `formatted_body`; every value is escaped. */
+export function blocksHtml(blocks: Block[]): string {
+  const line = (pieces: Piece[]) => pieces.map(pieceHtml).join("");
+  return blocks
+    .map((b) => {
+      if (b.tag === "ul") return `<ul>${b.items.map((i) => `<li>${line(i)}</li>`).join("")}</ul>`;
+      return b.tag === "strong"
+        ? `<p><strong>${line(b.line)}</strong></p>`
+        : `<p>${line(b.line)}</p>`;
+    })
+    .join("");
+}
+
+/** "owner/name#7", linked to the item on GitHub, from an alert's ITEM_ARGS. */
+function itemLink(x: Record<string, unknown>): Link {
+  const [repo, k, n] = [x.repo as string, x.kind as Kind, x.number as number];
+  return link(itemUrl(repo, k, n), `${repo}#${n}`);
+}
+
+/** Repos as links to them on GitHub, with commas between. */
+function repoLinks(repos: string[]): Piece[] {
+  return repos.flatMap((repo, i) => [...(i === 0 ? [] : [", "]), link(repoUrl(repo), repo)]);
+}
+
+/** The blocks of an alert, from its template and arguments. */
+function alertBlocks(a: Alert, origin: string): Block[] {
   const t = copy.alerts;
   const x = a.args;
-  const admin = `${origin}${PATHS.gate}`;
+  const admin = link(`${origin}${PATHS.gate}`);
   switch (a.template) {
     case "close_failed":
-      return fillText(t.closeFailed, {
-        item: itemText(x),
-        attempts: x.attempts as number,
-        link: admin,
-      });
+      return [
+        p(
+          ...fillParts<Piece>(t.closeFailed, {
+            item: itemLink(x),
+            attempts: x.attempts as number,
+            link: admin,
+          }),
+        ),
+      ];
     case "override":
-      return fillText(t.override, {
-        item: itemText(x),
-      });
+      return [p(...fillParts<Piece>(t.override, { item: itemLink(x) }))];
     case "installation_lost":
     case "installation_added":
-      return fillText(
-        a.template === "installation_lost" ? t.installationLost : t.installationAdded,
-        {
-          action: t.actions[x.action as InstallAction],
-          count: x.count as number,
-          repos: (x.repos as string[]).join(", "),
-          link: admin,
-        },
-      );
+      return [
+        p(
+          ...fillParts<Piece | Piece[]>(
+            a.template === "installation_lost" ? t.installationLost : t.installationAdded,
+            {
+              action: t.actions[x.action as InstallAction],
+              count: x.count as number,
+              repos: repoLinks(x.repos as string[]),
+              link: admin,
+            },
+          ).flat(),
+        ),
+      ];
     case "installation_unknown":
-      return fillText(t.installationUnknown, { repos: (x.repos as string[]).join(", ") });
+      return [
+        p(...fillParts(t.installationUnknown, { repos: repoLinks(x.repos as string[]) }).flat()),
+      ];
     case "digest":
-      return digestText(x, admin);
+      return digestBlocks(x, admin);
     case "test":
-      return t.test;
+      return [p(t.test)];
   }
 }
 
-function digestText(x: Record<string, unknown>, admin: string): string {
+/** The digest: a bold title, then one bullet list of counts per repo, then the other counts. */
+function digestBlocks(x: Record<string, unknown>, admin: Link): Block[] {
   const t = copy.alerts.digest;
-  const rows = x.gate as DigestRow[];
-  const byItem = new Map<string, string[]>();
-  for (const [repo, k, outcome, n] of rows) {
-    const key = `${repo}, ${copy.kinds[k]}`;
+  const byRepo = new Map<string, Map<Kind, string[]>>();
+  for (const [repo, k, outcome, n] of x.gate as DigestRow[]) {
     const label = outcome === "overridden" ? t.overridden : copy.gate.outcomes[outcome];
-    byItem.set(key, [...(byItem.get(key) ?? []), `${label} ${n}`]);
+    const kinds = byRepo.get(repo) ?? new Map<Kind, string[]>();
+    kinds.set(k, [...(kinds.get(k) ?? []), `${label} ${n}`]);
+    byRepo.set(repo, kinds);
   }
-  const lines = [
-    fillText(t.title, { date: utcDate(x.day as string) }),
-    byItem.size === 0
-      ? `${t.gate} ${t.nothingNew}`
-      : [t.gate, ...[...byItem].map(([item, counts]) => `${item}: ${counts.join(", ")}`)].join(
-          "\n",
-        ),
+  const blocks: Block[] = [
+    { tag: "strong", line: [fillText(t.title, { date: utcDate(x.day as string) })] },
+    p(byRepo.size === 0 ? `${t.gate} ${t.nothingNew}` : t.gate),
   ];
+  for (const [repo, kinds] of byRepo) {
+    blocks.push(p(...repoLinks([repo])), {
+      tag: "ul",
+      items: [...kinds].map(([k, counts]) => [`${copy.kinds[k]}: ${counts.join(", ")}`]),
+    });
+  }
   const n = (k: string) => x[k] as number;
   if (n("resign_required") + n("grace") + n("lapsed") > 0) {
-    lines.push(
-      fillText(t.agreements, {
-        resign: n("resign_required"),
-        grace: n("grace"),
-        lapsed: n("lapsed"),
-      }),
+    blocks.push(
+      p(
+        fillText(t.agreements, {
+          resign: n("resign_required"),
+          grace: n("grace"),
+          lapsed: n("lapsed"),
+        }),
+      ),
     );
   }
   if (n("failed") + n("queued") > 0) {
-    lines.push(fillText(t.ops, { failed: n("failed"), queued: n("queued") }));
+    blocks.push(p(fillText(t.ops, { failed: n("failed"), queued: n("queued") })));
   }
-  if (n("honeypot") > 0) lines.push(fillText(t.honeypot, { hits: n("honeypot") }));
-  if (x.projects_changed === true) lines.push(copy.admin.projectsChanged);
-  lines.push(admin);
-  return lines.join("\n\n");
+  if (n("honeypot") > 0) blocks.push(p(fillText(t.honeypot, { hits: n("honeypot") })));
+  if (x.projects_changed === true) blocks.push(p(copy.admin.projectsChanged));
+  blocks.push(p(admin));
+  return blocks;
 }
 
-/** The Matrix event for an alert: urgent ones ping the room (F112), the rest are quiet notices. */
+/** `blocks` led by "@room", so the room is notified whatever the alert starts with. */
+function withMention([first, ...rest]: Block[]): Block[] {
+  if (first === undefined) return [p(ROOM_MENTION)];
+  if (first.tag !== "ul") return [{ ...first, line: [ROOM_MENTION, ...first.line] }, ...rest];
+  const [item = [], ...items] = first.items;
+  return [{ tag: "ul", items: [[ROOM_MENTION, ...item], ...items] }, ...rest];
+}
+
+/**
+ * The Matrix event for an alert, as plain text and as HTML (plan 3.2 B): urgent ones
+ * ping the room, starting both with "@room" (F112); the rest are quiet notices.
+ */
 export function alertEvent(a: Alert, origin: string): Record<string, unknown> {
-  const text = alertText(a, origin);
-  if (!URGENT.has(a.template)) return { msgtype: "m.notice", body: text };
-  return { msgtype: "m.text", body: `@room ${text}`, "m.mentions": { room: true } };
+  const blocks = alertBlocks(a, origin);
+  const urgent = URGENT.has(a.template);
+  const shown = urgent ? withMention(blocks) : blocks;
+  return {
+    msgtype: urgent ? "m.text" : "m.notice",
+    body: blocksText(shown),
+    format: "org.matrix.custom.html",
+    formatted_body: blocksHtml(shown),
+    // Quiet notices mention nobody, so no keyword in them can ping anyone.
+    "m.mentions": urgent ? { room: true } : {},
+  };
 }
 
 /** Where alerts go: the server, the room and the bot's token. */

@@ -5,13 +5,13 @@ import {
   CLAUSE_STARTS,
   type Clause,
   COC_ENFORCEMENT,
-  GITHUB_WEB,
   KINDS,
   PATHS,
   PROJECTS,
   REQUIRED_DOCS,
+  repoUrl,
 } from "../config";
-import { copy } from "../copy";
+import { copy, fillParts } from "../copy";
 import { dueDocs, type Standing, standingNow } from "../lib/agreement";
 import { docParam, versionPage } from "../lib/documents";
 import { publicModes } from "../lib/gate";
@@ -22,7 +22,6 @@ import {
   agreeLink,
   docLink,
   emailLink,
-  fill,
   page,
   titledPage,
   versionLine,
@@ -77,9 +76,9 @@ pages.get(PATHS.rules, async (c) => {
           ))}
         </ul>
         <h2>{t.changeTitle}</h2>
-        <p>{fill(t.change, { resign: days?.resign, grace: days?.grace })}</p>
+        <p>{fillParts(t.change, { resign: days?.resign, grace: days?.grace })}</p>
         <h2>{t.reposTitle}</h2>
-        <p>{fill(t.repos, { projects: <a href={PATHS.projects}>{t.reposLink}</a> })}</p>
+        <p>{fillParts(t.repos, { projects: <a href={PATHS.projects}>{t.reposLink}</a> })}</p>
         <h2>{t.closingTitle}</h2>
         <p>{t.closing}</p>
         <p>{t.comments}</p>
@@ -92,13 +91,13 @@ pages.get(PATHS.rules, async (c) => {
         </ul>
         {Object.entries(BOTS.perRepo).map(([repo, bots]) => (
           <p>
-            {fill(t.botsRepo, { repo })} {bots.map((b) => b.login).join(", ")}
+            {fillParts(t.botsRepo, { repo })} {bots.map((b) => b.login).join(", ")}
           </p>
         ))}
         <p>{t.otherBots}</p>
         <h2>{t.brokenTitle}</h2>
         <p>
-          {fill(t.broken, {
+          {fillParts(t.broken, {
             email: emailLink,
             coc: <a href={COC_ENFORCEMENT}>{copy.docNames.coc}</a>,
           })}
@@ -107,16 +106,16 @@ pages.get(PATHS.rules, async (c) => {
         <ul>
           {(Object.keys(CLAUSE_STARTS) as Clause[]).map((clause) => (
             <li>
-              {fill(t.clause, {
+              {fillParts(t.clause, {
                 rule: t.clauses[clause],
                 date: utcDate(CLAUSE_STARTS[clause]),
               })}
             </li>
           ))}
         </ul>
-        <p>{fill(t.appeal, { email: emailLink })}</p>
+        <p>{fillParts(t.appeal, { email: emailLink })}</p>
         <h2>{t.keepTitle}</h2>
-        <p>{fill(t.keep, { email: emailLink })}</p>
+        <p>{fillParts(t.keep, { email: emailLink })}</p>
         <p>{t.alerts}</p>
       </>,
     ),
@@ -125,7 +124,7 @@ pages.get(PATHS.rules, async (c) => {
 
 pages.get(PATHS.contact, (c) => {
   return c.html(
-    titledPage(copy.contact.title, <p>{fill(copy.contact.text, { email: emailLink })}</p>),
+    titledPage(copy.contact.title, <p>{fillParts(copy.contact.text, { email: emailLink })}</p>),
   );
 });
 
@@ -143,7 +142,7 @@ pages.get(PATHS.projects, async (c) => {
             {p.repos.map((repo) => (
               <>
                 <h3>
-                  <a href={`${GITHUB_WEB}/${repo}`}>{repo}</a>
+                  <a href={repoUrl(repo)}>{repo}</a>
                 </h3>
                 <ul>
                   {KINDS.map((kind) => (
@@ -157,7 +156,7 @@ pages.get(PATHS.projects, async (c) => {
           </section>
         ))}
         <p>
-          {fill(t.footnote, {
+          {fillParts(t.footnote, {
             terms: docLink("contributor-terms"),
           })}
         </p>
@@ -182,7 +181,7 @@ function standingCard({ timing, versions }: Standing) {
       return (
         <>
           <p>
-            {fill(text, { date: utcDateTime(date) })} {agreeLink}
+            {fillParts(text, { date: utcDateTime(date) })} {agreeLink}
           </p>
           <ul>
             {(versions ?? [])
@@ -192,7 +191,7 @@ function standingCard({ timing, versions }: Standing) {
                   {docLink(
                     v.doc_id,
                     v.version,
-                    fill(copy.status.newVersion, {
+                    fillParts(copy.status.newVersion, {
                       doc: copy.docNames[v.doc_id],
                       version: v.version,
                     }),
@@ -234,7 +233,7 @@ pages.get(PATHS.status, requireSession, async (c) => {
                   {docLink(
                     v.doc_id,
                     v.version,
-                    fill(copy.status.signed, {
+                    fillParts(copy.status.signed, {
                       doc: copy.docNames[v.doc_id],
                       version: v.version,
                       date: utcDateTime(v.signed_at),

@@ -1,6 +1,6 @@
 import { type Context, Hono } from "hono";
 import { isKind, itemUrl, KINDS, PATHS } from "../../config";
-import { copy } from "../../copy";
+import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
 import { rowOf, rowsOf } from "../../lib/d1";
@@ -24,7 +24,7 @@ import { canAct, clockAt, gateRepos } from "../../lib/github-app";
 import { alert, decideTestAlert, matrixConfig, sendAlertsNow } from "../../lib/matrix";
 import { pidRead } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
-import { AlertsBanner, fill, Problem, page, titledPage } from "../../views/Layout";
+import { AlertsBanner, Problem, page, titledPage } from "../../views/Layout";
 
 export const gate = new Hono<Admin>();
 
@@ -165,7 +165,7 @@ gate.get(PATHS.gate, async (c) => {
                     <button type="submit">{copy.gate.save}</button>
                   </form>
                   {row?.mode === "enforce" && row.enforce_since !== null && (
-                    <p>{fill(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
+                    <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
                   )}
                   <ul>
                     {OUTCOMES.map((outcome) => {
@@ -174,7 +174,7 @@ gate.get(PATHS.gate, async (c) => {
                       );
                       return (
                         <li>
-                          {fill(copy.gate.count, {
+                          {fillParts(copy.gate.count, {
                             outcome: copy.gate.outcomes[outcome],
                             today: n?.today ?? 0,
                             week: n?.week ?? 0,
@@ -183,7 +183,9 @@ gate.get(PATHS.gate, async (c) => {
                         </li>
                       );
                     })}
-                    <li>{fill(copy.gate.overridden, { days: WEEK_DAYS, count: overrides })}</li>
+                    <li>
+                      {fillParts(copy.gate.overridden, { days: WEEK_DAYS, count: overrides })}
+                    </li>
                   </ul>
                 </>
               );
@@ -194,14 +196,17 @@ gate.get(PATHS.gate, async (c) => {
         <p>
           {waiting.oldest === null
             ? copy.gate.noneQueued
-            : fill(copy.gate.queued, { count: waiting.count, date: utcDateTime(waiting.oldest) })}
+            : fillParts(copy.gate.queued, {
+                count: waiting.count,
+                date: utcDateTime(waiting.oldest),
+              })}
         </p>
         <h3>{copy.gate.failedTitle}</h3>
         {failed.length === 0 && <p>{copy.gate.noneFailed}</p>}
         <ul>
           {failed.map((op) => (
             <li>
-              {fill(copy.gate.failed, {
+              {fillParts(copy.gate.failed, {
                 item: opItem(op),
                 attempts: op.attempts,
                 error: op.last_error,
@@ -220,7 +225,7 @@ gate.get(PATHS.gate, async (c) => {
             const reason = cancelReason(op.last_error);
             return (
               <li>
-                {fill(copy.gate.cancelled, {
+                {fillParts(copy.gate.cancelled, {
                   item: opItem(op),
                   reason: reason === null ? op.last_error : copy.gate.cancelReasons[reason],
                 })}
@@ -229,7 +234,11 @@ gate.get(PATHS.gate, async (c) => {
           })}
         </ul>
         <p>
-          {fill(copy.gate.deliveries, { days: WEEK_DAYS, events: sent.events, bytes: sent.bytes })}
+          {fillParts(copy.gate.deliveries, {
+            days: WEEK_DAYS,
+            events: sent.events,
+            bytes: sent.bytes,
+          })}
         </p>
         <form method="post" action={`${PATHS.gate}/refresh`}>
           <button type="submit">{copy.gate.refresh}</button>
