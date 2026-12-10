@@ -25,6 +25,7 @@ export const PATHS = {
   contact: "/contact",
   admin: "/admin/agreements",
   gate: "/admin/gate",
+  security: "/admin/security",
   gateWebhook: "/webhooks/gate",
   login: "/login",
   logout: "/logout",
@@ -53,11 +54,22 @@ export interface Doc {
   source: Source;
 }
 
+/** The website's repo: write access to it publishes pycal.org. */
+const SITE_REPO = `${ORG}/pycal.org`;
+/** This Worker's repo: write access to it deploys join.pycal.org. */
+const JOIN_REPO = `${ORG}/join.pycal.org`;
+
+/**
+ * Repos that aren't projects but whose collaborators the hourly checks watch, with PyCal
+ * Join's token, since write access to them is power over the rules (plan 3.25, 3.1).
+ */
+export const SITE_REPOS: readonly string[] = [SITE_REPO, JOIN_REPO];
+
 function pycalPage(slug: string): Doc {
   const url = `https://pycal.org/${slug}/`;
   return {
     link: url,
-    source: { kind: "page", url, repo: `${ORG}/pycal.org`, path: `${slug}/index.html` },
+    source: { kind: "page", url, repo: SITE_REPO, path: `${slug}/index.html` },
   };
 }
 
@@ -66,7 +78,7 @@ export const DOCS: Record<DocId, Doc> = {
   "ai-policy": pycalPage("ai-policy"),
   "contributor-terms": {
     link: agreementPath("contributor-terms"),
-    source: { kind: "file", repo: `${ORG}/join.pycal.org`, path: "content/contributor-terms.html" },
+    source: { kind: "file", repo: JOIN_REPO, path: "content/contributor-terms.html" },
   },
 };
 

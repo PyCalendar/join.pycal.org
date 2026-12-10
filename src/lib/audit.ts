@@ -17,6 +17,7 @@ export type AuditValue =
 /** Who did what in the log, besides people, who are `pidActor(pid)`. */
 export const TIMERS_ACTOR = "system:timers";
 export const GATE_ACTOR = "system:gate";
+export const CHECKS_ACTOR = "system:checks";
 export const GITHUB_ACTOR = "github";
 
 /** The audit actor for the person with `pid`. */
@@ -25,7 +26,7 @@ export function pidActor(pid: string): string {
 }
 
 export interface AuditEntry {
-  actor: string; // pidActor(pid), TIMERS_ACTOR, GATE_ACTOR or GITHUB_ACTOR
+  actor: string; // pidActor(pid), TIMERS_ACTOR, GATE_ACTOR, CHECKS_ACTOR or GITHUB_ACTOR
   action: string;
   subject?: string | null; // pid
   data?: Record<string, AuditValue>;

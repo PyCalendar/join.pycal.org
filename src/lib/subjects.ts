@@ -1,4 +1,4 @@
-import { pidActor } from "./audit";
+import { type AuditEntry, pidActor, withAudit } from "./audit";
 import { hmacSha256Hex } from "./crypto";
 import { firstOf } from "./d1";
 
@@ -48,4 +48,27 @@ export async function actingSubject(
 ): Promise<{ pid: string; actor: string; statements: D1PreparedStatement[] }> {
   const { pid, statements } = await ensureSubject(db, githubId, pidOf(pidResult), ts);
   return { pid, actor: pidActor(pid), statements };
+}
+
+/**
+ * Writes `statements` as `githubId` doing `entry`, an admin's change with nothing to
+ * decide first, audited with them as the actor.
+ */
+export function writeAs(
+  db: D1Database,
+  githubId: number,
+  ts: string,
+  entry: Omit<AuditEntry, "actor">,
+  statements: D1PreparedStatement[],
+): Promise<null> {
+  return withAudit(db, ts, [pidRead(db, githubId)], async ([pidResult]) => {
+    const acting = await actingSubject(db, githubId, pidResult, ts);
+    return {
+      result: null,
+      change: {
+        statements: [...acting.statements, ...statements],
+        entries: [{ ...entry, actor: acting.actor }],
+      },
+    };
+  });
 }

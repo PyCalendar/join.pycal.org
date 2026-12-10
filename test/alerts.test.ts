@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { itemUrl, PATHS, repoUrl } from "../src/config";
+import { itemUrl, PATHS, repoUrl, SITE_REPOS } from "../src/config";
 import { copy, fillParts, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import {
@@ -11,6 +11,7 @@ import {
   blocksHtml,
   isAllowed,
   itemArgs,
+  KEPT_UNTIL_SENT,
 } from "../src/lib/matrix";
 import { SETTINGS } from "../src/lib/settings";
 import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso, utcDate, utcDay } from "../src/lib/time";
@@ -57,6 +58,8 @@ import {
 
 const alertOps = () => outbox("matrix_send");
 
+const [SITE_REPO] = SITE_REPOS;
+
 const brokenSince = () => settingValue(SETTINGS.matrixBrokenSince);
 
 const testAlert = () => alert("test", {});
@@ -66,6 +69,13 @@ const PR_ARGS = itemArgs(REPO.full_name, "pr", 7);
 
 /** A close_failed alert's arguments for REPO's pr 7, failed on its last try. */
 const CLOSE_FAILED_ARGS = { ...PR_ARGS, attempts: TRIES };
+
+/** Arguments each security check's alert may carry (plan 3.25). */
+const SECURITY_ARGS: [Alert["template"], Record<string, unknown>][] = [
+  ["owners_changed", { unexpected: 1, missing: 0 }],
+  ["write_access_changed", { repo: REPO.full_name, before: 0, after: 1 }],
+  ["invitations_changed", { owners: 1, others: 0 }],
+];
 
 /** What the room was sent, as events. */
 async function sentEvents(spy: FetchSpy) {
@@ -91,6 +101,8 @@ describe("what an alert may carry", () => {
     ["override", ISSUE_ARGS],
     ["installation_lost", { action: "suspend", count: 2, repos: [REPO.full_name] }],
     ["installation_unknown", { repos: ["someone/elsewhere"] }],
+    ...SECURITY_ARGS,
+    ["write_access_changed", { repo: SITE_REPO, before: 2, after: 1 }],
     ["test", {}],
   ];
   it.each(ok)("lets %s carry its arguments", (template, args) => {
@@ -105,6 +117,18 @@ describe("what an alert may carry", () => {
     ["an extra field", "override", { ...ISSUE_ARGS, login: "x" }],
     ["a missing field", "close_failed", PR_ARGS],
     ["an unknown action", "installation_added", { action: "hacked", count: 1, repos: [] }],
+    ["a login where a count goes", "owners_changed", { unexpected: AUTHOR.login, missing: 0 }],
+    ["GitHub ids where a count goes", "invitations_changed", { owners: [AUTHOR.id], others: 0 }],
+    [
+      "a login where a repo goes",
+      "write_access_changed",
+      { repo: AUTHOR.login, before: 0, after: 1 },
+    ],
+    [
+      "a repo nobody watches",
+      "write_access_changed",
+      { repo: "someone/elsewhere", before: 0, after: 1 },
+    ],
   ];
   it.each(refused)("refuses %s", (_, template, args) => {
     expect(isAllowed(template, args)).toBe(false);
@@ -152,6 +176,21 @@ describe("how alerts read", () => {
       `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a>`,
     );
   });
+
+  it.each(["installation_lost", "installation_added"] as const)(
+    "says repos are no longer projects when %s has none to name, never an empty list",
+    (template) => {
+      const event = alertEvent(alert(template, { action: "removed", count: 2, repos: [] }), ORIGIN);
+      const text = fillText(copy.alerts.installationGone, {
+        action: copy.alerts.actions.removed,
+        count: 2,
+        link: `${ORIGIN}${PATHS.gate}`,
+      });
+      expect(event.body).toContain(text);
+      expect(event.body).not.toContain(": .");
+      expect(event.formatted_body).not.toContain(": .");
+    },
+  );
 
   it("leaves a placeholder with no value showing, so a gap is never silent", () => {
     expect(fillText("{a} and {b}", { a: 1 })).toBe("1 and {b}");
@@ -228,6 +267,23 @@ describe("sending alerts", () => {
       else expect(op?.status).toBe("queued");
     }
   });
+
+  it.each(SECURITY_ARGS)(
+    "never gives up on %s, retrying at the longest wait",
+    async (template, args) => {
+      expect(KEPT_UNTIL_SENT).toContain(template);
+      await queueDueAlerts(alert(template, args));
+      mockFetch({ [MATRIX_SEND]: status(502) });
+      const longest = Math.max(...ALERT_BACKOFF_HOURS) * HOUR_MS;
+      for (let i = 0; i <= ALERT_BACKOFF_HOURS.length + 1; i++) {
+        await makeOpsDue(iso(0));
+        await runAlerts(MATRIX_ENV, QUIET_RUN);
+      }
+      const [op] = await alertOps();
+      expect(op?.status).toBe("queued");
+      expect(Date.parse(op?.next_at ?? "") - Date.now()).toBeGreaterThan(longest - HOUR_MS);
+    },
+  );
 
   it("stops at a refused token, keeps the rest queued, and tries once at the digest hour", async () => {
     await queueDueAlerts(testAlert(), testAlert());

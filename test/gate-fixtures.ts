@@ -16,6 +16,7 @@ import {
   calledUrls,
   type D1Counts,
   expectD1Budget,
+  expectOnlyReads,
   type FetchSpy,
   fetchCounted,
   getText,
@@ -220,10 +221,8 @@ export function expectWithinBudget(d1: D1Counts, github: FetchSpy) {
   expectD1Budget(d1);
   const requests = calledRequests(github);
   expect(requests.length).toBeLessThanOrEqual(2);
-  for (const req of requests) {
-    expect(req.url.startsWith(`${API_BASE}/`)).toBe(true);
-    expect(req.method === "GET" || req.url.endsWith("/access_tokens")).toBe(true);
-  }
+  for (const req of requests) expect(req.url.startsWith(`${API_BASE}/`)).toBe(true);
+  expectOnlyReads(github);
 }
 
 /** GitHub saying ADMIN_ID owns the org, plus `routes`. */

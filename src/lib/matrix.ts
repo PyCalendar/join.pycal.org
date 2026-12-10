@@ -1,16 +1,17 @@
 import { escapeToBuffer } from "hono/utils/html";
-import { isKind, itemUrl, type Kind, PATHS, repoUrl } from "../config";
+import { isKind, itemUrl, type Kind, PATHS, repoUrl, SITE_REPOS } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import type { Env } from "../env";
-import type { Decision } from "./audit";
 import { firstOf } from "./d1";
 import { type Claimed, leaseEnd, type OpRef, queueOp, type Sent, settleOp } from "./enforce";
 import { type InstallAction, isGateable, OUTCOMES, type Outcome } from "./gate";
-import { SETTINGS, settingSql } from "./settings";
-import { actingSubject } from "./subjects";
+import { SETTINGS, settingSql, settingWrite } from "./settings";
 import { HOUR_MS, utcDate } from "./time";
 
-/** What each alert is about (plan 3.23 a). The test notice is the admin page's button. */
+/**
+ * What each alert is about (plan 3.23 a, 3.25). The test notice is the admin page's
+ * button.
+ */
 type Template =
   | "close_failed"
   | "installation_lost"
@@ -18,10 +19,35 @@ type Template =
   | "installation_unknown"
   | "override"
   | "digest"
+  | "owners_changed"
+  | "write_access_changed"
+  | "invitations_changed"
   | "test";
 
 /** The alerts that ping everyone in the room. */
-const URGENT = new Set<Template>(["close_failed", "installation_lost"]);
+const URGENT = new Set<Template>([
+  "close_failed",
+  "installation_lost",
+  "owners_changed",
+  "write_access_changed",
+]);
+
+/** Whether `a` pings the room: an urgent template, or invitations that would make an owner. */
+function isUrgent(a: Alert): boolean {
+  if (a.template === "invitations_changed") return (a.args.owners as number) > 0;
+  return URGENT.has(a.template);
+}
+
+/**
+ * The security checks' alerts (plan 3.25). The change each reports is stored when it's
+ * queued, and no later run raises it again, so these are never dropped or given up on:
+ * they wait in the outbox until the room takes them.
+ */
+export const KEPT_UNTIL_SENT: readonly Template[] = [
+  "owners_changed",
+  "write_access_changed",
+  "invitations_changed",
+];
 
 /** What an urgent alert starts with, so the room is notified (F112). */
 const ROOM_MENTION = "@room ";
@@ -50,6 +76,8 @@ type Check = (value: unknown) => boolean;
 
 const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
 const projectRepo: Check = (v) => typeof v === "string" && isGateable(v);
+// The repos the security checks watch: projects', and the site's (plan 3.25, 3.1).
+const watchedRepo: Check = (v) => projectRepo(v) || SITE_REPOS.includes(v as string);
 // Repos an installation event names that aren't projects: public `owner/name` only.
 const anyRepo: Check = (v) => typeof v === "string" && /^[\w.-]+\/[\w.-]+$/.test(v);
 const kind: Check = (v) => typeof v === "string" && isKind(v);
@@ -104,6 +132,9 @@ const ARGS: Record<Template, Record<string, Check>> = {
     ...Object.fromEntries(DIGEST_COUNTS.map((name) => [name, count])),
     projects_changed: flag,
   },
+  owners_changed: { unexpected: count, missing: count },
+  write_access_changed: { repo: watchedRepo, before: count, after: count },
+  invitations_changed: { owners: count, others: count },
   test: {},
 };
 
@@ -181,9 +212,14 @@ function itemLink(x: Record<string, unknown>): Link {
   return link(itemUrl(repo, k, n), `${repo}#${n}`);
 }
 
+/** A repo, `owner/name`, as a link to it on GitHub. */
+function repoLink(repo: string): Link {
+  return link(repoUrl(repo), repo);
+}
+
 /** Repos as links to them on GitHub, with commas between. */
 function repoLinks(repos: string[]): Piece[] {
-  return repos.flatMap((repo, i) => [...(i === 0 ? [] : [", "]), link(repoUrl(repo), repo)]);
+  return repos.flatMap((repo, i) => [...(i === 0 ? [] : [", "]), repoLink(repo)]);
 }
 
 /** The blocks of an alert, from its template and arguments. */
@@ -191,6 +227,11 @@ function alertBlocks(a: Alert, origin: string): Block[] {
   const t = copy.alerts;
   const x = a.args;
   const admin = link(`${origin}${PATHS.gate}`);
+  // The security checks' alerts: their counts filled in, and a link to their page.
+  const checked = (template: string, slots: Record<string, Piece>) => [
+    p(...fillParts<Piece>(template, { ...slots, link: link(`${origin}${PATHS.security}`) })),
+  ];
+  const counts = x as Record<string, number>;
   switch (a.template) {
     case "close_failed":
       return [
@@ -205,26 +246,38 @@ function alertBlocks(a: Alert, origin: string): Block[] {
     case "override":
       return [p(...fillParts<Piece>(t.override, { item: itemLink(x) }))];
     case "installation_lost":
-    case "installation_added":
+    case "installation_added": {
+      const repos = x.repos as string[];
+      // With no project left to name, the list would be empty (plan 3.24, 6).
+      const template =
+        repos.length === 0
+          ? t.installationGone
+          : a.template === "installation_lost"
+            ? t.installationLost
+            : t.installationAdded;
       return [
         p(
-          ...fillParts<Piece | Piece[]>(
-            a.template === "installation_lost" ? t.installationLost : t.installationAdded,
-            {
-              action: t.actions[x.action as InstallAction],
-              count: x.count as number,
-              repos: repoLinks(x.repos as string[]),
-              link: admin,
-            },
-          ).flat(),
+          ...fillParts<Piece | Piece[]>(template, {
+            action: t.actions[x.action as InstallAction],
+            count: x.count as number,
+            repos: repoLinks(repos),
+            link: admin,
+          }).flat(),
         ),
       ];
+    }
     case "installation_unknown":
       return [
         p(...fillParts(t.installationUnknown, { repos: repoLinks(x.repos as string[]) }).flat()),
       ];
     case "digest":
       return digestBlocks(x, admin);
+    case "owners_changed":
+      return checked(t.ownersChanged, counts);
+    case "write_access_changed":
+      return checked(t.writeAccessChanged, { ...counts, repo: repoLink(x.repo as string) });
+    case "invitations_changed":
+      return checked(t.invitationsChanged, counts);
     case "test":
       return [p(t.test)];
   }
@@ -285,7 +338,7 @@ function withMention([first, ...rest]: Block[]): Block[] {
  */
 export function alertEvent(a: Alert, origin: string): Record<string, unknown> {
   const blocks = alertBlocks(a, origin);
-  const urgent = URGENT.has(a.template);
+  const urgent = isUrgent(a);
   const shown = urgent ? withMention(blocks) : blocks;
   return {
     msgtype: urgent ? "m.text" : "m.notice",
@@ -298,7 +351,7 @@ export function alertEvent(a: Alert, origin: string): Record<string, unknown> {
 }
 
 /** Where alerts go: the server, the room and the bot's token. */
-interface MatrixConfig {
+export interface MatrixConfig {
   base: string;
   room: string;
   token: string;
@@ -308,6 +361,104 @@ interface MatrixConfig {
 export function matrixConfig(env: Env): MatrixConfig | null {
   const { MATRIX_HOMESERVER: base, MATRIX_ROOM_ID: room, MATRIX_TOKEN: token } = env;
   return base && room && token ? { base: base.replace(/\/$/, ""), room, token } : null;
+}
+
+/** The alert room in the client API, which its paths follow. */
+function roomUrl(config: MatrixConfig): string {
+  return `${config.base}/_matrix/client/v3/rooms/${encodeURIComponent(config.room)}`;
+}
+
+/** What can drift in the alert room, in the order the pages list them (plan 3.11, 3.25). */
+const ROOM_FLAGS = ["join_rule", "history", "encryption", "power", "people"] as const;
+
+export type RoomFlag = (typeof ROOM_FLAGS)[number];
+
+/**
+ * The join rule the room keeps: nobody gets in without an invite (plan 3.11). It's also
+ * the rule of a room with no join rules event, in the Matrix spec.
+ */
+const INVITE_ONLY = "invite";
+/** The history settings that keep earlier alerts from people who weren't there yet. */
+const PRIVATE_HISTORY = new Set(["invited", "joined"]);
+/** The history setting of a room with no history event, in the Matrix spec: not one of those. */
+const DEFAULT_HISTORY = "shared";
+/** Who counts as in the room: people who joined, and people invited, who can join any time. */
+const IN_ROOM = new Set(["join", "invite"]);
+/** The level `@room` needs when the room doesn't set one, from the Matrix spec. */
+const ROOM_NOTIFY_LEVEL = 50;
+/** The creator's level in a room with no power levels event, from the Matrix spec. */
+const CREATOR_LEVEL = 100;
+/**
+ * The first room version whose creators, the creation event's sender and its
+ * `additional_creators`, have unlimited power and aren't in the power levels (Matrix spec).
+ */
+const UNLIMITED_CREATORS_VERSION = 12;
+
+/** One event of the room's state. */
+interface StateEvent {
+  type: string;
+  state_key: string;
+  sender?: string;
+  content: Record<string, unknown>;
+}
+
+/** The power levels the room check reads. */
+interface PowerLevels {
+  users?: Record<string, number>;
+  users_default?: number;
+  notifications?: { room?: number };
+}
+
+/**
+ * How the alert room differs from plan 3.11's target, from one read-only GET of its state
+ * (plan 3.25, 3.1): who can join and read the history, encryption, whether `bot` can
+ * still ping the room, and whether exactly `people` are in it. Throws when the room
+ * doesn't answer.
+ */
+export async function roomFlags(
+  config: MatrixConfig,
+  bot: string,
+  people: string[],
+): Promise<RoomFlag[]> {
+  const res = await fetch(`${roomUrl(config)}/state`, {
+    headers: { authorization: `Bearer ${config.token}` },
+  });
+  if (!res.ok) throw new Error(`Matrix room state: HTTP ${res.status}`);
+  const events = await res.json<StateEvent[]>();
+  const state = (type: string) => events.find((e) => e.type === type && e.state_key === "");
+  const content = (type: string) => state(type)?.content ?? {};
+  // A missing event counts as the Matrix spec's default, never as drift by itself.
+  const power = state("m.room.power_levels")?.content as PowerLevels | undefined;
+  // The creation event's sender is the room's creator, in every room version. A version
+  // that isn't a number, or none, which means version 1, is an older one.
+  const create = state("m.room.create");
+  const creator = create?.sender;
+  const unlimited =
+    Number(create?.content.room_version) >= UNLIMITED_CREATORS_VERSION &&
+    [creator, ...((create?.content.additional_creators as string[] | undefined) ?? [])].includes(
+      bot,
+    );
+  const level = unlimited
+    ? Number.POSITIVE_INFINITY
+    : power === undefined
+      ? bot === creator
+        ? CREATOR_LEVEL
+        : 0
+      : (power.users?.[bot] ?? power.users_default ?? 0);
+  const inRoom = events
+    .filter((e) => e.type === "m.room.member" && IN_ROOM.has(String(e.content.membership)))
+    .map((e) => e.state_key);
+  const sorted = (ids: string[]) => JSON.stringify([...new Set(ids)].sort());
+  const drift: Record<RoomFlag, boolean> = {
+    join_rule: (content("m.room.join_rules").join_rule ?? INVITE_ONLY) !== INVITE_ONLY,
+    history: !PRIVATE_HISTORY.has(
+      String(content("m.room.history_visibility").history_visibility ?? DEFAULT_HISTORY),
+    ),
+    encryption: events.some((e) => e.type === "m.room.encryption"),
+    power: level < (power?.notifications?.room ?? ROOM_NOTIFY_LEVEL),
+    people: sorted(inRoom) !== sorted(people),
+  };
+  return ROOM_FLAGS.filter((flag) => drift[flag]);
 }
 
 /** The wait before each retry of an alert, in hours; late alerts are worth little (plan 3.23 c). */
@@ -333,7 +484,7 @@ interface AlertSent extends Sent {
  * key, so a retry that already went through isn't posted twice (M1, F108).
  */
 async function sendAlert(config: MatrixConfig, a: Alert, origin: string): Promise<AlertSent> {
-  const url = `${config.base}/_matrix/client/v3/rooms/${encodeURIComponent(config.room)}/send/m.room.message/join-${a.key}`;
+  const url = `${roomUrl(config)}/send/m.room.message/join-${a.key}`;
   let res: Response;
   try {
     res = await fetch(url, {
@@ -379,7 +530,7 @@ function markBroken(db: D1Database, ts: string): D1PreparedStatement {
 
 /** Records that alerts work again. */
 function markWorking(db: D1Database): D1PreparedStatement {
-  return db.prepare("DELETE FROM settings WHERE key = ?").bind(SETTINGS.matrixBrokenSince);
+  return settingWrite(db, SETTINGS.matrixBrokenSince, null);
 }
 
 /** Why alerts aren't reaching the room, for the admin pages, or null when they are. */
@@ -429,7 +580,11 @@ export async function sendEach(
       writes.push(markBroken(db, ts));
       break;
     }
-    writes.push(settleOp(db, op.ref, op.attempts, result, ts, ALERT_BACKOFF_HOURS));
+    // An alert kept until sent never reaches its last try: it waits the longest wait again.
+    const tried = KEPT_UNTIL_SENT.includes(op.alert.template)
+      ? Math.min(op.attempts, ALERT_BACKOFF_HOURS.length - 1)
+      : op.attempts;
+    writes.push(settleOp(db, op.ref, tried, result, ts, ALERT_BACKOFF_HOURS));
     if (result.error === null) sent++;
     if (result.halt === "limited") break;
   }
@@ -443,24 +598,6 @@ export async function sendEach(
  */
 export function queueAlertsNow(db: D1Database, alerts: Alert[], ts: string): D1PreparedStatement[] {
   return alerts.map((a) => queueOp(db, "matrix_send", a, ts, leaseEnd(ts)));
-}
-
-/** Queues `test` for the admin who asked, audited as `matrix.test` (plan 3.23 c). */
-export async function decideTestAlert(
-  db: D1Database,
-  githubId: number,
-  test: Alert,
-  ts: string,
-  [pidResult]: D1Result[],
-): Promise<Decision<null>> {
-  const { actor, statements } = await actingSubject(db, githubId, pidResult, ts);
-  return {
-    result: null,
-    change: {
-      statements: [...statements, ...queueAlertsNow(db, [test], ts)],
-      entries: [{ actor, action: "matrix.test" }],
-    },
-  };
 }
 
 /**

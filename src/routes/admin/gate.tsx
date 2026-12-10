@@ -17,14 +17,13 @@ import {
   recordInstallations,
   refreshChanges,
   type StoredRepo,
-  statusOf,
   storedRepos,
 } from "../../lib/gate";
 import { canAct, clockAt, gateRepos } from "../../lib/github-app";
-import { alert, decideTestAlert, matrixConfig, sendAlertsNow } from "../../lib/matrix";
-import { pidRead } from "../../lib/subjects";
+import { alert, matrixConfig, queueAlertsNow, sendAlertsNow } from "../../lib/matrix";
+import { writeAs } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
-import { AlertsBanner, Problem, page, titledPage } from "../../views/Layout";
+import { AdminBanners, problemPage, titledPage } from "../../views/Layout";
 
 export const gate = new Hono<Admin>();
 
@@ -91,18 +90,7 @@ function backToGate(c: Context<Admin>) {
 }
 
 function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
-  return c.html(
-    page(
-      copy.gate.title,
-      <>
-        <Problem message={message} />
-        <p>
-          <a href={PATHS.gate}>{copy.gate.title}</a>
-        </p>
-      </>,
-    ),
-    status,
-  );
+  return c.html(problemPage(copy.gate.title, PATHS.gate, message), status);
 }
 
 gate.get(PATHS.gate, async (c) => {
@@ -124,13 +112,13 @@ gate.get(PATHS.gate, async (c) => {
   const repos = rowsOf<StoredRepo>(stored).map((r) => ({
     id: r.repo_id,
     name: r.full_name,
-    status: statusOf(r),
+    status: r.status,
   }));
   return c.html(
     titledPage(
       copy.gate.title,
       <>
-        <AlertsBanner trouble={c.var.alertsTrouble} />
+        <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.gate.intro}</p>
         {repos.some((r) => r.status !== "installed") && (
           <p role="status">{copy.gate.installationChanged}</p>
@@ -307,9 +295,7 @@ gate.post(`${PATHS.gate}/test-alert`, async (c) => {
   const db = c.env.DB;
   const ts = new Date().toISOString();
   const test = alert("test", {});
-  await withAudit(db, ts, [pidRead(db, c.var.githubId)], (results) =>
-    decideTestAlert(db, c.var.githubId, test, ts, results),
-  );
+  await writeAs(db, c.var.githubId, ts, { action: "matrix.test" }, queueAlertsNow(db, [test], ts));
   await sendAlertsNow(c.env, [test]);
   return backToGate(c);
 });

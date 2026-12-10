@@ -4,15 +4,23 @@ import { agreeLink, messagePage } from "../views/Layout";
 import { hasAgreed, standing, standingReads } from "./agreement";
 import { clockAt, isOrgOwner, joinApp } from "./github-app";
 import { type AlertsTrouble, alertsTrouble, brokenRead } from "./matrix";
+import { type SecurityTrouble, securityTrouble } from "./security";
 import { type SignedIn, toSignIn, type WithEnv } from "./session";
+import { SETTINGS, settingRead } from "./settings";
 import { HOUR_MS } from "./time";
 
 /** Admin pages need a sign-in this recent (plan 3.16). */
 export const FRESH_SIGN_IN_MS = 2 * HOUR_MS;
 
-/** An admin's request: who they are, and why alerts aren't reaching the room, if they aren't. */
+/**
+ * An admin's request: who they are, why alerts aren't reaching the room, if they aren't,
+ * and what the security checks lack or found wrong with the room (plan 3.25).
+ */
 export interface Admin extends WithEnv {
-  Variables: SignedIn["Variables"] & { alertsTrouble: AlertsTrouble };
+  Variables: SignedIn["Variables"] & {
+    alertsTrouble: AlertsTrouble;
+    securityTrouble: SecurityTrouble;
+  };
 }
 
 /** A part of the admin pages: where it starts, and the title its pages carry. */
@@ -27,8 +35,8 @@ export interface AdminSection {
  * saying the person is an active owner of ORG (plan 3.16). Being an owner is what
  * makes an admin. Admins agree to the rules like everyone else, except before every
  * document has a version, when nobody can (plan 3.15 A1). The agreement batch also reads
- * whether alerts stopped working, for the admin pages' banner (plan 3.23 c). A GitHub
- * failure throws GitHubError, for the admin router to answer.
+ * whether alerts stopped working and the alert room's drift, for the admin pages' banners
+ * (plan 3.23 c, 3.25). A GitHub failure throws GitHubError, for the admin router to answer.
  */
 export function requireAdmin({ home, title }: AdminSection) {
   return createMiddleware<Admin>(async (c, next) => {
@@ -40,8 +48,9 @@ export function requireAdmin({ home, title }: AdminSection) {
     }
     const githubId = c.var.githubId;
     const db = c.env.DB;
-    const [broken, ...person] = await db.batch([
+    const [broken, room, ...person] = await db.batch([
       brokenRead(db),
+      settingRead(db, SETTINGS.roomCheck),
       ...standingReads(db, githubId, now.toISOString()),
     ]);
     const s = standing(person);
@@ -60,6 +69,7 @@ export function requireAdmin({ home, title }: AdminSection) {
       return c.html(messagePage(title, copy.admin.notAdmin), 403);
     }
     c.set("alertsTrouble", alertsTrouble(c.env, broken));
+    c.set("securityTrouble", securityTrouble(c.env, room));
     await next();
   });
 }

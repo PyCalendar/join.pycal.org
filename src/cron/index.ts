@@ -3,6 +3,7 @@ import { purgeGate } from "../lib/enforce";
 import { clockAt } from "../lib/github-app";
 import { purgeSessions } from "../lib/session";
 import { runAlerts } from "./alerts";
+import { runChecks } from "./checks";
 import { runOps } from "./ops";
 import { runSafety } from "./safety";
 import { runTimers } from "./timers";
@@ -13,9 +14,9 @@ import { runTimers } from "./timers";
  * They run one after another, each within its share of the run's D1 statements, and
  * leave the rest for the next hour (plan 3.22 addendum A, 3.23 b). The op runner comes
  * after the safety pass, so it sends what the pass queued in the same run (plan 3.22,
- * 2.7), and the alerts come last, so a close that just failed for good is reported at
- * once. A failing job doesn't stop the others, and the run still fails so Cloudflare
- * records it.
+ * 2.7). The security checks and then the alerts come last, so a close that just failed
+ * for good, or a change the checks found, is reported at once (plan 3.25, 3.1). A failing
+ * job doesn't stop the others, and the run still fails so Cloudflare records it.
  */
 export async function scheduled(_controller: ScheduledController, env: Env): Promise<void> {
   const date = new Date();
@@ -27,6 +28,7 @@ export async function scheduled(_controller: ScheduledController, env: Env): Pro
     () => runSafety(env, clock),
     () => runTimers(env.DB, now),
     () => runOps(env, clock),
+    () => runChecks(env, clock),
     () => runAlerts(env, now),
   ];
   const failed: unknown[] = [];

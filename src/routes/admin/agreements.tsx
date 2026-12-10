@@ -15,7 +15,7 @@ import {
 } from "../../lib/publishing";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
-import { AlertsBanner, Problem, page, titledPage, versionLine } from "../../views/Layout";
+import { AdminBanners, Problem, page, titledPage, versionLine } from "../../views/Layout";
 
 export const agreements = new Hono<Admin>();
 
@@ -97,7 +97,7 @@ agreements.get(PATHS.admin, async (c) => {
     titledPage(
       copy.admin.title,
       <>
-        <AlertsBanner trouble={c.var.alertsTrouble} />
+        <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.admin.intro}</p>
         {listChanged && <p role="status">{copy.admin.projectsChanged}</p>}
         <ul>

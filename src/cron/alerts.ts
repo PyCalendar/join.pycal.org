@@ -24,8 +24,11 @@ import {
 import { projectsChanged } from "../lib/projects";
 import { DAY_MS, shiftIso, utcDay } from "../lib/time";
 
-/** Alerts sent per run, keeping the job within its share of the cron's limits (plan 3.23 b). */
-export const ALERTS_PER_RUN = 5;
+/**
+ * Alerts sent per run, keeping the job within its share of the cron's limits (plan 3.25,
+ * 3.3). Sends right after a webhook carry most alerts.
+ */
+export const ALERTS_PER_RUN = 3;
 /**
  * The UTC hour whose run queues the daily digest: the first run of a UTC day, so the
  * digest covers the whole day before (plan 3.23 a, moved from 05 by the owner).

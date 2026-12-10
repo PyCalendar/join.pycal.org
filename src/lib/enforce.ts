@@ -6,7 +6,7 @@ import { hasRows } from "./d1";
 import { type Item, itemRef, itemValues } from "./gate";
 import { apiCall, GitHubError } from "./github";
 import { type Clock, gateToken, itemScope } from "./github-app";
-import { ALERT_MAX_AGE_MS } from "./matrix";
+import { ALERT_MAX_AGE_MS, KEPT_UNTIL_SENT } from "./matrix";
 import { actingSubject, pidRead } from "./subjects";
 import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso } from "./time";
 
@@ -201,7 +201,7 @@ export function opsReads(db: D1Database): D1PreparedStatement[] {
       `SELECT o.id, r.full_name, ${payloadField("kind")} AS kind,
          ${payloadField("number")} AS number, o.attempts, o.last_error, o.next_at AS ended_at
        FROM github_ops o JOIN gate_repos r ON r.repo_id = ${payloadField("repo_id")}
-       WHERE ${GATE_OPS} AND status = 'failed' ORDER BY o.next_at DESC`,
+       WHERE ${GATE_OPS} AND o.status = 'failed' ORDER BY o.next_at DESC`,
     ),
   ];
 }
@@ -444,7 +444,8 @@ export function settleOp(
 
 /**
  * Deletes what the gate no longer needs: old delivery GUIDs, items, and finished closes
- * and alerts (plan 3.22, 2.8), and alerts that waited unsent past ALERT_MAX_AGE_MS.
+ * and alerts (plan 3.22, 2.8), and alerts that waited unsent past ALERT_MAX_AGE_MS,
+ * apart from those KEPT_UNTIL_SENT.
  */
 export async function purgeGate(db: D1Database, now: string): Promise<void> {
   const before = (days: number) => shiftIso(now, -days * DAY_MS);
@@ -457,8 +458,14 @@ export async function purgeGate(db: D1Database, now: string): Promise<void> {
       .prepare(
         `DELETE FROM github_ops WHERE kind IN ('gate_action', 'matrix_send') AND (
            (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1)
-           OR (kind = 'matrix_send' AND status = 'queued' AND created_at < ?2))`,
+           OR (kind = 'matrix_send' AND status = 'queued' AND created_at < ?2
+               AND COALESCE(json_extract(payload, '$.template'), '')
+                 NOT IN (SELECT value FROM json_each(?3))))`,
       )
-      .bind(before(KEPT_DAYS.ops), shiftIso(now, -ALERT_MAX_AGE_MS)),
+      .bind(
+        before(KEPT_DAYS.ops),
+        shiftIso(now, -ALERT_MAX_AGE_MS),
+        JSON.stringify(KEPT_UNTIL_SENT),
+      ),
   ]);
 }

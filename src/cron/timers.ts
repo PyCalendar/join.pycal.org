@@ -4,9 +4,9 @@ import { rowsOf } from "../lib/d1";
 
 /**
  * Transitions stored per run, each an UPDATE and an audit row, keeping the job within its
- * share of the cron's D1 statements (plan 3.22 addendum A, 3.23 b).
+ * share of the cron's D1 statements (plan 3.22 addendum A, 3.25, 3.3).
  */
-export const TIMERS_PER_RUN = 4;
+export const TIMERS_PER_RUN = 3;
 
 /** A person whose stored state is behind the derived one. */
 type Due = Timing & { subject_id: number; pid: string };

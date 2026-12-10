@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BOTS, itemUrl, type Kind, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
+import { DAILY_CHECKS_HOUR } from "../src/cron/checks";
 import { runOps } from "../src/cron/ops";
 import { LIVE_CHECKS, runSafety, SAFETY_STATEMENTS, WEBHOOK_GRACE_MS } from "../src/cron/safety";
 import { TIMERS_PER_RUN } from "../src/cron/timers";
@@ -27,6 +28,16 @@ import { clockAt, ITEM_PERMISSIONS } from "../src/lib/github-app";
 import { ALERT_BACKOFF_HOURS, ALERT_MAX_AGE_MS, alert } from "../src/lib/matrix";
 import { SETTINGS } from "../src/lib/settings";
 import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso, utcDateTime } from "../src/lib/time";
+import {
+  CHECKS_ENV,
+  INVITATIONS,
+  listed,
+  OWNERS,
+  quietOrg,
+  ROOM_STATE,
+  roomState,
+  STRANGER,
+} from "./check-fixtures";
 import {
   AUTHOR,
   addCommented,
@@ -62,6 +73,7 @@ import {
   changeRules,
   count,
   countingD1,
+  cronRunAt,
   D1_STATEMENTS,
   DIGEST_RUN,
   escaped,
@@ -804,10 +816,12 @@ describe("the safety pass", () => {
   beforeEach(() => watch({ issue: "enforce" }));
 
   it("closes a new item a webhook missed, in the same run, with one GraphQL request", async () => {
-    const github = mockFetch({
-      ...permissionCheck(),
-      ...closes([7], { [`POST ${GRAPHQL_URL}`]: listing([node(7)]) }),
-    });
+    const github = mockFetch(
+      quietOrg({
+        ...permissionCheck(),
+        ...closes([7], { [`POST ${GRAPHQL_URL}`]: listing([node(7)]) }),
+      }),
+    );
     await runCron();
     const graphql = await graphqlBodies(github);
     expect(graphql).toHaveLength(1);
@@ -927,46 +941,58 @@ describe("the safety pass", () => {
     expect(seen).toBeLessThan(nodes.length);
   });
 
-  it("keeps a busy cron run at the digest hour within the invocation's statements and subrequests", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date(DIGEST_RUN));
-    try {
-      await materialChange(Date.now() + DAY_MS, TIMERS_PER_RUN + 1);
-      // One more due close than a run sends, the first on its last try and failing for good.
-      const queued = Array.from({ length: OPS_PER_RUN + 1 }, (_, i) => 100 + i);
-      const [last = 0, ...rest] = queued;
-      await queueClose(last, LONG_AGO);
-      await onLastTry();
-      for (const n of rest) await queueClose(n, LONG_AGO);
-      await queueDueAlerts(...Array.from({ length: ALERTS_PER_RUN }, () => alert("test", {})));
-      const missed = Array.from({ length: 30 }, (_, i) => i + 1);
-      const github = mockFetch({
-        ...permissionCheck(),
-        ...closes([...queued, ...missed], {
-          [`POST ${GRAPHQL_URL}`]: listing(missed.map((n) => node(n))),
-          [`PUT ${issueUrl(last)}/lock`]: status(502),
-        }),
-        [MATRIX_SEND]: matrixSent,
-      });
-      const { db, counts } = countingD1(env.DB);
-      await runCron({ ...MATRIX_ENV, DB: db });
-      expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
-      expect(github.mock.calls.length).toBeLessThan(SUBREQUESTS);
-      const stored = await env.DB.prepare(
-        "SELECT COUNT(*) AS n FROM memberships WHERE state = 'resign_required'",
-      ).first<{ n: number }>();
-      expect(stored?.n).toBe(TIMERS_PER_RUN);
-      expect((await ops()).filter((o) => o.status === "confirmed")).toHaveLength(OPS_PER_RUN - 1);
-      expect((await items()).length).toBeGreaterThan(0);
-      const alerts = await outbox("matrix_send");
-      expect(alerts.map((o) => o.payload.template)).toEqual(
-        expect.arrayContaining(["digest", "close_failed"]),
-      );
-      expect(alerts.filter((o) => o.status === "confirmed")).toHaveLength(ALERTS_PER_RUN);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
+  // The digest's run, and the daily checks' run with every security check finding a change.
+  it.each([
+    ["the digest hour", DIGEST_RUN, "digest"],
+    ["the daily checks' hour", cronRunAt(DAILY_CHECKS_HOUR), "owners_changed"],
+  ])(
+    "keeps a busy run of all six jobs at %s within the invocation's statements and subrequests",
+    async (_, run, raised) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(run));
+      try {
+        await materialChange(Date.now() + DAY_MS, TIMERS_PER_RUN + 1);
+        // One more due close than a run sends, the first on its last try and failing for good.
+        const queued = Array.from({ length: OPS_PER_RUN + 1 }, (_, i) => 100 + i);
+        const [last = 0, ...rest] = queued;
+        await queueClose(last, LONG_AGO);
+        await onLastTry();
+        for (const n of rest) await queueClose(n, LONG_AGO);
+        await queueDueAlerts(...Array.from({ length: ALERTS_PER_RUN }, () => alert("test", {})));
+        const missed = Array.from({ length: 30 }, (_, i) => i + 1);
+        const github = mockFetch(
+          quietOrg({
+            ...permissionCheck(),
+            ...closes([...queued, ...missed], {
+              [`POST ${GRAPHQL_URL}`]: listing(missed.map((n) => node(n))),
+              [`PUT ${issueUrl(last)}/lock`]: status(502),
+            }),
+            [OWNERS]: listed([STRANGER]),
+            [INVITATIONS]: listed([{ id: 1, role: "admin" }]),
+            [ROOM_STATE]: roomState({ "m.room.encryption": {} }),
+            [MATRIX_SEND]: matrixSent,
+          }),
+        );
+        const { db, counts } = countingD1(env.DB);
+        await runCron({ ...CHECKS_ENV, DB: db });
+        expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
+        expect(github.mock.calls.length).toBeLessThan(SUBREQUESTS);
+        const stored = await env.DB.prepare(
+          "SELECT COUNT(*) AS n FROM memberships WHERE state = 'resign_required'",
+        ).first<{ n: number }>();
+        expect(stored?.n).toBe(TIMERS_PER_RUN);
+        expect((await ops()).filter((o) => o.status === "confirmed")).toHaveLength(OPS_PER_RUN - 1);
+        expect((await items()).length).toBeGreaterThan(0);
+        const alerts = await outbox("matrix_send");
+        expect(alerts.map((o) => o.payload.template)).toEqual(
+          expect.arrayContaining([raised, "close_failed"]),
+        );
+        expect(alerts.filter((o) => o.status === "confirmed")).toHaveLength(ALERTS_PER_RUN);
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
 
   it("lets allowed bots and agreed authors through without asking, and skips locked or authorless items", async () => {
     await agree(AUTHOR.id);
@@ -1019,6 +1045,19 @@ describe("purging", () => {
       [{ delivery_id: "new" }],
       [{ number: 2 }],
       [{ status: "queued" }, { status: "confirmed" }, { status: "queued" }],
+    ]);
+  });
+
+  it("never drops a security check's alert, however long it waits", async () => {
+    const now = new Date().toISOString();
+    const old = shiftIso(now, -ALERT_MAX_AGE_MS - MINUTE_MS);
+    const kept = alert("owners_changed", { unexpected: 1, missing: 0 });
+    await env.DB.batch(
+      [kept, alert("test", {})].map((a) => queueOp(env.DB, "matrix_send", a, old)),
+    );
+    await purgeGate(env.DB, now);
+    expect((await outbox("matrix_send")).map((o) => o.payload.template)).toEqual([
+      "owners_changed",
     ]);
   });
 

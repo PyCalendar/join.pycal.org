@@ -2,9 +2,12 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifestJson from "../docs/apps/pycal-gate.json?raw";
-import { BOTS, KINDS, PATHS, PROJECTS } from "../src/config";
+import migration0003 from "../migrations/0003_gate_repo_status.sql?raw";
+import { BOTS, KINDS, ORG, PATHS, PROJECTS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { GITHUB_ACTOR, pidActor } from "../src/lib/audit";
+import { rowsOf } from "../src/lib/d1";
+import { storedRepos } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import { isolateCache, PER_PAGE } from "../src/lib/github-app";
 import { DAY_MS, utcDay } from "../src/lib/time";
@@ -44,11 +47,13 @@ import {
 } from "./gate-fixtures";
 import {
   ADMIN_ID,
+  addGateRepo,
   agree,
   auditEntries,
   auditRows,
   calledUrls,
   changeRules,
+  d1With,
   escaped,
   expectPage,
   get,
@@ -439,6 +444,63 @@ describe("installation events", () => {
       { repo_id: REPO.id, full_name: `#${REPO.id}` },
       { repo_id: sameName.id, full_name: sameName.full_name },
     ]);
+  });
+
+  it("keeps each repo's status as the newest change left it, which the 0003 backfill finds again", async () => {
+    const third = { id: 104, full_name: `${ORG}/ics-query` };
+    const untouched = { id: 105, full_name: `${ORG}/plann` };
+    await watch();
+    await addGateRepo(untouched, INSTALLATION + 1);
+    await deliver(...repoEvent("added", [OTHER_REPO, third]));
+    await deliver(...repoEvent("removed", [REPO]));
+    await deliver("installation", installationEvent("suspend"));
+    await deliver(...repoEvent("removed", [third]));
+    const statuses = async () =>
+      (await env.DB.prepare("SELECT repo_id, status FROM gate_repos ORDER BY repo_id").all())
+        .results;
+    const written = await statuses();
+    expect(written).toEqual([
+      { repo_id: REPO.id, status: "removed" },
+      { repo_id: OTHER_REPO.id, status: "suspended" },
+      { repo_id: third.id, status: "removed" },
+      { repo_id: untouched.id, status: "installed" },
+    ]);
+    // What the audit-log query storedRepos used before 0003 found.
+    const { results: before } = await env.DB.prepare(
+      `SELECT r.repo_id, h.action AS last_action
+       FROM gate_repos r LEFT JOIN (
+         SELECT j.value AS repo_id, json_extract(a.data, '$.action') AS action, MAX(a.seq)
+         FROM audit_log a, json_each(a.data, '$.repo_ids') j
+         WHERE a.action = 'gate.installation_changed' GROUP BY j.value
+       ) h ON h.repo_id = r.repo_id
+       ORDER BY r.repo_id`,
+    ).all<{ repo_id: number; last_action: string | null }>();
+    const LEFT: Record<string, string> = {
+      suspend: "suspended",
+      deleted: "removed",
+      removed: "removed",
+    };
+    expect(
+      before.map((r) => ({ repo_id: r.repo_id, status: LEFT[r.last_action ?? ""] ?? "installed" })),
+    ).toEqual(written);
+    await env.DB.prepare("UPDATE gate_repos SET status = 'installed'").run();
+    const backfill = migration0003.slice(migration0003.indexOf("UPDATE gate_repos")).trim();
+    await env.DB.prepare(backfill.replace(/;$/, "")).run();
+    expect(await statuses()).toEqual(written);
+  });
+
+  it("reads the repos' status without the audit log", async () => {
+    const read: string[] = [];
+    const db = d1With(env.DB, {
+      prepare: (sql) => {
+        read.push(sql);
+        return env.DB.prepare(sql);
+      },
+    });
+    await addGateRepo(REPO, INSTALLATION);
+    await env.DB.prepare("UPDATE gate_repos SET status = 'suspended'").run();
+    expect(rowsOf(await storedRepos(db).all())).toMatchObject([{ status: "suspended" }]);
+    expect(read.join("\n")).not.toContain("audit_log");
   });
 
   it("records nothing for repos it doesn't keep", async () => {

@@ -1,6 +1,7 @@
 import type { Clause, DocId, Kind } from "./config";
 import type { CancelReason } from "./lib/enforce";
 import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
+import type { RoomFlag } from "./lib/matrix";
 
 /** A `{name}` placeholder in a copy string. */
 export const PLACEHOLDER = /\{([a-z-]+)\}/g;
@@ -191,6 +192,14 @@ export const copy = {
     installationAdded: "PyCal Gate was {action} on these repos ({count}): {repos}. {link}",
     installationUnknown:
       "PyCal Gate was installed on repos that aren't PyCalendar projects, so it ignores them: {repos}.",
+    installationGone:
+      "PyCal Gate was {action} on {count} repos that are no longer projects. {link}",
+    ownersChanged:
+      "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}",
+    writeAccessChanged:
+      "Who can write to {repo} changed: {before} could when it was last accepted, {after} can now. {link}",
+    invitationsChanged:
+      "Pending invitations to the PyCalendar org changed: {owners} would make an owner, {others} other. {link}",
     test: "A test notice from join.pycal.org.",
     actions: {
       created: "installed",
@@ -261,5 +270,45 @@ export const copy = {
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That isn't a mode PyCal Gate has.",
     notGateable: "This repo isn't one of the PyCalendar projects, so it stays off.",
+  },
+  // Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
+  security: {
+    title: "Security",
+    intro:
+      "Every hour, the checks compare the org's owners with the expected list, and who can write to one watched repo, directly or through a team, with the baseline accepted here. Every day they also check pending invitations and the alert room. Changes to owners, write access and owner invitations ping the room. Changes to the room only show here.",
+    unset: "Security checks aren't fully set up: {names}. Those checks are skipped.",
+    malformed:
+      "Security settings that aren't valid: {names}. List numeric GitHub ids, comma separated. Those checks are skipped.",
+    roomDrift: "The alert room's settings changed, since {date}: {flags}.",
+    roomFlags: {
+      join_rule: "who can join",
+      history: "who can read its history",
+      encryption: "encryption is on",
+      power: "the bot can't ping the room",
+      people: "who is in it",
+    } satisfies Record<RoomFlag, string>,
+    markFixed: "Mark fixed",
+    reposTitle: "Watched repos",
+    baseline: "{repo}: {writers} can write, as last accepted.",
+    noBaseline: "{repo}: no baseline yet. The next check of it records one.",
+    run: "Run checks now",
+    runIntro:
+      "These are GitHub's and the room's answers right now. Nothing here is stored unless you accept a baseline.",
+    ownersTitle: "Owners",
+    unexpectedOwner: "{login}: not expected",
+    missing: "Expected owners GitHub doesn't list: {count}",
+    writers: "{repo}: who can write",
+    writer: "{login}, {role}",
+    matches: "This matches the accepted baseline.",
+    differs: "This differs from the accepted baseline.",
+    accept: "Accept as expected",
+    invitationsTitle: "Invitations",
+    invitations: "Pending invitations: {owners} would make an owner, {others} other.",
+    roomTitle: "Alert room",
+    roomOk: "As it should be.",
+    roomFailed: "The room didn't answer.",
+    githubFailed: "GitHub didn't answer.",
+    skipped: "Skipped, because it isn't set up.",
+    moved: "Who can write to this repo changed after you ran the checks. Run them again.",
   },
 } as const;

@@ -106,6 +106,9 @@ export const JWT_LIFETIME_SECONDS = (9 * MINUTE_MS) / SECOND_MS;
 export const TOKEN_MARGIN_MS = 5 * MINUTE_MS;
 const PKCS8 = /^-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/;
 
+/** The role GitHub gives an org owner, in memberships, owner lists and invitations. */
+const OWNER_ROLE = "admin";
+
 /** How long a "not an owner" answer is reused (plan 3.16). */
 export const NOT_OWNER_MS = 10 * MINUTE_MS;
 /** How many "not an owner" answers one isolate keeps (plan 3.16). */
@@ -228,7 +231,7 @@ async function askGitHub(app: AppInstallation, githubId: number, clock: Clock): 
     `/orgs/${ORG}/memberships/${encodeURIComponent(user.login)}`,
     token,
   );
-  return membership?.state === "active" && membership.role === "admin";
+  return membership?.state === "active" && membership.role === OWNER_ROLE;
 }
 
 /**
@@ -331,4 +334,106 @@ export async function gateRepos(env: Env, clock: Clock): Promise<InstallationSta
     throw new GitHubError("gate", `${listed.total_count} repos don't fit one page`);
   }
   return { installationId: installation.id, suspended: false, repos: listed.repositories };
+}
+
+/**
+ * GETs a list for the security checks, all on one page. Throws GitHubError when GitHub
+ * can't answer or has a next page, since a partial list could hide someone who can write.
+ */
+async function listOf<T>(
+  path: string,
+  token: string,
+  query: Record<string, string> = {},
+): Promise<T[]> {
+  const search = new URLSearchParams({ ...query, per_page: String(PER_PAGE) });
+  const res = await apiCall("security", `${path}?${search}`, token);
+  if (res.headers.get("link")?.includes('rel="next"')) {
+    throw new GitHubError("security", "more than one page");
+  }
+  return res.json<T[]>();
+}
+
+/** A GitHub account. */
+export interface Account {
+  id: number;
+  login: string;
+}
+
+/** What someone may do in a repo, as GitHub lists it. */
+interface RepoPermissions {
+  admin?: boolean;
+  maintain?: boolean;
+  push?: boolean;
+}
+
+/**
+ * Whether `p` reaches write. Listed permissions that are missing count as write, so a
+ * gap in GitHub's answer never hides a grant (plan 3.9).
+ */
+export function mayWrite(p: RepoPermissions | undefined): boolean {
+  return p === undefined || p.admin === true || p.maintain === true || p.push === true;
+}
+
+/** ORG's owners as GitHub lists them to PyCal Join, read with org Members: read (plan 3.25, F164). */
+export async function orgOwners(env: Env, clock: Clock): Promise<Account[]> {
+  const token = await installationToken(joinApp(env), MEMBERSHIP_READS, clock);
+  const owners = await listOf<Account>(`/orgs/${ORG}/members`, token, { role: OWNER_ROLE });
+  return owners.map(({ id, login }) => ({ id, login }));
+}
+
+/**
+ * A repo the security checks watch: a project repo PyCal Gate is installed on, under its
+ * installation, or one of SITE_REPOS, read by PyCal Join (null) (plan 3.25, 3.1).
+ */
+export interface WatchedRepo {
+  full_name: string;
+  installation_id: number | null;
+}
+
+/** Someone with access to a repo as GitHub lists them. */
+export interface Collaborator extends Account {
+  role_name: string;
+  permissions?: RepoPermissions | undefined;
+}
+
+/**
+ * Everyone with access to `repo`, directly or through a team, read with Metadata: read
+ * only, with a token for that repo alone, so one renamed or removed repo can't fail
+ * another's read. GitHub leaves org owners out of an App's list (F81); the owner check
+ * covers them.
+ */
+export async function repoCollaborators(
+  env: Env,
+  repo: WatchedRepo,
+  clock: Clock,
+): Promise<Collaborator[]> {
+  const id = repo.installation_id;
+  const app = id === null ? joinApp(env) : gateInstallation(env, id);
+  const token = await installationToken(app, repoMetadata(repo.full_name), clock);
+  const listed = await listOf<Collaborator>(`/repos/${repo.full_name}/collaborators`, token, {
+    affiliation: "all",
+  });
+  return listed.map(({ id, login, role_name, permissions }) => ({
+    id,
+    login,
+    role_name,
+    permissions,
+  }));
+}
+
+/** ORG's pending invitations by id: those that would make an owner, and the others. */
+export interface Invitations {
+  owners: number[];
+  others: number[];
+}
+
+export async function orgInvitations(env: Env, clock: Clock): Promise<Invitations> {
+  const token = await installationToken(joinApp(env), MEMBERSHIP_READS, clock);
+  const invitations = await listOf<{ id: number; role: string }>(`/orgs/${ORG}/invitations`, token);
+  const ids = (owner: boolean) =>
+    invitations
+      .filter((i) => (i.role === OWNER_ROLE) === owner)
+      .map((i) => i.id)
+      .sort((a, b) => a - b);
+  return { owners: ids(true), others: ids(false) };
 }

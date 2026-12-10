@@ -13,6 +13,7 @@ import {
 } from "../src/config";
 import { fillParts, PLACEHOLDER } from "../src/copy";
 import { DIGEST_HOUR } from "../src/cron/alerts";
+import { DAILY_CHECKS_HOUR } from "../src/cron/checks";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
@@ -22,7 +23,13 @@ import { API_BASE } from "../src/lib/github";
 import type { Alert } from "../src/lib/matrix";
 import { resignDeadline } from "../src/lib/publishing";
 import { createSession, COOKIE as SESSION_COOKIE } from "../src/lib/session";
-import { SETTINGS, type SettingKey, settingRead } from "../src/lib/settings";
+import {
+  type RepoCheckKey,
+  SETTINGS,
+  type SettingKey,
+  settingRead,
+  settingWrite,
+} from "../src/lib/settings";
 import { pidRead, pidOf as subjectPid } from "../src/lib/subjects";
 import { DAY_MS, HOUR_MS } from "../src/lib/time";
 
@@ -59,10 +66,8 @@ export async function pastGrace() {
 }
 
 /** Sets a setting, adding it when it isn't there, as the owner would by hand. */
-export function setSetting(key: SettingKey, value: number | string) {
-  return env.DB.prepare(
-    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-  ).bind(key, String(value));
+export function setSetting(key: SettingKey | RepoCheckKey, value: number | string) {
+  return settingWrite(env.DB, key, String(value));
 }
 
 export function count(table: string) {
@@ -149,9 +154,18 @@ export function cronRunAt(hour: number): string {
   return d.toISOString();
 }
 
-/** Today's cron run that sends the digest, and one that doesn't. */
+/** Today's cron run that sends the digest. */
 export const DIGEST_RUN = cronRunAt(DIGEST_HOUR);
-export const QUIET_RUN = cronRunAt((DIGEST_HOUR + 1) % 24);
+
+/** The first UTC hour that is neither the digest's nor the daily checks' first. */
+function quietHour(): number {
+  let hour = 0;
+  while (hour === DIGEST_HOUR || hour === DAILY_CHECKS_HOUR) hour++;
+  return hour;
+}
+
+/** Today's cron run at quietHour(), with no digest and not the daily checks' first try. */
+export const QUIET_RUN = cronRunAt(quietHour());
 
 /** Queues `alerts`, raised now and already due. */
 export function queueDueAlerts(...alerts: Alert[]) {
@@ -292,6 +306,13 @@ export function d1With(
 /** The requests fetched so far, in order. */
 export function calledRequests(spy: FetchSpy) {
   return spy.mock.calls.map(([input, init]) => new Request(input, init));
+}
+
+/** Checks every request `spy` saw only read, apart from minting installation tokens. */
+export function expectOnlyReads(spy: FetchSpy) {
+  for (const req of calledRequests(spy)) {
+    expect(req.method === "GET" || req.url.endsWith("/access_tokens")).toBe(true);
+  }
 }
 
 /** The URLs fetched so far, in order. */

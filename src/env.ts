@@ -13,6 +13,8 @@ export interface Vars {
   GATE_APP_CLIENT_ID: string;
   /** The Matrix server admin alerts go through. Alerts are off while any Matrix setting is unset. */
   MATRIX_HOMESERVER: string;
+  /** The alert bot's own Matrix id, for the room check (plan 3.25). The check is skipped while it's unset. */
+  MATRIX_BOT_USER: string;
 }
 
 /** Worker secrets, set by hand with `wrangler secret put`; locally they come from `.dev.vars`. */
@@ -28,6 +30,20 @@ export interface Secrets {
   MATRIX_ROOM_ID: string;
   /** The alert bot's access token, from a session nobody logs out (plan 3.11). */
   MATRIX_TOKEN: string;
+  /**
+   * The org owners' numeric GitHub ids, comma separated, for the hourly owner check (plan
+   * 3.25). A secret because some owners keep their place in the org private.
+   */
+  EXPECTED_OWNER_IDS: string;
+  /** Everyone who should be in the alert room, the bot included: Matrix ids, comma separated. */
+  MATRIX_EXPECTED_MEMBERS: string;
+  /**
+   * Keys the hashes the security checks store in place of GitHub ids, which are small
+   * numbers anyone could try in turn (plan 3.25). Any long random string. Changing it
+   * makes every repo's baseline differ, so each repo alerts until an admin accepts it
+   * again, and the owner and invitation checks alert once if anything is pending there.
+   */
+  CHECKS_HASH_KEY: string;
 }
 
 export interface Env extends Vars, Secrets {

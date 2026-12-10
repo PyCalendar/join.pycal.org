@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import { agreementPath, CONTACT_EMAIL, type DocId, PATHS } from "../config";
 import { copy, fillParts } from "../copy";
 import type { AlertsTrouble } from "../lib/matrix";
+import type { SecurityTrouble } from "../lib/security";
 import { utcDateTime, utcDay } from "../lib/time";
 
 /** `items` on one line, with a dot between each. */
@@ -54,6 +55,19 @@ export function titledPage(title: string, body: Child) {
   );
 }
 
+/** An admin section's page saying what it couldn't do, with a link back to its first page, `home`. */
+export function problemPage(title: string, home: string, message: string) {
+  return page(
+    title,
+    <>
+      <Problem message={message} />
+      <p>
+        <a href={home}>{title}</a>
+      </p>
+    </>,
+  );
+}
+
 /** A page that says only `message`, under `title`. */
 export function messagePage(title: string, message: Child) {
   return page(title, <p>{message}</p>);
@@ -67,14 +81,42 @@ export function versionLine(v: { version: number; published_at: string }): Child
   return fillParts(copy.version, { version: v.version, date: utcDay(v.published_at) });
 }
 
-/** Why alerts aren't reaching the room, at the top of an admin section's page (plan 3.23 c). */
-export function AlertsBanner({ trouble }: { trouble: AlertsTrouble }) {
-  if (trouble === null) return null;
-  const text =
-    trouble.kind === "unset"
-      ? copy.alerts.unset
-      : fillParts(copy.alerts.broken, { date: utcDateTime(trouble.since) });
-  return <p role="status">{text}</p>;
+/**
+ * At the top of an admin section's page: why alerts aren't reaching the room (plan 3.23
+ * c), which security checks aren't set up, and how the alert room drifted (plan 3.25).
+ */
+export function AdminBanners({
+  alerts,
+  security,
+}: {
+  alerts: AlertsTrouble;
+  security: SecurityTrouble;
+}) {
+  const t = copy.security;
+  const lines: Child[] = [];
+  if (alerts !== null) {
+    lines.push(
+      alerts.kind === "unset"
+        ? copy.alerts.unset
+        : fillParts(copy.alerts.broken, { date: utcDateTime(alerts.since) }),
+    );
+  }
+  if (security.unset.length > 0) {
+    lines.push(fillParts(t.unset, { names: security.unset.join(", ") }));
+  }
+  if (security.malformed.length > 0) {
+    lines.push(fillParts(t.malformed, { names: security.malformed.join(", ") }));
+  }
+  const drift = security.drift;
+  if (drift !== null) {
+    lines.push(
+      fillParts(t.roomDrift, {
+        date: utcDateTime(drift.since),
+        flags: drift.flags.map((f) => t.roomFlags[f]).join(", "),
+      }),
+    );
+  }
+  return lines.map((line) => <p role="status">{line}</p>);
 }
 
 export interface ProblemProps {

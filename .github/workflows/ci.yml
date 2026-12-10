@@ -45,6 +45,7 @@ jobs:
       JOIN_INSTALLATION_ID: ${{ vars.JOIN_INSTALLATION_ID }}
       GATE_APP_CLIENT_ID: ${{ vars.GATE_APP_CLIENT_ID }}
       MATRIX_HOMESERVER: ${{ vars.MATRIX_HOMESERVER }}
+      MATRIX_BOT_USER: ${{ vars.MATRIX_BOT_USER }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +59,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          for name in CLOUDFLARE_API_TOKEN PUBLIC_ORIGIN SIGN_IN_CLIENT_ID JOIN_APP_CLIENT_ID JOIN_INSTALLATION_ID GATE_APP_CLIENT_ID MATRIX_HOMESERVER; do
+          for name in CLOUDFLARE_API_TOKEN PUBLIC_ORIGIN SIGN_IN_CLIENT_ID JOIN_APP_CLIENT_ID JOIN_INSTALLATION_ID GATE_APP_CLIENT_ID MATRIX_HOMESERVER MATRIX_BOT_USER; do
             if [ -z "${!name}" ]; then echo "::error::$name is not set"; exit 1; fi
           done
       # A failing migration fails this step, so the new code never deploys.
@@ -77,5 +78,6 @@ jobs:
           --var "JOIN_INSTALLATION_ID:$JOIN_INSTALLATION_ID"
           --var "GATE_APP_CLIENT_ID:$GATE_APP_CLIENT_ID"
           --var "MATRIX_HOMESERVER:$MATRIX_HOMESERVER"
+          --var "MATRIX_BOT_USER:$MATRIX_BOT_USER"
       - name: Smoke test
         run: node scripts/smoke-test.mjs

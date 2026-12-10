@@ -8,6 +8,7 @@ import { pidActor, TIMERS_ACTOR } from "../src/lib/audit";
 import { LIFETIME_SECONDS } from "../src/lib/session";
 import { SETTINGS } from "../src/lib/settings";
 import { DAY_MS, HOUR_MS, utcDateTime } from "../src/lib/time";
+import { quietOrg } from "./check-fixtures";
 import {
   agreedToAll,
   agreeForm,
@@ -17,6 +18,7 @@ import {
   D1_STATEMENTS,
   d1With,
   escaped,
+  expectOnlyReads,
   get,
   getText,
   graceMs,
@@ -258,15 +260,15 @@ describe("the timers job", () => {
     expect((await membership())?.state).toBe("resign_required");
   });
 
-  it("runs from the worker within budget, calls nothing outside, and purges expired sessions", async () => {
+  it("runs from the worker within budget, calls only the security checks' reads, and purges expired sessions", async () => {
     await materialChange(Date.now() + WINDOW_MS, TIMERS_PER_RUN + 5);
     await sessionsExpiring({ old: Date.now() - HOUR_MS, live: Date.now() + HOUR_MS });
-    const github = mockFetch({});
+    const github = mockFetch(quietOrg());
     const { db, counts } = countingD1(env.DB);
     await runCron({ ...env, DB: db });
     // The jobs share the invocation's statements; each job's round trips are tested on its own.
     expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
-    expect(github).not.toHaveBeenCalled();
+    expectOnlyReads(github);
     expect(await count("audit_log")).toBe(TIMERS_PER_RUN);
     expect(await sessionIds()).toEqual(["live"]);
   });

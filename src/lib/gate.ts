@@ -25,6 +25,7 @@ import {
   type Variant,
 } from "./enforce";
 import {
+  type Account,
   type Clock,
   canWrite,
   gateInstallation,
@@ -72,11 +73,6 @@ export const ITEM_OUTCOMES = [
 ] as const;
 
 export type ItemOutcome = (typeof ITEM_OUTCOMES)[number];
-
-export interface Account {
-  id: number;
-  login: string;
-}
 
 /** An issue, pull request or discussion, as its event brings it. */
 export interface Item {
@@ -595,33 +591,19 @@ export function installationChange(event: string, p: Payload): InstallationChang
   };
 }
 
-/** A repo the gate keeps, with the installation action that last touched it. */
+/** A repo the gate keeps, with where the installation changes left it. */
 export interface StoredRepo {
   repo_id: number;
   full_name: string;
   installation_id: number;
-  last_action: InstallAction | null;
+  status: InstallStatus;
 }
 
-/**
- * Reads every stored repo with the newest installation change that names it. SQLite
- * takes the bare `action` from the row holding MAX(seq), so the whole history counts.
- */
+/** Reads every stored repo with its status, which install handling keeps (plan 3.25, 3.4). */
 export function storedRepos(db: D1Database): D1PreparedStatement {
   return db.prepare(
-    `SELECT r.repo_id, r.full_name, r.installation_id, h.action AS last_action
-     FROM gate_repos r LEFT JOIN (
-       SELECT j.value AS repo_id, json_extract(a.data, '$.action') AS action, MAX(a.seq)
-       FROM audit_log a, json_each(a.data, '$.repo_ids') j
-       WHERE a.action = 'gate.installation_changed' GROUP BY j.value
-     ) h ON h.repo_id = r.repo_id
-     ORDER BY r.full_name`,
+    "SELECT repo_id, full_name, installation_id, status FROM gate_repos ORDER BY full_name",
   );
-}
-
-/** Where a stored repo stands. Every stored repo came in with an add, so no history means installed. */
-export function statusOf(repo: StoredRepo): InstallStatus {
-  return repo.last_action === null ? "installed" : INSTALL_STATUS[repo.last_action];
 }
 
 const ADDS = new Set<InstallAction>(["created", "added"]);
@@ -640,13 +622,13 @@ function touched({ action, installationId, repos }: InstallationChange, stored: 
         .filter((r) =>
           // A repo already removed from the installation isn't part of it any more.
           repos === null
-            ? r.installation_id === installationId && statusOf(r) !== "removed"
+            ? r.installation_id === installationId && r.status !== "removed"
             : repos.some((n) => n.id === r.repo_id),
         )
         .map((r) => ({ id: r.repo_id, full_name: r.full_name }));
   return candidates.filter((r) => {
     const known = byId.get(r.id);
-    if (known === undefined || statusOf(known) !== INSTALL_STATUS[action]) return true;
+    if (known === undefined || known.status !== INSTALL_STATUS[action]) return true;
     return (
       ADDS.has(action) &&
       (known.installation_id !== installationId || known.full_name !== r.full_name)
@@ -718,6 +700,14 @@ function installationStatements(
           .bind(ts, ids, JSON.stringify(KINDS)),
       );
     }
+    // Where the change leaves its repos, in the same write as its audit row (plan 3.25, 3.4).
+    statements.push(
+      db
+        .prepare(
+          "UPDATE gate_repos SET status = ?, updated_at = ? WHERE repo_id IN (SELECT value FROM json_each(?))",
+        )
+        .bind(INSTALL_STATUS[change.action], ts, ids),
+    );
     if (TURNS_OFF.has(change.action)) {
       statements.push(
         db
