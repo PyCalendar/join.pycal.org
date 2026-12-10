@@ -1,18 +1,30 @@
 /// <reference types="vite/client" />
 import { createExecutionContext, env, waitOnExecutionContext } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { escapeToBuffer } from "hono/utils/html";
 import { expect, vi } from "vitest";
-import { CONTACT_EMAIL, type DocId, KINDS, type Kind, ORG, REQUIRED_DOCS } from "../src/config";
+import {
+  CONTACT_EMAIL,
+  type DocId,
+  KINDS,
+  type Kind,
+  ORG,
+  PATHS,
+  REQUIRED_DOCS,
+} from "../src/config";
 import { PLACEHOLDER } from "../src/copy";
+import { DIGEST_HOUR } from "../src/cron/alerts";
+import type { Env } from "../src/env";
 import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
 import { type OpKind, queueOp } from "../src/lib/enforce";
 import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
 import type { Alert } from "../src/lib/matrix";
-import { createSession } from "../src/lib/session";
-import { DAY_MS } from "../src/lib/time";
+import { resignDeadline } from "../src/lib/publishing";
+import { createSession, COOKIE as SESSION_COOKIE } from "../src/lib/session";
+import { SETTINGS, type SettingKey, settingRead } from "../src/lib/settings";
+import { pidRead, pidOf as subjectPid } from "../src/lib/subjects";
+import { DAY_MS, HOUR_MS } from "../src/lib/time";
 
 export const NOW = "2026-12-03T12:00:00Z";
 /** A time before anything in a test happened. */
@@ -26,13 +38,31 @@ export const ADMIN_ID = 7001;
 
 export const iso = (ms: number) => new Date(ms).toISOString();
 
-export function settingValue(key: string) {
-  return env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first("value");
+export function settingValue(key: SettingKey) {
+  return settingRead(env.DB, key).first<string | null>("value");
+}
+
+/** A setting that counts days, in milliseconds. */
+async function daysMs(key: SettingKey) {
+  return Number(await settingValue(key)) * DAY_MS;
 }
 
 /** How long grace lasts, from the `grace_days` setting. */
-export async function graceMs() {
-  return Number(await settingValue("grace_days")) * DAY_MS;
+export const graceMs = () => daysMs(SETTINGS.graceDays);
+
+/** The window to agree again, from the `resign_days` setting. */
+export const resignMs = () => daysMs(SETTINGS.resignDays);
+
+/** An offset from now that puts a deadline far enough back for grace to have ended. */
+export async function pastGrace() {
+  return -(await graceMs()) - HOUR_MS;
+}
+
+/** Sets a setting, adding it when it isn't there, as the owner would by hand. */
+export function setSetting(key: SettingKey, value: number | string) {
+  return env.DB.prepare(
+    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+  ).bind(key, String(value));
 }
 
 export function count(table: string) {
@@ -110,7 +140,7 @@ export function makeOpsDue(at: string) {
 export const matrixSent: Route = () => Response.json({ event_id: "$event" });
 
 /** The minute past each hour the cron runs, as wrangler.toml sets it. */
-const CRON_MINUTE = 17;
+export const CRON_MINUTE = 17;
 
 /** Today's cron run at `hour` UTC. */
 export function cronRunAt(hour: number): string {
@@ -118,6 +148,10 @@ export function cronRunAt(hour: number): string {
   d.setUTCHours(hour, CRON_MINUTE, 0, 0);
   return d.toISOString();
 }
+
+/** Today's cron run that sends the digest, and one that doesn't. */
+export const DIGEST_RUN = cronRunAt(DIGEST_HOUR);
+export const QUIET_RUN = cronRunAt((DIGEST_HOUR + 1) % 24);
 
 /** Queues `alerts`, raised now and already due. */
 export function queueDueAlerts(...alerts: Alert[]) {
@@ -128,8 +162,13 @@ export function queueDueAlerts(...alerts: Alert[]) {
 
 export type FetchSpy = ReturnType<typeof mockFetch>;
 
+/** Where an App mints a token for `installationId`. */
+export function tokenUrl(installationId: number | string) {
+  return `${API_BASE}/app/installations/${installationId}/access_tokens`;
+}
+
 /** Where PyCal Join asks for installation tokens. */
-export const APP_TOKEN_URL = `${API_BASE}/app/installations/${env.JOIN_INSTALLATION_ID}/access_tokens`;
+export const APP_TOKEN_URL = tokenUrl(env.JOIN_INSTALLATION_ID);
 
 /** An installation token that outlives every test, so the cache may keep it. */
 export const appToken: Route = () =>
@@ -138,16 +177,34 @@ export const appToken: Route = () =>
     { status: 201 },
   );
 
+/** GitHub minting PyCal Join's tokens. */
+export const JOIN_TOKEN: Record<string, Route> = { [`POST ${APP_TOKEN_URL}`]: appToken };
+
+/** GitHub, or the room, answering with `code` and no body. */
+export function status(code: number): Route {
+  return () => new Response(null, { status: code });
+}
+
 /** GitHub saying there is no such thing. */
-export const notFound: Route = () => new Response(null, { status: 404 });
+export const notFound = status(404);
+
+/** GitHub's org membership answer for someone in `state` with `role`. */
+export const orgMembership =
+  (state: string, role: string): Route =>
+  () =>
+    Response.json({ state, role });
 
 /** GitHub's org membership answer for an active owner. */
-export const activeOwner: Route = () => Response.json({ state: "active", role: "admin" });
+export const activeOwner = orgMembership("active", "admin");
 
-/** The two reads of the owner check for `githubId`: its login, then its org membership. */
-export function ownerCheck(githubId: number, membership: Route): Record<string, Route> {
+/**
+ * GitHub minting PyCal Join's token and answering the owner check for `githubId`: its
+ * login, then its org membership with `membership`.
+ */
+export function ownerAnswers(membership: Route, githubId = ADMIN_ID): Record<string, Route> {
   const login = `user-${githubId}`;
   return {
+    ...JOIN_TOKEN,
     [`GET ${API_BASE}/user/${githubId}`]: () => Response.json({ login }),
     [`GET ${API_BASE}/orgs/${ORG}/memberships/${login}`]: membership,
   };
@@ -201,21 +258,35 @@ export function countingD1(db: D1Database): { db: D1Database; counts: D1Counts }
     originals.set(proxy, statement);
     return proxy;
   };
-  const proxy = new Proxy(db, {
+  const proxy = d1With(db, {
+    prepare: (sql) => wrap(db.prepare(sql)),
+    batch: (statements) => {
+      counts.roundTrips++;
+      counts.statements += statements.length;
+      return db.batch(statements.map((s) => originals.get(s) ?? s));
+    },
+  });
+  return { db: proxy, counts };
+}
+
+/** `db` with `overrides` in place of its own methods, and everything else passed through. */
+export function d1With(
+  db: D1Database,
+  overrides: {
+    prepare?: (sql: string) => D1PreparedStatement;
+    batch?: (statements: D1PreparedStatement[]) => Promise<unknown>;
+  },
+): D1Database {
+  return new Proxy(db, {
     get(target, prop) {
-      if (prop === "prepare") return (sql: string) => wrap(target.prepare(sql));
-      if (prop === "batch") {
-        return (statements: D1PreparedStatement[]) => {
-          counts.roundTrips++;
-          counts.statements += statements.length;
-          return target.batch(statements.map((s) => originals.get(s) ?? s));
-        };
+      if (prop === "prepare" || prop === "batch") {
+        const override = overrides[prop];
+        if (override !== undefined) return override;
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === "function" ? value.bind(target) : value;
     },
   });
-  return { db: proxy, counts };
 }
 
 /** The requests fetched so far, in order. */
@@ -290,12 +361,12 @@ export async function insertDocVersion(
   version: number,
   { material = version === 1, deadline, projectsSha = null }: VersionColumns = {},
 ) {
-  const resignDays = Number(await settingValue("resign_days"));
+  const resignDays = Number(await settingValue(SETTINGS.resignDays));
   const due =
     deadline !== undefined
       ? deadline
       : material && version > 1
-        ? iso(Date.now() + resignDays * DAY_MS)
+        ? resignDeadline(new Date().toISOString(), resignDays)
         : null;
   const { meta } = await env.DB.prepare(
     `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
@@ -328,9 +399,14 @@ export function publishAll() {
   return Promise.all(REQUIRED_DOCS.map((doc) => publishVersion(doc)));
 }
 
+/** The cookie header for the `__Host-` cookie `name` holding `value`. */
+export function hostCookie(name: string, value: string) {
+  return `__Host-${name}=${value}`;
+}
+
 /** Gives `githubId` a session, as a finished sign-in would, and returns its cookie header. */
 export async function signIn(githubId: number) {
-  return `__Host-session=${await createSession(env.DB, githubId, new Date())}`;
+  return hostCookie(SESSION_COOKIE, await createSession(env.DB, githubId, new Date()));
 }
 
 /** Adds subject `id` (pid `p<id>`) for `githubId`, as if they had agreed before. */
@@ -361,8 +437,17 @@ export function addMembership(subjectId: number, state: string, reason: string |
   ).bind(subjectId, state, LONG_AGO, reason);
 }
 
-/** `people` people (subjects 1 to `people`) who agreed to versions `ids`, active since long ago. */
-export async function agreedPeople(ids: number[], people = 1) {
+/** A person who agreed before, now in `state`, with no signature on the current versions. */
+export function returning(state: string, reason: string | null) {
+  return env.DB.batch([addSubject(PERSON_ID), addMembership(1, state, reason)]);
+}
+
+/**
+ * Version 1 of everything, agreed by `people` people (subjects 1 to `people`), active
+ * since long ago. Returns the version ids.
+ */
+export async function agreedToAll(people = 1) {
+  const ids = await publishAll();
   const statements = [];
   for (let n = 1; n <= people; n++) {
     statements.push(
@@ -372,14 +457,25 @@ export async function agreedPeople(ids: number[], people = 1) {
     );
   }
   await env.DB.batch(statements);
+  return ids;
+}
+
+/** Publishes a material coc version 2 due at `deadline`, and returns its id. */
+export function materialCoc(deadline: number) {
+  return insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
 }
 
 /** Version 1 of everything agreed by `people`, then a material coc version 2 due at `deadline`. */
 export async function materialChange(deadline: number, people = 1) {
-  const ids = await publishAll();
-  await agreedPeople(ids, people);
-  const v2 = await insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
-  return { ids, v2 };
+  const ids = await agreedToAll(people);
+  return { ids, v2: await materialCoc(deadline) };
+}
+
+/** `githubId` agreed through /join, then the rules changed, due `offsetMs` from now. */
+export async function changeRules(githubId: number, offsetMs: number) {
+  const agreed = await agree(githubId);
+  await materialCoc(Date.now() + offsetMs);
+  return agreed;
 }
 
 /** Subject `subjectId`'s membership row. */
@@ -396,11 +492,11 @@ export function membership(subjectId = 1) {
     }>();
 }
 
-/** The pid of `githubId`'s subject. */
-export function pidOf(githubId: number) {
-  return env.DB.prepare("SELECT pid FROM subjects WHERE github_id = ?")
-    .bind(githubId)
-    .first<string>("pid");
+/** The pid of `githubId`'s subject, which the test expects to exist. */
+export async function pidOf(githubId: number): Promise<string> {
+  const pid = subjectPid(await pidRead(env.DB, githubId).all());
+  if (pid === null) throw new Error(`no subject for ${githubId}`);
+  return pid;
 }
 
 /** A copy string as a page renders it: text escaped, each slot's HTML as given. */
@@ -418,14 +514,30 @@ export const EMAIL_HTML = `<a href="mailto:${CONTACT_EMAIL}">${CONTACT_EMAIL}</a
 export async function agree(githubId: number) {
   const ids = await publishAll();
   const cookie = await signIn(githubId);
-  expect((await post("/join", agreeForm(ids), cookie)).status).toBe(303);
+  expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
   return { ids, cookie };
+}
+
+/** Runs the site's cron with `bindings`, as Cloudflare would. */
+export function runCron(bindings: Env = env) {
+  const controller: ScheduledController = { scheduledTime: 0, cron: "", noRetry() {} };
+  return worker.scheduled(controller, bindings);
 }
 
 /** The whole audit log in chain order. */
 export async function auditRows() {
   const { results } = await env.DB.prepare("SELECT * FROM audit_log ORDER BY seq").all<AuditRow>();
   return results;
+}
+
+/** The whole audit log in chain order, as entries with their data parsed. */
+export async function auditEntries() {
+  return (await auditRows()).map(({ actor, action, subject, data }) => ({
+    actor,
+    action,
+    subject,
+    data: JSON.parse(data),
+  }));
 }
 
 /** The outbox's ops of `kind` in queue order, payloads parsed. */
@@ -458,17 +570,58 @@ export function agreeForm(ids: number[], extra: [string, string][] = [["agree", 
   return [...ids.map((id): [string, string] => ["version", String(id)]), ...extra];
 }
 
-/** Sends a GET to the worker without following redirects. */
-export function get(path: string, cookie = "") {
-  return exports.default.fetch(`${ORIGIN}${path}`, { headers: { cookie }, redirect: "manual" });
+/** A GET of `path` on this site with `cookie`, not following redirects. */
+export function getRequest(path: string, cookie = "") {
+  return new Request(`${ORIGIN}${path}`, { headers: { cookie }, redirect: "manual" });
 }
 
-/** Posts a form to the worker from `origin` (this site by default) without following redirects. */
-export function post(path: string, form: [string, string][], cookie = "", origin = ORIGIN) {
-  return exports.default.fetch(`${ORIGIN}${path}`, {
+/** Sends a GET to the worker, with `bindings` over the test env, without following redirects. */
+export async function get(path: string, cookie = "", bindings: Partial<typeof env> = {}) {
+  return (await fetchCounted(getRequest(path, cookie), bindings)).res;
+}
+
+/** The body of the page a GET of `path` answers with. */
+export async function getText(path: string, cookie = "", bindings: Partial<typeof env> = {}) {
+  return (await get(path, cookie, bindings)).text();
+}
+
+/**
+ * Posts a form to the worker from `origin` (this site by default), with `bindings` over
+ * the test env, without following redirects.
+ */
+export async function post(
+  path: string,
+  form: [string, string][],
+  cookie = "",
+  origin = ORIGIN,
+  bindings: Partial<typeof env> = {},
+) {
+  const request = new Request(`${ORIGIN}${path}`, {
     method: "POST",
     body: new URLSearchParams(form),
     headers: { cookie, origin },
     redirect: "manual",
   });
+  return (await fetchCounted(request, bindings)).res;
+}
+
+/** A response's status and where it redirects to. */
+export function redirectOf(res: Response) {
+  return [res.status, res.headers.get("location")];
+}
+
+/** Where a signed-out person is sent to sign in, coming back to `next`. */
+export function signInUrl(next: string) {
+  return `${PATHS.login}?next=${next}`;
+}
+
+/** Checks `res` answered with `status` and a page showing `text`. */
+export async function expectPage(res: Response, status: number, text: string) {
+  expect(res.status).toBe(status);
+  expect(await res.text()).toContain(escaped(text));
+}
+
+/** The text of a copy template before its first placeholder. */
+export function copyLead(template: string) {
+  return template.split(PLACEHOLDER)[0] ?? "";
 }

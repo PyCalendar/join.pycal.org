@@ -1,8 +1,8 @@
 import { DOCS, ORG, REQUIRED_DOCS } from "../config";
 import type { Env } from "../env";
 import { fromBase64, toBase64url } from "./crypto";
-import { API_BASE, apiHeaders, call, GitHubError, type Step } from "./github";
-import { MINUTE_MS } from "./time";
+import { apiCall, GitHubError, type Step } from "./github";
+import { MINUTE_MS, SECOND_MS } from "./time";
 
 /** A GitHub App the Worker authenticates as, with its private key. */
 export interface GitHubApp {
@@ -86,29 +86,24 @@ export function repoMetadata(fullName: string): Scope {
 }
 
 /** The permissions PyCal Gate needs to close and lock each kind (plan 3.22, 2.1). */
-const ITEM_PERMISSIONS = ["issues", "pull_requests", "discussions"] as const;
+export const ITEM_PERMISSIONS = ["issues", "pull_requests", "discussions"] as const;
 
-/** Commenting on, closing and locking items in one repo. */
-export function itemWrites(fullName: string): Scope {
-  return {
-    repositories: [repoName(fullName)],
-    permissions: Object.fromEntries(ITEM_PERMISSIONS.map((p) => [p, "write"])),
-  };
-}
-
-/** Reading the newest items of `fullNames`, for the hourly safety pass. */
-export function itemReads(fullNames: string[]): Scope {
+/**
+ * Reading (the hourly safety pass) or writing (commenting on, closing and locking)
+ * the items of `fullNames`.
+ */
+export function itemScope(fullNames: string[], level: "read" | "write"): Scope {
   return {
     repositories: fullNames.map(repoName),
-    permissions: Object.fromEntries(ITEM_PERMISSIONS.map((p) => [p, "read"])),
+    permissions: Object.fromEntries(ITEM_PERMISSIONS.map((p) => [p, level])),
   };
 }
 
 // GitHub accepts a JWT up to 10 minutes ahead and recommends backdating iat by 60 seconds.
-const JWT_BACKDATE_SECONDS = 60;
-const JWT_LIFETIME_SECONDS = 9 * 60;
+export const JWT_BACKDATE_SECONDS = MINUTE_MS / SECOND_MS;
+export const JWT_LIFETIME_SECONDS = (9 * MINUTE_MS) / SECOND_MS;
 // A cached token is replaced this long before GitHub expires it.
-const TOKEN_MARGIN_MS = 5 * MINUTE_MS;
+export const TOKEN_MARGIN_MS = 5 * MINUTE_MS;
 const PKCS8 = /^-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE KEY-----\s*$/;
 
 /** How long a "not an owner" answer is reused (plan 3.16). */
@@ -151,13 +146,13 @@ function base64urlJson(value: object): string {
 }
 
 /** The JSON Web Token that authenticates as the App itself, signed RS256 with its private key. */
-export async function appJwt(app: GitHubApp, now: Date, cache: IsolateCache): Promise<string> {
+export async function appJwt(app: GitHubApp, { now, cache }: Clock): Promise<string> {
   let key = cache.keys.get(app.clientId);
   if (key === undefined) {
     key = importKey(app);
     cache.keys.set(app.clientId, key);
   }
-  const seconds = Math.floor(now.getTime() / 1000);
+  const seconds = Math.floor(now.getTime() / SECOND_MS);
   const unsigned = `${base64urlJson({ alg: "RS256", typ: "JWT" })}.${base64urlJson({
     iat: seconds - JWT_BACKDATE_SECONDS,
     exp: seconds + JWT_LIFETIME_SECONDS,
@@ -176,6 +171,11 @@ export interface Clock {
   cache: IsolateCache;
 }
 
+/** The Worker's clock at `now`, a date or an ISO timestamp, with the isolate's cache. */
+export function clockAt(now: Date | string = new Date()): Clock {
+  return { now: new Date(now), cache: isolateCache };
+}
+
 /**
  * An installation token limited to `scope`, from the cache while it has more than five
  * minutes left. The token is opaque: GitHub is changing its format, so nothing reads into it.
@@ -188,26 +188,31 @@ export async function installationToken(
   const key = `${app.installationId} ${JSON.stringify(scope)}`;
   const cached = cache.tokens.get(key);
   if (cached && cached.expiresAt - TOKEN_MARGIN_MS > now.getTime()) return cached.token;
-  const res = await call(
+  const res = await apiCall(
     "app-token",
-    `${API_BASE}/app/installations/${app.installationId}/access_tokens`,
-    {
-      method: "POST",
-      headers: apiHeaders(`Bearer ${await appJwt(app, now, cache)}`),
-      body: JSON.stringify(scope),
-    },
+    `/app/installations/${app.installationId}/access_tokens`,
+    await appJwt(app, { now, cache }),
+    { method: "POST", body: JSON.stringify(scope) },
   );
   const { token, expires_at } = await res.json<{ token: string; expires_at: string }>();
   cache.tokens.set(key, { token, expiresAt: Date.parse(expires_at) });
   return token;
 }
 
+/** A PyCal Gate token for `installationId`, limited to `scope`. */
+export function gateToken(
+  env: Env,
+  installationId: number,
+  scope: Scope,
+  clock: Clock,
+): Promise<string> {
+  return installationToken(gateInstallation(env, installationId), scope, clock);
+}
+
 /** GETs a GitHub API path for `step`; a 404 gives null, any other failure throws GitHubError. */
 async function getOrNull<T>(step: Step, path: string, bearer: string): Promise<T | null> {
   try {
-    return await (
-      await call(step, `${API_BASE}${path}`, { headers: apiHeaders(`Bearer ${bearer}`) })
-    ).json<T>();
+    return await (await apiCall(step, path, bearer)).json<T>();
   } catch (err) {
     if (err instanceof GitHubError && err.status === 404) return null;
     throw err;
@@ -281,7 +286,7 @@ export interface Repo {
  * App's own token (plan 3.22, 2.1). Throws GitHubError when GitHub can't answer.
  */
 export async function canAct(env: Env, installationId: number, clock: Clock): Promise<boolean> {
-  const jwt = await appJwt(gateApp(env), clock.now, clock.cache);
+  const jwt = await appJwt(gateApp(env), clock);
   const installation = await getOrNull<{ permissions: Record<string, string> }>(
     "gate",
     `/app/installations/${installationId}`,
@@ -291,7 +296,7 @@ export async function canAct(env: Env, installationId: number, clock: Clock): Pr
 }
 
 // The most repos one page lists. PyCal Gate is installed on selected project repos, far fewer.
-const PER_PAGE = 100;
+export const PER_PAGE = 100;
 
 /** PyCal Gate's installation on ORG as GitHub has it now. */
 export interface InstallationState {
@@ -308,7 +313,7 @@ export interface InstallationState {
  * turn off repos that are still installed.
  */
 export async function gateRepos(env: Env, clock: Clock): Promise<InstallationState | null> {
-  const jwt = await appJwt(gateApp(env), clock.now, clock.cache);
+  const jwt = await appJwt(gateApp(env), clock);
   const installation = await getOrNull<{ id: number; suspended_at: string | null }>(
     "gate",
     `/orgs/${ORG}/installation`,
@@ -318,12 +323,9 @@ export async function gateRepos(env: Env, clock: Clock): Promise<InstallationSta
   if (installation.suspended_at) {
     return { installationId: installation.id, suspended: true, repos: [] };
   }
-  const app = gateInstallation(env, installation.id);
-  const token = await installationToken(app, INSTALLED_REPOS, clock);
+  const token = await gateToken(env, installation.id, INSTALLED_REPOS, clock);
   const listed = await (
-    await call("gate", `${API_BASE}/installation/repositories?per_page=${PER_PAGE}`, {
-      headers: apiHeaders(`Bearer ${token}`),
-    })
+    await apiCall("gate", `/installation/repositories?per_page=${PER_PAGE}`, token)
   ).json<{ total_count: number; repositories: Repo[] }>();
   if (listed.total_count > listed.repositories.length) {
     throw new GitHubError("gate", `${listed.total_count} repos don't fit one page`);

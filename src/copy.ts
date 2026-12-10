@@ -188,7 +188,7 @@ export const copy = {
       removed: "removed",
     } satisfies Record<InstallAction, string>,
     digest: {
-      title: "Daily summary from join.pycal.org",
+      title: "Daily summary from join.pycal.org for {date} (UTC)",
       // Counts use the gate page's outcome names, and this for overrides.
       gate: "PyCal Gate yesterday:",
       nothingNew: "nothing new.",

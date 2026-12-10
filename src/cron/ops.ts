@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { agreementReads, agreementsOf, hasAgreed } from "../lib/agreement";
+import { rowsOf } from "../lib/d1";
 import {
   type CancelReason,
   type Claimed,
@@ -12,9 +13,9 @@ import {
   sendAction,
   settleOp,
 } from "../lib/enforce";
-import { type ItemRef, isGateable, itemKey, modeKey } from "../lib/gate";
+import { type ItemRef, isGateable, itemKey, modeKey, OVERRIDDEN } from "../lib/gate";
 import type { Clock } from "../lib/github-app";
-import { alert } from "../lib/matrix";
+import { alert, itemArgs } from "../lib/matrix";
 
 /** The checks each op must still pass before it's sent: what may have changed since it was queued. */
 function recheckReads(db: D1Database, actions: GateAction[], now: string) {
@@ -22,7 +23,7 @@ function recheckReads(db: D1Database, actions: GateAction[], now: string) {
     db.prepare("SELECT repo_id, kind FROM gate_modes WHERE mode = 'enforce'"),
     db
       .prepare(
-        `SELECT repo_id, kind, number FROM gate_items WHERE outcome = 'overridden'
+        `SELECT repo_id, kind, number FROM gate_items WHERE ${OVERRIDDEN}
          AND repo_id IN (SELECT value FROM json_each(?))`,
       )
       .bind(JSON.stringify(actions.map((a) => a.repo_id))),
@@ -42,8 +43,9 @@ function recheckReads(db: D1Database, actions: GateAction[], now: string) {
  * from who opened it. Three D1 round trips: the claim, the checks, and one write with
  * every result. Returns how many it sent.
  */
-export async function runOps(env: Env, now: string, clock: Clock): Promise<number> {
+export async function runOps(env: Env, clock: Clock): Promise<number> {
   const db = env.DB;
+  const now = clock.now.toISOString();
   const { results: claimed } = await claimDue(db, "gate_action", now, OPS_PER_RUN).all<Claimed>();
   if (claimed.length === 0) return 0;
   const ops = claimed.map((op) => ({ ...op, action: JSON.parse(op.payload) as GateAction }));
@@ -54,8 +56,8 @@ export async function runOps(env: Env, now: string, clock: Clock): Promise<numbe
       now,
     ),
   );
-  const enforced = new Set(((modes?.results ?? []) as unknown as ItemRef[]).map(modeKey));
-  const overridden = new Set(((overrides?.results ?? []) as unknown as ItemRef[]).map(itemKey));
+  const enforced = new Set(rowsOf<ItemRef>(modes).map(modeKey));
+  const overridden = new Set(rowsOf<ItemRef>(overrides).map(itemKey));
   const agreementOf = agreementsOf(people);
   const dropped = (a: GateAction): CancelReason | null => {
     // A repo that left the projects isn't gated any more (step 0a).
@@ -76,9 +78,7 @@ export async function runOps(env: Env, now: string, clock: Clock): Promise<numbe
     if (result.error !== null && isLastTry(op.attempts)) {
       const { full_name, kind, number } = op.action;
       const failed = alert("close_failed", {
-        repo: full_name,
-        kind,
-        number,
+        ...itemArgs(full_name, kind, number),
         attempts: op.attempts + 1,
       });
       // Before the settle, and only while the op is still queued: one cancelled while it

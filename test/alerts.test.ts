@@ -2,26 +2,37 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { itemUrl, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
-import { ALERTS_PER_RUN, DIGEST_HOUR, runAlerts } from "../src/cron/alerts";
+import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import {
   ALERT_BACKOFF_HOURS,
   type Alert,
   alert,
   alertEvent,
-  BROKEN_KEY,
   isAllowed,
+  itemArgs,
 } from "../src/lib/matrix";
-import { DAY_MS, HOUR_MS, MINUTE_MS, utcDay } from "../src/lib/time";
-import { AUTHOR, asOwner, OTHER_REPO, REPO, watch } from "./gate-fixtures";
+import { SETTINGS } from "../src/lib/settings";
+import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso, utcDate, utcDay } from "../src/lib/time";
+import {
+  AUTHOR,
+  addDaily,
+  asOwner,
+  ISSUE_ARGS,
+  OTHER_REPO,
+  REPO,
+  TRIES,
+  watch,
+} from "./gate-fixtures";
 import {
   ADMIN_ID,
   auditRows,
   calledRequests,
+  copyLead,
   countingD1,
-  cronRunAt,
+  DIGEST_RUN,
   escaped,
   type FetchSpy,
-  fetchCounted,
+  getText,
   insertDocVersion,
   iso,
   MATRIX,
@@ -32,20 +43,27 @@ import {
   mockFetch,
   ORIGIN,
   outbox,
+  post,
+  QUIET_RUN,
   queueDueAlerts,
   type Route,
+  setSetting,
   settingValue,
   signIn,
+  status,
 } from "./helpers";
-
-const QUIET = cronRunAt((DIGEST_HOUR + 1) % 24);
-const DIGEST = cronRunAt(DIGEST_HOUR);
 
 const alertOps = () => outbox("matrix_send");
 
-const brokenSince = () => settingValue(BROKEN_KEY);
+const brokenSince = () => settingValue(SETTINGS.matrixBrokenSince);
 
 const testAlert = () => alert("test", {});
+
+/** The alert arguments naming REPO's pr 7. */
+const PR_ARGS = itemArgs(REPO.full_name, "pr", 7);
+
+/** A close_failed alert's arguments for REPO's pr 7, failed on its last try. */
+const CLOSE_FAILED_ARGS = { ...PR_ARGS, attempts: TRIES };
 
 /** What the room was sent, as events. */
 async function sentEvents(spy: FetchSpy) {
@@ -67,8 +85,8 @@ async function onlySent(spy: FetchSpy) {
 
 describe("what an alert may carry", () => {
   const ok: [Alert["template"], Record<string, unknown>][] = [
-    ["close_failed", { repo: REPO.full_name, kind: "pr", number: 7, attempts: 6 }],
-    ["override", { repo: REPO.full_name, kind: "issue", number: 7 }],
+    ["close_failed", CLOSE_FAILED_ARGS],
+    ["override", ISSUE_ARGS],
     ["installation_lost", { action: "suspend", count: 2, repos: [REPO.full_name] }],
     ["installation_unknown", { repos: ["someone/elsewhere"] }],
     ["test", {}],
@@ -78,16 +96,12 @@ describe("what an alert may carry", () => {
   });
 
   const refused: [string, Alert["template"], Record<string, unknown>][] = [
-    ["a login", "override", { repo: AUTHOR.login, kind: "issue", number: 7 }],
-    ["a GitHub id where a name goes", "override", { repo: AUTHOR.id, kind: "issue", number: 7 }],
+    ["a login", "override", { ...ISSUE_ARGS, repo: AUTHOR.login }],
+    ["a GitHub id where a name goes", "override", { ...ISSUE_ARGS, repo: AUTHOR.id }],
     ["free text", "installation_lost", { action: "suspend", count: 1, repos: ["hi there"] }],
-    [
-      "a repo outside the projects",
-      "override",
-      { repo: "someone/elsewhere", kind: "issue", number: 7 },
-    ],
-    ["an extra field", "override", { repo: REPO.full_name, kind: "issue", number: 7, login: "x" }],
-    ["a missing field", "close_failed", { repo: REPO.full_name, kind: "pr", number: 7 }],
+    ["a repo outside the projects", "override", { ...ISSUE_ARGS, repo: "someone/elsewhere" }],
+    ["an extra field", "override", { ...ISSUE_ARGS, login: "x" }],
+    ["a missing field", "close_failed", PR_ARGS],
     ["an unknown action", "installation_added", { action: "hacked", count: 1, repos: [] }],
   ];
   it.each(refused)("refuses %s", (_, template, args) => {
@@ -98,7 +112,7 @@ describe("what an alert may carry", () => {
 
 describe("how alerts read", () => {
   it("pings the room for a close that failed for good, naming the item and nobody", () => {
-    const a = alert("close_failed", { repo: REPO.full_name, kind: "pr", number: 7, attempts: 6 });
+    const a = alert("close_failed", CLOSE_FAILED_ARGS);
     const event = alertEvent(a, ORIGIN);
     expect(event).toMatchObject({ msgtype: "m.text", "m.mentions": { room: true } });
     expect(event.body).toMatch(/^@room /);
@@ -107,10 +121,7 @@ describe("how alerts read", () => {
   });
 
   it("sends a quiet notice for an override, with no mentions", () => {
-    const event = alertEvent(
-      alert("override", { repo: REPO.full_name, kind: "issue", number: 7 }),
-      ORIGIN,
-    );
+    const event = alertEvent(alert("override", ISSUE_ARGS), ORIGIN);
     expect(event).toEqual({
       msgtype: "m.notice",
       body: fillText(copy.alerts.override, {
@@ -127,7 +138,7 @@ describe("sending alerts", () => {
     const alerts = Array.from({ length: ALERTS_PER_RUN + 1 }, testAlert);
     await queueDueAlerts(...alerts);
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
-    expect(await runAlerts(MATRIX_ENV, QUIET)).toBe(ALERTS_PER_RUN);
+    expect(await runAlerts(MATRIX_ENV, QUIET_RUN)).toBe(ALERTS_PER_RUN);
     const sent = await sentEvents(room);
     expect(sent.map((s) => s.url.split("/").pop())).toEqual(
       alerts.slice(0, ALERTS_PER_RUN).map((a) => `join-${a.key}`),
@@ -141,7 +152,7 @@ describe("sending alerts", () => {
   it("confirms a send the room accepted without saying its event id", async () => {
     await queueDueAlerts(testAlert());
     mockFetch({ [MATRIX_SEND]: () => new Response("") });
-    expect(await runAlerts(MATRIX_ENV, QUIET)).toBe(1);
+    expect(await runAlerts(MATRIX_ENV, QUIET_RUN)).toBe(1);
     expect(await alertOps()).toMatchObject([{ status: "confirmed", result_ref: null }]);
   });
 
@@ -152,7 +163,7 @@ describe("sending alerts", () => {
       [MATRIX_SEND]: () => Response.json({ retry_after_ms: wait }, { status: 429 }),
     });
     const before = Date.now();
-    await runAlerts(MATRIX_ENV, QUIET);
+    await runAlerts(MATRIX_ENV, QUIET_RUN);
     expect(room).toHaveBeenCalledTimes(1);
     const [first, second] = await alertOps();
     expect(first).toMatchObject({ status: "queued", attempts: 1, last_error: "HTTP 429" });
@@ -164,10 +175,10 @@ describe("sending alerts", () => {
 
   it("waits longer after each server error, then gives up", async () => {
     await queueDueAlerts(testAlert());
-    mockFetch({ [MATRIX_SEND]: () => new Response(null, { status: 502 }) });
+    mockFetch({ [MATRIX_SEND]: status(502) });
     for (const [i, hours] of [...ALERT_BACKOFF_HOURS, undefined].entries()) {
       await makeOpsDue(iso(0));
-      await runAlerts(MATRIX_ENV, QUIET);
+      await runAlerts(MATRIX_ENV, QUIET_RUN);
       const [op] = await alertOps();
       expect(op?.attempts).toBe(i + 1);
       if (hours === undefined) expect(op?.status).toBe("failed");
@@ -177,8 +188,8 @@ describe("sending alerts", () => {
 
   it("stops at a refused token, keeps the rest queued, and tries once at the digest hour", async () => {
     await queueDueAlerts(testAlert(), testAlert());
-    const refused = mockFetch({ [MATRIX_SEND]: () => new Response(null, { status: 401 }) });
-    expect(await runAlerts(MATRIX_ENV, QUIET)).toBe(0);
+    const refused = mockFetch({ [MATRIX_SEND]: status(401) });
+    expect(await runAlerts(MATRIX_ENV, QUIET_RUN)).toBe(0);
     expect(refused).toHaveBeenCalledTimes(1);
     expect(await brokenSince()).not.toBeNull();
     expect((await alertOps()).map((o) => [o.status, o.attempts])).toEqual([
@@ -189,12 +200,12 @@ describe("sending alerts", () => {
     // Broken: the next ordinary run sends nothing.
     await makeOpsDue(iso(0));
     const quiet = mockFetch({});
-    expect(await runAlerts(MATRIX_ENV, QUIET)).toBe(0);
+    expect(await runAlerts(MATRIX_ENV, QUIET_RUN)).toBe(0);
     expect(quiet).not.toHaveBeenCalled();
     vi.restoreAllMocks();
     // The digest hour tries one, and a success clears the banner.
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
-    expect(await runAlerts(MATRIX_ENV, DIGEST)).toBe(1);
+    expect(await runAlerts(MATRIX_ENV, DIGEST_RUN)).toBe(1);
     expect(room).toHaveBeenCalledTimes(1);
     expect(await brokenSince()).toBeNull();
   });
@@ -202,7 +213,7 @@ describe("sending alerts", () => {
   it("keeps alerts queued, queues no digest and calls nothing while Matrix isn't set up", async () => {
     await queueDueAlerts(testAlert());
     const github = mockFetch({});
-    for (const run of [QUIET, DIGEST]) expect(await runAlerts(env, run)).toBe(0);
+    for (const run of [QUIET_RUN, DIGEST_RUN]) expect(await runAlerts(env, run)).toBe(0);
     expect(github).not.toHaveBeenCalled();
     expect((await alertOps()).map((o) => [o.status, o.payload.template])).toEqual([
       ["queued", "test"],
@@ -215,10 +226,10 @@ describe("the daily digest", () => {
 
   it("is queued and sent only at DIGEST_HOUR, from one read", async () => {
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
-    await runAlerts(MATRIX_ENV, QUIET);
+    await runAlerts(MATRIX_ENV, QUIET_RUN);
     expect(await alertOps()).toEqual([]);
     const { db, counts } = countingD1(env.DB);
-    expect(await runAlerts({ ...MATRIX_ENV, DB: db }, DIGEST)).toBe(1);
+    expect(await runAlerts({ ...MATRIX_ENV, DB: db }, DIGEST_RUN)).toBe(1);
     // The read; the digest and the claim; the result.
     expect(counts.roundTrips).toBe(3);
     const event = await onlySent(room);
@@ -227,23 +238,22 @@ describe("the daily digest", () => {
     // Lines with nothing to count are left out.
     const { agreements, ops, honeypot } = copy.alerts.digest;
     for (const line of [agreements, ops, honeypot, copy.admin.projectsChanged]) {
-      expect(event.body).not.toContain(line.split("{")[0]);
+      expect(event.body).not.toContain(copyLead(line));
     }
   });
 
   it("counts yesterday's items per repo and kind, says when the project list changed, and counts bot traps", async () => {
     await watch();
-    const yesterday = utcDay(Date.parse(DIGEST) - DAY_MS);
+    const yesterday = utcDay(shiftIso(DIGEST_RUN, -DAY_MS));
     await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO gate_daily (day, repo_id, kind, subject, outcome, n) VALUES (?, ?, 'pr', 'item', 'observed', 3)",
-      ).bind(yesterday, REPO.id),
+      addDaily(yesterday, "pr", 3),
       env.DB.prepare("INSERT INTO honeypot_daily (day, hits) VALUES (?, 2)").bind(yesterday),
     ]);
     await insertDocVersion("contributor-terms", 1, { projectsSha: "stale" });
     const room = mockFetch({ [MATRIX_SEND]: matrixSent });
-    await runAlerts(MATRIX_ENV, DIGEST);
+    await runAlerts(MATRIX_ENV, DIGEST_RUN);
     const event = await onlySent(room);
+    expect(event.body).toContain(fillText(copy.alerts.digest.title, { date: utcDate(yesterday) }));
     expect(event.body).toContain(
       `${REPO.full_name}, ${copy.kinds.pr}: ${copy.gate.outcomes.observed} 3`,
     );
@@ -254,36 +264,24 @@ describe("the daily digest", () => {
 });
 
 describe("/admin/gate and alerts", () => {
-  /** An admin request to the Worker with `bindings`. */
-  async function asAdmin(path: string, bindings: object, method = "GET") {
-    const cookie = await signIn(ADMIN_ID);
-    const { res } = await fetchCounted(
-      new Request(`${ORIGIN}${path}`, {
-        method,
-        headers: { cookie, origin: ORIGIN },
-        redirect: "manual",
-      }),
-      bindings,
-    );
-    return res;
-  }
+  const testNotice = `${PATHS.gate}/test-alert`;
 
   beforeEach(() => watch());
 
   it("says when Matrix isn't set up, and refuses a test notice", async () => {
     asOwner();
-    expect(await (await asAdmin(PATHS.gate, {})).text()).toContain(escaped(copy.alerts.unset));
-    expect((await asAdmin(`${PATHS.gate}/test-alert`, {}, "POST")).status).toBe(409);
+    const cookie = await signIn(ADMIN_ID);
+    expect(await getText(PATHS.gate, cookie)).toContain(escaped(copy.alerts.unset));
+    expect((await post(testNotice, [], cookie)).status).toBe(409);
   });
 
   it("sends a test notice at once, audited, and a success clears the banner", async () => {
-    await env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, ?)")
-      .bind(BROKEN_KEY, iso(0))
-      .run();
+    await setSetting(SETTINGS.matrixBrokenSince, iso(0)).run();
     asOwner({ [MATRIX_SEND]: matrixSent as Route });
-    const page = await (await asAdmin(PATHS.gate, MATRIX)).text();
-    expect(page).toContain(escaped(copy.alerts.broken.split("{date}")[0] ?? ""));
-    const res = await asAdmin(`${PATHS.gate}/test-alert`, MATRIX, "POST");
+    const cookie = await signIn(ADMIN_ID);
+    const page = await getText(PATHS.gate, cookie, MATRIX);
+    expect(page).toContain(escaped(copyLead(copy.alerts.broken)));
+    const res = await post(testNotice, [], cookie, ORIGIN, MATRIX);
     expect(res.status).toBe(303);
     expect((await alertOps()).map((o) => [o.status, o.payload.template])).toEqual([
       ["confirmed", "test"],

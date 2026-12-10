@@ -2,10 +2,12 @@ import { isKind, itemUrl, type Kind, PATHS } from "../config";
 import { copy, fillText } from "../copy";
 import type { Env } from "../env";
 import type { Decision } from "./audit";
+import { firstOf } from "./d1";
 import { type Claimed, leaseEnd, type OpRef, queueOp, type Sent, settleOp } from "./enforce";
 import { type InstallAction, isGateable, OUTCOMES, type Outcome } from "./gate";
-import { ensureSubject, pidOf } from "./subjects";
-import { HOUR_MS } from "./time";
+import { SETTINGS, settingSql } from "./settings";
+import { actingSubject } from "./subjects";
+import { HOUR_MS, utcDate } from "./time";
 
 /** What each alert is about (plan 3.23 a). The test notice is the admin page's button. */
 type Template =
@@ -49,6 +51,7 @@ const anyRepo: Check = (v) => typeof v === "string" && /^[\w.-]+\/[\w.-]+$/.test
 const kind: Check = (v) => typeof v === "string" && isKind(v);
 const installAction: Check = (v) => typeof v === "string" && v in copy.alerts.actions;
 const flag: Check = (v) => typeof v === "boolean";
+const day: Check = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 const listOf =
   (check: Check): Check =>
   (v) =>
@@ -69,6 +72,22 @@ const digestRow: Check = (v) =>
 const INSTALLATION_ARGS = { action: installAction, count, repos: listOf(projectRepo) };
 const ITEM_ARGS = { repo: projectRepo, kind, number: count };
 
+/** The arguments naming an item, for the templates about one. */
+export function itemArgs(fullName: string, itemKind: Kind, number: number) {
+  return { repo: fullName, kind: itemKind, number };
+}
+
+/** The digest's plain counts, read and sent under the same names. */
+export const DIGEST_COUNTS = [
+  "resign_required",
+  "grace",
+  "lapsed",
+  "failed",
+  "queued",
+  "honeypot",
+] as const;
+export type DigestCounts = Record<(typeof DIGEST_COUNTS)[number], number>;
+
 const ARGS: Record<Template, Record<string, Check>> = {
   close_failed: { ...ITEM_ARGS, attempts: count },
   installation_lost: INSTALLATION_ARGS,
@@ -76,13 +95,9 @@ const ARGS: Record<Template, Record<string, Check>> = {
   installation_unknown: { repos: listOf(anyRepo) },
   override: ITEM_ARGS,
   digest: {
+    day,
     gate: listOf(digestRow),
-    resign_required: count,
-    grace: count,
-    lapsed: count,
-    failed: count,
-    queued: count,
-    honeypot: count,
+    ...Object.fromEntries(DIGEST_COUNTS.map((name) => [name, count])),
     projects_changed: flag,
   },
   test: {},
@@ -155,7 +170,7 @@ function digestText(x: Record<string, unknown>, admin: string): string {
     byItem.set(key, [...(byItem.get(key) ?? []), `${label} ${n}`]);
   }
   const lines = [
-    t.title,
+    fillText(t.title, { date: utcDate(x.day as string) }),
     byItem.size === 0
       ? `${t.gate} ${t.nothingNew}`
       : [t.gate, ...[...byItem].map(([item, counts]) => `${item}: ${counts.join(", ")}`)].join(
@@ -253,24 +268,24 @@ async function sendAlert(config: MatrixConfig, a: Alert, origin: string): Promis
   };
 }
 
-/** The settings row that says alerts stopped, and since when (plan 3.23 c). */
-export const BROKEN_KEY = "matrix_broken_since";
+/** When alerts stopped working, as `broken`, null while they work. */
+export const BROKEN_SQL = `${settingSql(SETTINGS.matrixBrokenSince)} AS broken`;
 
-/** When alerts stopped working, for a batch. */
+/** When alerts stopped working, for a batch: one row whose `broken` is null while they work. */
 export function brokenRead(db: D1Database): D1PreparedStatement {
-  return db.prepare("SELECT value AS broken FROM settings WHERE key = ?").bind(BROKEN_KEY);
+  return db.prepare(`SELECT ${BROKEN_SQL}`);
 }
 
 /** Records that alerts stopped, keeping when they first did. */
 function markBroken(db: D1Database, ts: string): D1PreparedStatement {
   return db
     .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING")
-    .bind(BROKEN_KEY, ts);
+    .bind(SETTINGS.matrixBrokenSince, ts);
 }
 
 /** Records that alerts work again. */
 function markWorking(db: D1Database): D1PreparedStatement {
-  return db.prepare("DELETE FROM settings WHERE key = ?").bind(BROKEN_KEY);
+  return db.prepare("DELETE FROM settings WHERE key = ?").bind(SETTINGS.matrixBrokenSince);
 }
 
 /** Why alerts aren't reaching the room, for the admin pages, or null when they are. */
@@ -278,8 +293,8 @@ export type AlertsTrouble = { kind: "unset" } | { kind: "broken"; since: string 
 
 export function alertsTrouble(env: Env, broken: D1Result | undefined): AlertsTrouble {
   if (matrixConfig(env) === null) return { kind: "unset" };
-  const since = (broken?.results[0] as { broken: string } | undefined)?.broken;
-  return since === undefined ? null : { kind: "broken", since };
+  const since = firstOf<{ broken: string | null }>(broken)?.broken ?? null;
+  return since === null ? null : { kind: "broken", since };
 }
 
 /** An alert op to send: how to find it, what it says, and how often it was tried. */
@@ -344,12 +359,12 @@ export async function decideTestAlert(
   ts: string,
   [pidResult]: D1Result[],
 ): Promise<Decision<null>> {
-  const { pid, statements } = await ensureSubject(db, githubId, pidOf(pidResult), ts);
+  const { actor, statements } = await actingSubject(db, githubId, pidResult, ts);
   return {
     result: null,
     change: {
       statements: [...statements, ...queueAlertsNow(db, [test], ts)],
-      entries: [{ actor: `pid:${pid}`, action: "matrix.test" }],
+      entries: [{ actor, action: "matrix.test" }],
     },
   };
 }

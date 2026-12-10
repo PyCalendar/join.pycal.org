@@ -7,31 +7,34 @@ import {
   type Clause,
   CONTACT_EMAIL,
   KINDS,
-  ORG,
   PATHS,
   PROJECTS,
   REQUIRED_DOCS,
 } from "../src/config";
 import { copy, fillText } from "../src/copy";
+import { SETTINGS } from "../src/lib/settings";
 import { utcDate, utcDateTime, utcDay } from "../src/lib/time";
+import { PUBLIC_CACHE } from "../src/routes/pages";
+import { INSTALLATION, REPO } from "./gate-fixtures";
 import {
   addGateRepo,
-  addMembership,
-  addSubject,
   agree,
   agreeForm,
   EMAIL_HTML,
   escaped,
   fetchCounted,
   get,
+  getRequest,
+  getText,
   mockFetch,
   NOW,
-  ORIGIN,
   PERSON_ID,
   post,
   publishAll,
   publishVersion,
   rendered,
+  returning,
+  setSetting,
   settingValue,
   signIn,
 } from "./helpers";
@@ -44,8 +47,8 @@ describe("home", () => {
     const body = await plain.text();
     expect(body).toMatch(/^<!DOCTYPE html><html lang="en">/);
     expect(body).toContain(escaped(copy.home.headline));
-    expect(body).toContain('href="/join"');
-    expect(await (await get("/", await signIn(1))).text()).toBe(body);
+    expect(body).toContain(`href="${PATHS.join}"`);
+    expect(await getText("/", await signIn(1))).toBe(body);
   });
 });
 
@@ -53,11 +56,11 @@ describe("status", () => {
   it("shows whether the person has agreed, and sign out", async () => {
     const ids = await publishAll();
     const cookie = await signIn(1);
-    const before = await (await get("/status", cookie)).text();
+    const before = await getText(PATHS.status, cookie);
     expect(before).toContain(escaped(copy.status.notAgreed));
-    expect(before).toContain('action="/logout"');
-    await post("/join", agreeForm(ids), cookie);
-    expect(await (await get("/status", cookie)).text()).toContain(escaped(copy.status.agreed));
+    expect(before).toContain(`action="${PATHS.logout}"`);
+    await post(PATHS.join, agreeForm(ids), cookie);
+    expect(await getText(PATHS.status, cookie)).toContain(escaped(copy.status.agreed));
   });
 
   it("lists the version of each document the person agreed to, linking it", async () => {
@@ -65,14 +68,14 @@ describe("status", () => {
     const signedAt = await env.DB.prepare("SELECT signed_at FROM signatures LIMIT 1").first<string>(
       "signed_at",
     );
-    const body = await (await get("/status", cookie)).text();
+    const body = await getText(PATHS.status, cookie);
     for (const doc of REQUIRED_DOCS) {
       const line = fillText(copy.status.signed, {
         doc: copy.docNames[doc],
         version: 1,
         date: utcDateTime(signedAt ?? ""),
       });
-      expect(body).toContain(`<a href="/agreements/${doc}/v/1">${escaped(line)}</a>`);
+      expect(body).toContain(`<a href="${agreementPath(doc, 1)}">${escaped(line)}</a>`);
     }
   });
 
@@ -81,10 +84,10 @@ describe("status", () => {
     ["removed", "conduct"],
   ])("asks a person in state %s to agree again", async (state, reason) => {
     await publishAll();
-    await env.DB.batch([addSubject(PERSON_ID), addMembership(1, state, reason)]);
-    const body = await (await get("/status", await signIn(PERSON_ID))).text();
+    await returning(state, reason);
+    const body = await getText(PATHS.status, await signIn(PERSON_ID));
     expect(body).toContain(escaped(copy.status.lapsed));
-    expect(body).toContain('href="/join"');
+    expect(body).toContain(`href="${PATHS.join}"`);
   });
 });
 
@@ -95,25 +98,31 @@ describe("public pages about the rules", () => {
     "%s is public, cacheable, one read at most, and asks GitHub nothing",
     async (path) => {
       const github = mockFetch({});
-      const { res, d1 } = await fetchCounted(new Request(`${ORIGIN}${path}`));
+      const { res, d1 } = await fetchCounted(getRequest(path));
       expect(res.status).toBe(200);
       expect(res.headers.getSetCookie()).toEqual([]);
-      expect(res.headers.get("cache-control")).toBe("public, max-age=300");
+      expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE);
       expect(d1.roundTrips).toBeLessThanOrEqual(path === PATHS.contact ? 0 : 1);
       expect(github).not.toHaveBeenCalled();
-      expect(await (await get(path, await signIn(PERSON_ID))).text()).toBe(await res.text());
+      expect(await getText(path, await signIn(PERSON_ID))).toBe(await res.text());
     },
   );
 
+  it.each(PUBLIC)("%s keeps nothing cacheable when it doesn't render", async (path) => {
+    const res = await post(path, []);
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBeNull();
+  });
+
   it("shows the days from the settings, as they are now", async () => {
-    await env.DB.prepare("UPDATE settings SET value = '45' WHERE key = 'resign_days'").run();
-    const body = await (await get(PATHS.rules)).text();
-    const grace = String(await settingValue("grace_days"));
+    await setSetting(SETTINGS.resignDays, 45).run();
+    const body = await getText(PATHS.rules);
+    const grace = String(await settingValue(SETTINGS.graceDays));
     expect(body).toContain(escaped(fillText(copy.rules.change, { resign: 45, grace })));
   });
 
   it("lists the documents, the bots and the dates the rules apply from", async () => {
-    const body = await (await get(PATHS.rules)).text();
+    const body = await getText(PATHS.rules);
     for (const doc of REQUIRED_DOCS) expect(body).toContain(`href="${agreementPath(doc)}"`);
     for (const bot of BOTS.default) expect(body).toContain(`<li>${bot.login}</li>`);
     expect(body).toContain(escaped(copy.rules.otherBots));
@@ -131,21 +140,19 @@ describe("public pages about the rules", () => {
   });
 
   it("lists a repo's own bots under that repo", async () => {
-    const repo = `${ORG}/icalendar`;
+    const repo = REPO.full_name;
     BOTS.perRepo[repo] = [{ id: 1, login: "example-app[bot]" }];
     try {
-      const { res } = await fetchCounted(new Request(`${ORIGIN}${PATHS.rules}`));
       const line = `${fillText(copy.rules.botsRepo, { repo })} example-app[bot]`;
-      expect(await res.text()).toContain(`<p>${escaped(line)}</p>`);
+      expect(await getText(PATHS.rules)).toContain(`<p>${escaped(line)}</p>`);
     } finally {
       delete BOTS.perRepo[repo];
     }
   });
 
   it("shows each project with its guide and each repo's mode per kind", async () => {
-    const repo = `${ORG}/icalendar`;
-    await addGateRepo({ id: 1, full_name: repo }, 1, { issue: "observe" });
-    const body = await (await get(PATHS.projects)).text();
+    await addGateRepo(REPO, INSTALLATION, { issue: "observe" });
+    const body = await getText(PATHS.projects);
     for (const p of PROJECTS) {
       expect(body).toContain(`<h2>${p.name}</h2>`);
       expect(body).toContain(`href="${p.guide}"`);
@@ -164,15 +171,15 @@ describe("public pages about the rules", () => {
   });
 
   it("gives the address to write to", async () => {
-    const body = await (await get(PATHS.contact)).text();
+    const body = await getText(PATHS.contact);
     expect(body).toContain(rendered(copy.contact.text, { email: EMAIL_HTML }));
   });
 
-  it.each(["/", PATHS.rules, PATHS.projects, PATHS.contact, "/agreements/coc/v/1"])(
+  it.each(["/", PATHS.rules, PATHS.projects, PATHS.contact, agreementPath("coc", 1)])(
     "%s links the rules, the projects and the contact page in its footer",
     async (path) => {
       await publishVersion("coc");
-      const body = await (await get(path)).text();
+      const body = await getText(path);
       const footer = body.match(/<footer>[\s\S]*<\/footer>/)?.[0] ?? "";
       for (const href of [PATHS.rules, PATHS.projects, PATHS.contact, `mailto:${CONTACT_EMAIL}`]) {
         expect(footer).toContain(`href="${href}"`);
@@ -185,20 +192,20 @@ describe("agreement pages", () => {
   it("serve the stored snapshot of the newest or a given version", async () => {
     await publishVersion("coc", 1);
     await publishVersion("coc", 2);
-    const latest = await get("/agreements/coc");
+    const latest = await get(agreementPath("coc"));
     expect(latest.headers.getSetCookie()).toEqual([]);
     const body = await latest.text();
     expect(body).toContain("<p>coc v2</p>");
     expect(body).toContain(fillText(copy.version, { version: 2, date: utcDay(NOW) }));
-    expect(await (await get("/agreements/coc/v/1")).text()).toContain("<p>coc v1</p>");
+    expect(await getText(agreementPath("coc", 1))).toContain("<p>coc v1</p>");
   });
 
   it.each([
-    "/agreements/coc",
-    "/agreements/membership-terms",
-    "/agreements/ai-policy/v/2",
-    "/agreements/ai-policy/v/0",
-    "/agreements/ai-policy/v/01",
+    agreementPath("coc"),
+    agreementPath("membership-terms"),
+    agreementPath("ai-policy", 2),
+    agreementPath("ai-policy", 0),
+    agreementPath("ai-policy", "01"),
   ])("answer 404 for %s", async (path) => {
     await publishVersion("ai-policy");
     expect((await get(path)).status).toBe(404);

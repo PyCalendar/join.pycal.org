@@ -1,6 +1,6 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
-import { CONTACT_EMAIL, PATHS } from "../config";
+import { agreementPath, CONTACT_EMAIL, type DocId, PATHS } from "../config";
 import { copy, PLACEHOLDER } from "../copy";
 import type { AlertsTrouble } from "../lib/matrix";
 import { utcDateTime, utcDay } from "../lib/time";
@@ -36,6 +36,27 @@ export function page(title: string, body: Child) {
       </body>
     </html>
   )}`;
+}
+
+/** A link to `doc`, or to its `version`, named for it unless `text` says otherwise. */
+export function docLink(doc: DocId, version?: number, text: Child = copy.docNames[doc]) {
+  return <a href={agreementPath(doc, version)}>{text}</a>;
+}
+
+/** A page whose heading is its `title`. */
+export function titledPage(title: string, body: Child) {
+  return page(
+    title,
+    <>
+      <h1>{title}</h1>
+      {body}
+    </>,
+  );
+}
+
+/** A page that says only `message`, under `title`. */
+export function messagePage(title: string, message: Child) {
+  return page(title, <p>{message}</p>);
 }
 
 /**

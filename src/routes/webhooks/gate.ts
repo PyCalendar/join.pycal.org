@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { PATHS } from "../../config";
 import type { Env } from "../../env";
+import { GITHUB_ACTOR } from "../../lib/audit";
 import { verifyHmacSha256Hex } from "../../lib/crypto";
 import { sendQueued } from "../../lib/enforce";
 import {
@@ -14,7 +15,7 @@ import {
   recordInstallations,
 } from "../../lib/gate";
 import { GitHubError } from "../../lib/github";
-import { isolateCache } from "../../lib/github-app";
+import { clockAt } from "../../lib/github-app";
 import { sendAlertsNow } from "../../lib/matrix";
 
 export const gateWebhook = new Hono<{ Bindings: Env }>();
@@ -80,7 +81,7 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
   const db = c.env.DB;
   const now = new Date();
   const d: Delivery = { id, ts: now.toISOString(), bytes: body.byteLength };
-  const clock = { now, cache: isolateCache };
+  const clock = clockAt(now);
   try {
     if (items !== null) {
       // GitHub shows a failed delivery and can send it again, so nothing is written on a failure.
@@ -93,7 +94,7 @@ gateWebhook.all(PATHS.gateWebhook, async (c) => {
     } else if (install !== null) {
       // Recorded in the same write as the change, so a redelivery never records it twice.
       const record = deliveryStatements(db, d);
-      const alerts = await recordInstallations(db, d.ts, "github", () => [install], record);
+      const alerts = await recordInstallations(db, d.ts, GITHUB_ACTOR, () => [install], record);
       c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
     }
   } catch (err) {

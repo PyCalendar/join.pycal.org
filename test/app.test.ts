@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PATHS } from "../src/config";
 import { count, get, post, signIn } from "./helpers";
 
 describe("worker", () => {
@@ -15,7 +16,7 @@ describe("worker", () => {
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
   });
 
-  it.each(["/logout", "/join"])("refuses a cross-site post to %s", async (path) => {
+  it.each([PATHS.logout, PATHS.join])("refuses a cross-site post to %s", async (path) => {
     const res = await post(path, [["agree", "yes"]], await signIn(1), "https://evil.example");
     expect(res.status).toBe(403);
     expect(await count("sessions")).toBe(1);

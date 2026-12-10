@@ -1,4 +1,6 @@
+import { pidActor } from "./audit";
 import { hmacSha256Hex } from "./crypto";
+import { firstOf } from "./d1";
 
 // The HMAC label that turns a person's key into their pid (schema comment on subjects.pid).
 const PID_LABEL = "pid-v1";
@@ -10,7 +12,7 @@ export function pidRead(db: D1Database, githubId: number): D1PreparedStatement {
 
 /** The pid `pidRead` found, or null when the person has no subject. */
 export function pidOf(result: D1Result | undefined): string | null {
-  return (result?.results[0] as { pid: string } | undefined)?.pid ?? null;
+  return firstOf<{ pid: string }>(result)?.pid ?? null;
 }
 
 /**
@@ -32,4 +34,18 @@ export async function ensureSubject(
     .prepare("INSERT INTO subjects (github_id, user_key, pid, created_at) VALUES (?, ?, ?, ?)")
     .bind(githubId, userKey, created, ts);
   return { pid: created, statements: [statement] };
+}
+
+/**
+ * The person `githubId` acting, from the `pidRead` result of the caller's read batch:
+ * their pid, their audit actor, and the statement creating their subject if they have none.
+ */
+export async function actingSubject(
+  db: D1Database,
+  githubId: number,
+  pidResult: D1Result | undefined,
+  ts: string,
+): Promise<{ pid: string; actor: string; statements: D1PreparedStatement[] }> {
+  const { pid, statements } = await ensureSubject(db, githubId, pidOf(pidResult), ts);
+  return { pid, actor: pidActor(pid), statements };
 }

@@ -3,24 +3,28 @@ import { isKind, itemUrl, KINDS, PATHS } from "../../config";
 import { copy } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
+import { rowOf, rowsOf } from "../../lib/d1";
 import { cancelReason, decideRetry, type EndedOp, opsReads, retryReads } from "../../lib/enforce";
 import {
   decideMode,
+  GATE_APP,
+  ITEM_COUNTS,
   isMode,
   MODES,
   modeReads,
   OUTCOMES,
+  OVERRIDDEN,
   recordInstallations,
   refreshChanges,
   type StoredRepo,
   statusOf,
   storedRepos,
 } from "../../lib/gate";
-import { canAct, gateRepos, isolateCache } from "../../lib/github-app";
+import { canAct, clockAt, gateRepos } from "../../lib/github-app";
 import { alert, decideTestAlert, matrixConfig, sendAlertsNow } from "../../lib/matrix";
 import { pidRead } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
-import { AlertsBanner, fill, Problem, page } from "../../views/Layout";
+import { AlertsBanner, fill, Problem, page, titledPage } from "../../views/Layout";
 
 export const gate = new Hono<Admin>();
 
@@ -56,20 +60,20 @@ function pageReads(db: D1Database, today: string, since: string) {
       .prepare(
         `SELECT repo_id, kind, outcome, SUM(n) AS week,
            SUM(CASE WHEN day = ? THEN n ELSE 0 END) AS today
-         FROM gate_daily WHERE subject = 'item' AND day >= ? GROUP BY repo_id, kind, outcome`,
+         FROM gate_daily WHERE ${ITEM_COUNTS} AND day >= ? GROUP BY repo_id, kind, outcome`,
       )
       .bind(today, since),
     db
       .prepare(
         `SELECT COALESCE(SUM(events), 0) AS events, COALESCE(MAX(max_bytes), 0) AS bytes
-         FROM webhook_daily WHERE app = 'gate' AND day >= ?`,
+         FROM webhook_daily WHERE app = '${GATE_APP}' AND day >= ?`,
       )
       .bind(since),
     // Items count by the day the gate first saw them, which is when they were opened.
     db
       .prepare(
         `SELECT repo_id, kind, COUNT(*) AS count FROM gate_items
-         WHERE outcome = 'overridden' AND seen_at >= ? GROUP BY repo_id, kind`,
+         WHERE ${OVERRIDDEN} AND seen_at >= ? GROUP BY repo_id, kind`,
       )
       .bind(since),
     ...opsReads(db),
@@ -79,6 +83,11 @@ function pageReads(db: D1Database, today: string, since: string) {
 /** A link to an op's item on GitHub. */
 function opItem(op: EndedOp) {
   return <a href={itemUrl(op.full_name, op.kind, op.number)}>{`${op.full_name}#${op.number}`}</a>;
+}
+
+/** Back to the gate page after a change. */
+function backToGate(c: Context<Admin>) {
+  return c.redirect(PATHS.gate, 303);
 }
 
 function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
@@ -103,25 +112,24 @@ gate.get(PATHS.gate, async (c) => {
   const [stored, modes, counts, deliveries, overrides, queue, ended] = await c.env.DB.batch(
     pageReads(c.env.DB, today, since),
   );
-  const rows = (modes?.results ?? []) as unknown as ModeRow[];
-  const tally = (counts?.results ?? []) as unknown as CountRow[];
-  const sent = deliveries?.results[0] as { events: number; bytes: number };
-  const overridden = (overrides?.results ?? []) as unknown as OverrideRow[];
-  const waiting = queue?.results[0] as { count: number; oldest: string | null };
-  const done = (ended?.results ?? []) as unknown as EndedOp[];
+  const rows = rowsOf<ModeRow>(modes);
+  const tally = rowsOf<CountRow>(counts);
+  const sent = rowOf<{ events: number; bytes: number }>(deliveries);
+  const overridden = rowsOf<OverrideRow>(overrides);
+  const waiting = rowOf<{ count: number; oldest: string | null }>(queue);
+  const done = rowsOf<EndedOp>(ended);
   const failed = done.filter((op) => cancelReason(op.last_error) === null);
   const cancelled = done.filter((op) => cancelReason(op.last_error) !== null);
   const lastDay = new Date(now - DAY_MS).toISOString();
-  const repos = ((stored?.results ?? []) as unknown as StoredRepo[]).map((r) => ({
+  const repos = rowsOf<StoredRepo>(stored).map((r) => ({
     id: r.repo_id,
     name: r.full_name,
     status: statusOf(r),
   }));
   return c.html(
-    page(
+    titledPage(
       copy.gate.title,
       <>
-        <h1>{copy.gate.title}</h1>
         <AlertsBanner trouble={c.var.alertsTrouble} />
         <p>{copy.gate.intro}</p>
         {repos.some((r) => r.status !== "installed") && (
@@ -248,12 +256,12 @@ gate.post(`${PATHS.gate}/mode`, async (c) => {
   const ts = now.toISOString();
   const req = { repoId, kind, mode, githubId: c.var.githubId, ts };
   const outcome = await withAudit(db, ts, modeReads(db, req), (results) =>
-    decideMode(db, req, results, (id) => canAct(c.env, id, { now, cache: isolateCache })),
+    decideMode(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
   );
   if (outcome === "missing") return c.notFound();
   if (outcome === "not-gateable") return refused(c, copy.gate.notGateable);
   if (outcome === "no-write") return refused(c, copy.gate.enforceRefused, 409);
-  return c.redirect(PATHS.gate, 303);
+  return backToGate(c);
 });
 
 // Gives a close that failed on GitHub one more try, sent by the next hourly run.
@@ -265,13 +273,13 @@ gate.post(`${PATHS.gate}/retry`, async (c) => {
   const queued = await withAudit(db, ts, retryReads(db, id, c.var.githubId), (results) =>
     decideRetry(db, id, c.var.githubId, ts, results),
   );
-  return queued ? c.redirect(PATHS.gate, 303) : c.notFound();
+  return queued ? backToGate(c) : c.notFound();
 });
 
 // Catches up with installation events GitHub couldn't deliver.
 gate.post(`${PATHS.gate}/refresh`, async (c) => {
   const now = new Date();
-  const found = await gateRepos(c.env, { now, cache: isolateCache });
+  const found = await gateRepos(c.env, clockAt(now));
   if (found === null) return refused(c, copy.gate.notInstalled);
   const alerts = await recordInstallations(
     c.env.DB,
@@ -280,7 +288,7 @@ gate.post(`${PATHS.gate}/refresh`, async (c) => {
     (stored) => refreshChanges(found, stored),
   );
   c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
-  return c.redirect(PATHS.gate, 303);
+  return backToGate(c);
 });
 
 // Sends a test notice to the room straight away, audited as `matrix.test` (plan 3.23 c).
@@ -294,5 +302,5 @@ gate.post(`${PATHS.gate}/test-alert`, async (c) => {
     decideTestAlert(db, c.var.githubId, test, ts, results),
   );
   await sendAlertsNow(c.env, [test]);
-  return c.redirect(PATHS.gate, 303);
+  return backToGate(c);
 });

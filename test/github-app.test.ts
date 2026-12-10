@@ -1,6 +1,5 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { ORG } from "../src/config";
 import { fromBase64 } from "../src/lib/crypto";
 import { API_BASE, GitHubError } from "../src/lib/github";
 import {
@@ -11,23 +10,30 @@ import {
   IsolateCache,
   installationToken,
   isOrgOwner,
+  JWT_BACKDATE_SECONDS,
+  JWT_LIFETIME_SECONDS,
   joinApp,
   MEMBERSHIP_READS,
   NOT_OWNER_MAX,
   NOT_OWNER_MS,
   repoMetadata,
   type Scope,
+  TOKEN_MARGIN_MS,
 } from "../src/lib/github-app";
+import { SECOND_MS } from "../src/lib/time";
+import { REPO } from "./gate-fixtures";
 import {
   ADMIN_ID,
   APP_TOKEN_URL,
   activeOwner,
-  appToken,
   calledUrls,
+  JOIN_TOKEN,
   mockFetch,
   notFound,
-  ownerCheck,
+  orgMembership,
+  ownerAnswers,
   type Route,
+  status,
 } from "./helpers";
 
 const app = joinApp(env);
@@ -57,19 +63,19 @@ async function verifiedClaims(jwt: string, publicKeyPem: string) {
 
 describe("App authentication", () => {
   it("signs an RS256 JWT that the App's public key verifies", async () => {
-    const seconds = AT.getTime() / 1000;
-    const jwt = await appJwt(app, AT, new IsolateCache());
+    const seconds = AT.getTime() / SECOND_MS;
+    const jwt = await appJwt(app, { now: AT, cache: new IsolateCache() });
     expect(await verifiedClaims(jwt, env.TEST_JOIN_APP_PUBLIC_KEY)).toEqual({
-      iat: seconds - 60,
-      exp: seconds + 540,
+      iat: seconds - JWT_BACKDATE_SECONDS,
+      exp: seconds + JWT_LIFETIME_SECONDS,
       iss: env.JOIN_APP_CLIENT_ID,
     });
   });
 
   it("keeps each App's key apart in one cache", async () => {
     const cache = new IsolateCache();
-    await appJwt(app, AT, cache);
-    const jwt = await appJwt(gateApp(env), AT, cache);
+    await appJwt(app, { now: AT, cache });
+    const jwt = await appJwt(gateApp(env), { now: AT, cache });
     expect(await verifiedClaims(jwt, env.TEST_GATE_APP_PUBLIC_KEY)).toMatchObject({
       iss: env.GATE_APP_CLIENT_ID,
     });
@@ -80,7 +86,7 @@ describe("App authentication", () => {
     ["GATE_APP_PRIVATE_KEY", gateApp(env)],
   ])("refuses %s as GitHub hands it out, before it's converted to PKCS#8", async (name, key) => {
     const pkcs1 = { ...key, privateKeyPem: key.privateKeyPem.replace(/ PRIVATE/g, " RSA PRIVATE") };
-    await expect(appJwt(pkcs1, AT, new IsolateCache())).rejects.toThrow(
+    await expect(appJwt(pkcs1, { now: AT, cache: new IsolateCache() })).rejects.toThrow(
       `${name} must be a PKCS#8 PEM; convert GitHub's key with \`openssl pkcs8 -topk8 -nocrypt\``,
     );
   });
@@ -101,29 +107,31 @@ describe("App authentication", () => {
     });
     expect(MEMBERSHIP_READS).toEqual({ permissions: { members: "read" } });
     expect(INSTALLED_REPOS).toEqual({ permissions: { metadata: "read" } });
-    expect(repoMetadata(`${ORG}/icalendar`)).toEqual({
+    expect(repoMetadata(REPO.full_name)).toEqual({
       repositories: ["icalendar"],
       permissions: { metadata: "read" },
     });
   });
 
-  it("keeps a token per scope until five minutes before it expires", async () => {
+  it("keeps a token per scope until TOKEN_MARGIN_MS before it expires", async () => {
     const asked: [Scope, string][] = [];
+    const expires = new Date("2026-12-09T01:00:00Z");
     mockFetch({
       [`POST ${APP_TOKEN_URL}`]: async (req) => {
         asked.push([await req.json(), req.headers.get("authorization") ?? ""]);
         return Response.json(
-          { token: `t${asked.length}`, expires_at: "2026-12-09T01:00:00Z" },
+          { token: `t${asked.length}`, expires_at: expires.toISOString() },
           { status: 201 },
         );
       },
     });
     const cache = new IsolateCache();
-    const at = (time: string) => ({ now: new Date(`2026-12-09T${time}Z`), cache });
-    expect(await installationToken(app, AGREEMENT_SOURCES, at("00:00:00"))).toBe("t1");
-    expect(await installationToken(app, AGREEMENT_SOURCES, at("00:54:59"))).toBe("t1");
-    expect(await installationToken(app, MEMBERSHIP_READS, at("00:00:00"))).toBe("t2");
-    expect(await installationToken(app, AGREEMENT_SOURCES, at("00:55:00"))).toBe("t3");
+    const at = (ms: number) => ({ now: new Date(ms), cache });
+    const renewAt = expires.getTime() - TOKEN_MARGIN_MS;
+    expect(await installationToken(app, AGREEMENT_SOURCES, at(AT.getTime()))).toBe("t1");
+    expect(await installationToken(app, AGREEMENT_SOURCES, at(renewAt - SECOND_MS))).toBe("t1");
+    expect(await installationToken(app, MEMBERSHIP_READS, at(AT.getTime()))).toBe("t2");
+    expect(await installationToken(app, AGREEMENT_SOURCES, at(renewAt))).toBe("t3");
     expect(asked.map(([scope]) => scope)).toEqual([
       AGREEMENT_SOURCES,
       MEMBERSHIP_READS,
@@ -136,25 +144,20 @@ describe("App authentication", () => {
 
 describe("owner check", () => {
   const clock = () => ({ now: AT, cache: new IsolateCache() });
-  const membership =
-    (state: string, role: string): Route =>
-    () =>
-      Response.json({ state, role });
-
   it.each([
     ["an active owner", activeOwner, true],
-    ["an invited owner", membership("pending", "admin"), false],
-    ["a member", membership("active", "member"), false],
-    ["a billing manager", membership("active", "billing_manager"), false],
+    ["an invited owner", orgMembership("pending", "admin"), false],
+    ["a member", orgMembership("active", "member"), false],
+    ["a billing manager", orgMembership("active", "billing_manager"), false],
     ["outside the org", notFound, false],
   ])("answers for %s", async (_, answer, owner) => {
-    mockFetch({ [`POST ${APP_TOKEN_URL}`]: appToken, ...ownerCheck(ADMIN_ID, answer) });
+    mockFetch(ownerAnswers(answer));
     expect(await isOrgOwner(app, ADMIN_ID, clock())).toBe(owner);
   });
 
   it("says no to an account GitHub doesn't know, without asking about the org", async () => {
     const github = mockFetch({
-      [`POST ${APP_TOKEN_URL}`]: appToken,
+      ...JOIN_TOKEN,
       [`GET ${API_BASE}/user/${ADMIN_ID}`]: notFound,
     });
     expect(await isOrgOwner(app, ADMIN_ID, clock())).toBe(false);
@@ -162,10 +165,7 @@ describe("owner check", () => {
   });
 
   it("throws when GitHub can't answer, so an outage never reads as no", async () => {
-    mockFetch({
-      [`POST ${APP_TOKEN_URL}`]: appToken,
-      ...ownerCheck(ADMIN_ID, () => new Response(null, { status: 503 })),
-    });
+    mockFetch(ownerAnswers(status(503)));
     const { cache } = clock();
     await expect(isOrgOwner(app, ADMIN_ID, { now: AT, cache })).rejects.toBeInstanceOf(GitHubError);
     expect(cache.notOwner.size).toBe(0);
@@ -173,10 +173,7 @@ describe("owner check", () => {
 
   /** Asks about ADMIN_ID at each time, milliseconds after AT, and returns how often GitHub was asked. */
   async function membershipLookups(answer: Route, offsets: number[]) {
-    const github = mockFetch({
-      [`POST ${APP_TOKEN_URL}`]: appToken,
-      ...ownerCheck(ADMIN_ID, answer),
-    });
+    const github = mockFetch(ownerAnswers(answer));
     const { cache } = clock();
     for (const ms of offsets) {
       await isOrgOwner(app, ADMIN_ID, { now: new Date(AT.getTime() + ms), cache });
@@ -193,10 +190,7 @@ describe("owner check", () => {
   });
 
   it("forgets the oldest no once it is full", async () => {
-    mockFetch({
-      [`POST ${APP_TOKEN_URL}`]: appToken,
-      ...ownerCheck(ADMIN_ID, membership("active", "member")),
-    });
+    mockFetch(ownerAnswers(orgMembership("active", "member")));
     const { cache } = clock();
     const later = AT.getTime() + NOT_OWNER_MS;
     for (let id = 1; id <= NOT_OWNER_MAX; id++) cache.notOwner.set(id, later);

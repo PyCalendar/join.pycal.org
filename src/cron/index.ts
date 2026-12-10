@@ -1,6 +1,6 @@
 import type { Env } from "../env";
 import { purgeGate } from "../lib/enforce";
-import { isolateCache } from "../lib/github-app";
+import { clockAt } from "../lib/github-app";
 import { purgeSessions } from "../lib/session";
 import { runAlerts } from "./alerts";
 import { runOps } from "./ops";
@@ -20,13 +20,13 @@ import { runTimers } from "./timers";
 export async function scheduled(_controller: ScheduledController, env: Env): Promise<void> {
   const date = new Date();
   const now = date.toISOString();
-  const clock = { now: date, cache: isolateCache };
+  const clock = clockAt(date);
   const jobs = [
     () => purgeSessions(env.DB, now),
     () => purgeGate(env.DB, now),
-    () => runSafety(env, now, clock),
+    () => runSafety(env, clock),
     () => runTimers(env.DB, now),
-    () => runOps(env, now, clock),
+    () => runOps(env, clock),
     () => runAlerts(env, now),
   ];
   const failed: unknown[] = [];

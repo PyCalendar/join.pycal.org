@@ -5,7 +5,7 @@ import { type Admin, type AdminSection, requireAdmin } from "../../lib/admin";
 import { GitHubError } from "../../lib/github";
 import { requireSession } from "../../lib/session";
 import { HiddenEmailError } from "../../lib/snapshot";
-import { page } from "../../views/Layout";
+import { messagePage } from "../../views/Layout";
 import { agreements } from "./agreements";
 import { gate } from "./gate";
 
@@ -33,8 +33,8 @@ function titleFor(path: string): string {
 admin.onError((err, c) => {
   const title = titleFor(c.req.path);
   if (err instanceof HiddenEmailError) {
-    return c.html(page(title, <p>{copy.admin.emailHidden}</p>), 422);
+    return c.html(messagePage(title, copy.admin.emailHidden), 422);
   }
   if (!(err instanceof GitHubError)) throw err;
-  return c.html(page(title, <p>{copy.admin.githubFailed}</p>), 502);
+  return c.html(messagePage(title, copy.admin.githubFailed), 502);
 });

@@ -1,6 +1,12 @@
-export const MINUTE_MS = 60 * 1000;
+export const SECOND_MS = 1000;
+export const MINUTE_MS = 60 * SECOND_MS;
 export const HOUR_MS = 60 * MINUTE_MS;
 export const DAY_MS = 24 * HOUR_MS;
+
+/** The ISO timestamp `ms` milliseconds after `time` (before it, when negative). */
+export function shiftIso(time: string, ms: number): string {
+  return new Date(Date.parse(time) + ms).toISOString();
+}
 
 /** The UTC day, "2026-12-09", of a timestamp in milliseconds or ISO form. */
 export function utcDay(time: number | string): string {

@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { REQUIRED_DOCS } from "../src/config";
+import { SETTINGS } from "../src/lib/settings";
+import { addCommented } from "./gate-fixtures";
 import {
   addSubject,
   count,
@@ -14,8 +16,8 @@ import {
 
 describe("schema", () => {
   it("seeds the published settings", async () => {
-    expect(await settingValue("resign_days")).toBe("30");
-    expect(await settingValue("grace_days")).toBe("7");
+    expect(await settingValue(SETTINGS.resignDays)).toBe("30");
+    expect(await settingValue(SETTINGS.graceDays)).toBe("7");
   });
 
   it("enforces foreign keys, so erasing a subject removes its signatures", async () => {
@@ -191,15 +193,9 @@ describe("schema", () => {
   });
 
   it("lets issue #7 and discussion #7 in one repo both be recorded", async () => {
-    const ins = (kind: string) =>
-      env.DB.prepare(
-        "INSERT INTO gate_commented (repo_id, kind, number, commented_at) VALUES (1, ?, 7, ?)",
-      )
-        .bind(kind, NOW)
-        .run();
-    await ins("issue");
-    await ins("discussion");
-    await expect(ins("issue")).rejects.toThrow(/UNIQUE/);
+    await addCommented("issue").run();
+    await addCommented("discussion").run();
+    await expect(addCommented("issue").run()).rejects.toThrow(/UNIQUE/);
   });
 
   it("does not allow a ban to be confirmed by the admin who proposed it", async () => {

@@ -43,13 +43,29 @@ export async function call(step: Step, url: string, init: RequestInit): Promise<
   return res;
 }
 
-export function apiHeaders(authorization: string): HeadersInit {
+function apiHeaders(authorization: string): Record<string, string> {
   return {
     accept: "application/vnd.github+json",
     authorization,
     "user-agent": USER_AGENT,
     "x-github-api-version": API_VERSION,
   };
+}
+
+/** Options for `apiCall`: a plain request init whose headers add to or replace the API's. */
+type ApiInit = Omit<RequestInit, "headers"> & { headers?: Record<string, string> };
+
+/** Calls the GitHub API at `path` for `step` with a bearer token, as `call` does. */
+export function apiCall(
+  step: Step,
+  path: string,
+  bearer: string,
+  init: ApiInit = {},
+): Promise<Response> {
+  return call(step, `${API_BASE}${path}`, {
+    ...init,
+    headers: { ...apiHeaders(`Bearer ${bearer}`), ...init.headers },
+  });
 }
 
 /** The authorize URL for a GitHub App user login: no scopes, PKCE with S256. */
@@ -96,8 +112,7 @@ export async function exchangeCode(
 
 /** The numeric id of the token's user. Join reads nothing else from GitHub's user record. */
 export async function fetchUserId(token: string): Promise<number> {
-  const res = await call("user", `${API_BASE}/user`, { headers: apiHeaders(`Bearer ${token}`) });
-  return (await res.json<{ id: number }>()).id;
+  return (await (await apiCall("user", "/user", token)).json<{ id: number }>()).id;
 }
 
 /** Revokes a user access token, which also kills its refresh token. */

@@ -4,10 +4,13 @@ import { PATHS } from "../config";
 import type { Env } from "../env";
 import { deleteHostCookie, getHostCookie, setHostCookie } from "./cookies";
 import { randomToken, sha256Hex } from "./crypto";
+import { HOUR_MS, SECOND_MS, shiftIso } from "./time";
 
-const COOKIE = "session";
+/** The session cookie's name, before its `__Host-` prefix. */
+export const COOKIE = "session";
 /** How long every session lasts (plan 3.16). */
-export const LIFETIME_SECONDS = 8 * 60 * 60;
+const LIFETIME_MS = 8 * HOUR_MS;
+export const LIFETIME_SECONDS = LIFETIME_MS / SECOND_MS;
 
 // The helpers take any route context whose bindings are Env, with or without variables.
 export type WithEnv = { Bindings: Env };
@@ -15,12 +18,12 @@ export type WithEnv = { Bindings: Env };
 /** Stores a new session for a GitHub user and returns its id. D1 keeps only a hash of the id. */
 export async function createSession(db: D1Database, githubId: number, now: Date): Promise<string> {
   const sid = randomToken();
-  const expires = new Date(now.getTime() + LIFETIME_SECONDS * 1000);
+  const created = now.toISOString();
   await db
     .prepare(
       "INSERT INTO sessions (sid_hash, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
     )
-    .bind(await sha256Hex(sid), githubId, now.toISOString(), expires.toISOString())
+    .bind(await sha256Hex(sid), githubId, created, shiftIso(created, LIFETIME_MS))
     .run();
   return sid;
 }
@@ -39,17 +42,23 @@ interface Session {
   created_at: string;
 }
 
+/** The hash D1 keeps of the request's session id, or null when it has no session cookie. */
+async function cookieHash<E extends WithEnv>(c: Context<E>): Promise<string | null> {
+  const sid = getHostCookie(c, COOKIE);
+  return sid ? sha256Hex(sid) : null;
+}
+
 /** The request's session, or null when there is none or it expired. */
 async function currentSession<E extends WithEnv>(
   c: Context<E>,
   now: Date,
 ): Promise<Session | null> {
-  const sid = getHostCookie(c, COOKIE);
-  if (!sid) return null;
+  const hash = await cookieHash(c);
+  if (hash === null) return null;
   return c.env.DB.prepare(
     "SELECT github_id, created_at FROM sessions WHERE sid_hash = ? AND expires_at > ?",
   )
-    .bind(await sha256Hex(sid), now.toISOString())
+    .bind(hash, now.toISOString())
     .first<Session>();
 }
 
@@ -82,11 +91,9 @@ export function purgeSessions(db: D1Database, now: string): Promise<D1Result> {
 
 /** Deletes the request's session, if any, and clears its cookie. */
 export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void> {
-  const sid = getHostCookie(c, COOKIE);
-  if (sid) {
-    await c.env.DB.prepare("DELETE FROM sessions WHERE sid_hash = ?")
-      .bind(await sha256Hex(sid))
-      .run();
+  const hash = await cookieHash(c);
+  if (hash !== null) {
+    await c.env.DB.prepare("DELETE FROM sessions WHERE sid_hash = ?").bind(hash).run();
   }
   deleteHostCookie(c, COOKIE);
 }

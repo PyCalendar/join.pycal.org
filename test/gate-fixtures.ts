@@ -1,25 +1,32 @@
 import { env } from "cloudflare:test";
 import { expect } from "vitest";
 import { KINDS, type Kind, ORG, PATHS } from "../src/config";
+import { copy } from "../src/copy";
 import { hmacSha256Hex } from "../src/lib/crypto";
+import { BACKOFF_HOURS } from "../src/lib/enforce";
 import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
+import { itemArgs } from "../src/lib/matrix";
 import {
   ADMIN_ID,
-  APP_TOKEN_URL,
   activeOwner,
   addGateRepo,
   appToken,
   calledRequests,
+  calledUrls,
   type D1Counts,
   expectD1Budget,
   type FetchSpy,
   fetchCounted,
+  getText,
   mockFetch,
+  NOW,
   ORIGIN,
-  ownerCheck,
+  ownerAnswers,
   post,
   type Route,
+  signIn,
+  tokenUrl,
 } from "./helpers";
 
 // Placeholder ids and logins, shaped like the sandbox captures (plan 3.19 g).
@@ -29,7 +36,10 @@ export const NOT_A_PROJECT = { id: 103, full_name: `${ORG}/join.pycal.org` };
 export const INSTALLATION = 501;
 export const AUTHOR = { id: 9001, login: "example-contributor" };
 
-export const GATE_TOKEN_URL = `${API_BASE}/app/installations/${INSTALLATION}/access_tokens`;
+export const GATE_TOKEN_URL = tokenUrl(INSTALLATION);
+
+/** GitHub minting PyCal Gate's tokens. */
+export const GATE_TOKEN: Record<string, Route> = { [`POST ${GATE_TOKEN_URL}`]: appToken };
 export const permissionUrl = (login: string, repo = REPO) =>
   `${API_BASE}/repos/${repo.full_name}/collaborators/${encodeURIComponent(login)}/permission`;
 
@@ -85,6 +95,14 @@ export function installationEvent(action: string, fields: Record<string, unknown
   return { action, installation: { id: INSTALLATION }, ...fields };
 }
 
+/** The event and payload for `repos` being `action` (added or removed) on the installation. */
+export function repoEvent(action: string, repos: object[]): [string, Record<string, unknown>] {
+  return [
+    "installation_repositories",
+    installationEvent(action, { [`repositories_${action}`]: repos }),
+  ];
+}
+
 interface DeliveryOptions {
   method?: string;
   secret?: string;
@@ -125,9 +143,12 @@ export function watch(modes: Partial<Record<Kind, Mode>> = {}) {
   return addGateRepo(REPO, INSTALLATION, { observe: true, ...modes });
 }
 
-/** GitHub answering the gate's permission check for `login` with `answer`. */
-export function permissionCheck(answer: Route, login = AUTHOR.login): Record<string, Route> {
-  return { [`POST ${GATE_TOKEN_URL}`]: appToken, [`GET ${permissionUrl(login)}`]: answer };
+/** GitHub answering the gate's permission check for `login` with `answer`, read access unless said otherwise. */
+export function permissionCheck(
+  answer: Route = permission("read"),
+  login = AUTHOR.login,
+): Record<string, Route> {
+  return { ...GATE_TOKEN, [`GET ${permissionUrl(login)}`]: answer };
 }
 
 export const permission =
@@ -153,6 +174,42 @@ export async function modes() {
   return results;
 }
 
+/** The issue row of modes(). */
+export async function issueMode() {
+  return (await modes()).find((m) => m.kind === "issue");
+}
+
+/** A gate_daily row counting `n` of REPO's items of `kind` observed on `day`. */
+export function addDaily(day: string, kind: Kind, n: number) {
+  return env.DB.prepare(
+    "INSERT INTO gate_daily (day, repo_id, kind, subject, outcome, n) VALUES (?, ?, ?, 'item', 'observed', ?)",
+  ).bind(day, REPO.id, kind, n);
+}
+
+/** Records that the gate commented on REPO's item 7 of `kind`. */
+export function addCommented(kind: Kind) {
+  return env.DB.prepare(
+    "INSERT INTO gate_commented (repo_id, kind, number, commented_at) VALUES (?, ?, 7, ?)",
+  ).bind(REPO.id, kind, NOW);
+}
+
+/** How many times the outbox tries a close before failing it (plan 3.22, 2.3 and addendum A). */
+export const TRIES = BACKOFF_HOURS.length + 1;
+
+/** The alert arguments naming REPO's issue 7. */
+export const ISSUE_ARGS = itemArgs(REPO.full_name, "issue", 7);
+
+/** The permission checks `spy` asked GitHub. */
+export function permissionAsks(spy: FetchSpy) {
+  return calledUrls(spy).filter((u) => u.endsWith("/permission"));
+}
+
+/** Checks a delivery was refused before any D1 or GitHub call. */
+export function expectUntouched(d1: D1Counts, github: FetchSpy) {
+  expect(d1.roundTrips).toBe(0);
+  expect(github).not.toHaveBeenCalled();
+}
+
 /** What modes() reads for a repo with every kind in `mode`. */
 export function everyKind(repoId: number, mode: string) {
   return [...KINDS].sort().map((kind) => ({ repo_id: repoId, kind, mode }));
@@ -171,11 +228,21 @@ export function expectWithinBudget(d1: D1Counts, github: FetchSpy) {
 
 /** GitHub saying ADMIN_ID owns the org, plus `routes`. */
 export const asOwner = (routes: Record<string, Route> = {}) =>
-  mockFetch({
-    [`POST ${APP_TOKEN_URL}`]: appToken,
-    ...ownerCheck(ADMIN_ID, activeOwner),
-    ...routes,
-  });
+  mockFetch({ ...ownerAnswers(activeOwner), ...routes });
+
+/** /admin/gate as an owner sees it. */
+export async function adminPageText() {
+  asOwner();
+  return getText(PATHS.gate, await signIn(ADMIN_ID));
+}
+
+/** How /admin/gate heads `repo` in `status`. */
+export function repoHeading(repo: { full_name: string }, status: keyof typeof copy.gate.status) {
+  return `${repo.full_name} (${copy.gate.status[status]})`;
+}
+
+/** Where PyCal Gate asks GitHub for its installation on ORG, as a mockFetch key. */
+export const ORG_INSTALLATION = `GET ${API_BASE}/orgs/${ORG}/installation`;
 
 /** An admin setting REPO's `kind` to `mode` on /admin/gate. */
 export function setMode(cookie: string, mode: string, kind = "issue", repoId = String(REPO.id)) {
@@ -188,4 +255,9 @@ export function setMode(cookie: string, mode: string, kind = "issue", repoId = S
     ],
     cookie,
   );
+}
+
+/** An admin asking /admin/gate to read the installation's repos from GitHub again. */
+export function refresh(cookie: string) {
+  return post(`${PATHS.gate}/refresh`, [], cookie);
 }

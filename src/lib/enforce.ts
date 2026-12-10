@@ -2,15 +2,13 @@ import type { Kind } from "../config";
 import { copy, fillText } from "../copy";
 import type { Env } from "../env";
 import type { Decision } from "./audit";
-import type { Item } from "./gate";
-import { API_BASE, apiHeaders, call, GitHubError } from "./github";
-import { type Clock, gateInstallation, installationToken, itemWrites } from "./github-app";
+import { hasRows } from "./d1";
+import { type Item, itemRef, itemValues } from "./gate";
+import { apiCall, GitHubError } from "./github";
+import { type Clock, gateToken, itemScope } from "./github-app";
 import { ALERT_MAX_AGE_MS } from "./matrix";
-import { ensureSubject, pidOf, pidRead } from "./subjects";
-import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time";
-
-/** The audit actor for what PyCal Gate does on its own. */
-export const GATE_ACTOR = "system:gate";
+import { actingSubject, pidRead } from "./subjects";
+import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso } from "./time";
 
 /** How long an op stays with whoever took it before the cron may take it (plan 3.22, 2.3). */
 const OP_LEASE_MS = 15 * MINUTE_MS;
@@ -59,10 +57,8 @@ export function gateAction(item: Item, comment: Variant | null): GateAction {
   return {
     key: crypto.randomUUID(),
     installation_id: item.installationId,
-    repo_id: item.repo.id,
+    ...itemRef(item),
     full_name: item.repo.full_name,
-    kind: item.kind,
-    number: item.number,
     node_id: item.nodeId,
     login: item.author.login,
     author_id: item.author.id,
@@ -72,7 +68,7 @@ export function gateAction(item: Item, comment: Variant | null): GateAction {
 
 /** When a lease taken at `ts` ends. */
 export function leaseEnd(ts: string): string {
-  return new Date(Date.parse(ts) + OP_LEASE_MS).toISOString();
+  return shiftIso(ts, OP_LEASE_MS);
 }
 
 /** The outbox's kinds of op that are sent: closes, and alerts (plan 3.23). */
@@ -107,23 +103,39 @@ export function queueOp(
     );
 }
 
+/** The fields that name a close's item in its payload. */
+const ITEM_FIELDS = ["repo_id", "kind", "number"] as const;
+
+/** A field of an op's payload, as SQL. */
+function payloadField(name: (typeof ITEM_FIELDS)[number]): string {
+  return `json_extract(payload, '$.${name}')`;
+}
+
 /**
  * A done close's payload: the repo and the item, which are public, and nothing about the
  * person. Alerts carry nothing about anyone (plan 3.23 e), so they keep theirs.
  */
 const REDACTED = `CASE WHEN kind = 'gate_action' THEN json_object(
-  'repo_id', json_extract(payload, '$.repo_id'), 'kind', json_extract(payload, '$.kind'),
-  'number', json_extract(payload, '$.number')) ELSE payload END`;
+  ${ITEM_FIELDS.map((f) => `'${f}', ${payloadField(f)}`).join(", ")}) ELSE payload END`;
 
-const SAME_ITEM = `kind = 'gate_action' AND status = 'queued'
-  AND json_extract(payload, '$.repo_id') = ? AND json_extract(payload, '$.kind') = ?
-  AND json_extract(payload, '$.number') = ?`;
+/** The condition for gate closes, of every status. */
+export const GATE_OPS = "kind = 'gate_action'";
+
+/** The condition for gate closes still waiting to be sent. */
+export const QUEUED_CLOSES = `${GATE_OPS} AND status = 'queued'`;
+
+const SAME_ITEM = `${QUEUED_CLOSES} AND ${ITEM_FIELDS.map((f) => `${payloadField(f)} = ?`).join(" AND ")}`;
 
 /** Why a queued close was dropped instead of sent. */
 export type CancelReason = "overridden" | "agreed" | "not-enforced";
 
 /** How `last_error` marks a cancelled op, before its reason. */
 const CANCELLED = "cancelled:";
+
+/** The `last_error` of an op cancelled for `reason`. */
+export function cancelledAs(reason: CancelReason): string {
+  return `${CANCELLED}${reason}`;
+}
 
 /** The condition for an op that failed on GitHub, not one that was cancelled. */
 export const FAILED_ON_GITHUB = `status = 'failed' AND last_error NOT LIKE '${CANCELLED}%'`;
@@ -152,12 +164,12 @@ function cancel(
       `UPDATE github_ops SET status = 'failed', last_error = ?, next_at = ?, payload = ${REDACTED}
        WHERE ${where}`,
     )
-    .bind(`${CANCELLED}${reason}`, ts, ...values);
+    .bind(cancelledAs(reason), ts, ...values);
 }
 
 /** Cancels the closes still queued for `item`. */
 export function cancelQueued(db: D1Database, item: Item, reason: CancelReason, ts: string) {
-  return cancel(db, SAME_ITEM, reason, ts, item.repo.id, item.kind, item.number);
+  return cancel(db, SAME_ITEM, reason, ts, ...itemValues(item));
 }
 
 /** Cancels one queued op by its id. */
@@ -183,15 +195,13 @@ export interface EndedOp {
 export function opsReads(db: D1Database): D1PreparedStatement[] {
   return [
     db.prepare(
-      `SELECT COUNT(*) AS count, MIN(next_at) AS oldest FROM github_ops
-       WHERE kind = 'gate_action' AND status = 'queued'`,
+      `SELECT COUNT(*) AS count, MIN(next_at) AS oldest FROM github_ops WHERE ${QUEUED_CLOSES}`,
     ),
     db.prepare(
-      `SELECT o.id, r.full_name, json_extract(o.payload, '$.kind') AS kind,
-         json_extract(o.payload, '$.number') AS number, o.attempts, o.last_error,
-         o.next_at AS ended_at
-       FROM github_ops o JOIN gate_repos r ON r.repo_id = json_extract(o.payload, '$.repo_id')
-       WHERE o.kind = 'gate_action' AND o.status = 'failed' ORDER BY o.next_at DESC`,
+      `SELECT o.id, r.full_name, ${payloadField("kind")} AS kind,
+         ${payloadField("number")} AS number, o.attempts, o.last_error, o.next_at AS ended_at
+       FROM github_ops o JOIN gate_repos r ON r.repo_id = ${payloadField("repo_id")}
+       WHERE ${GATE_OPS} AND status = 'failed' ORDER BY o.next_at DESC`,
     ),
   ];
 }
@@ -200,9 +210,7 @@ export function opsReads(db: D1Database): D1PreparedStatement[] {
 export function retryReads(db: D1Database, id: number, githubId: number) {
   return [
     db
-      .prepare(
-        `SELECT 1 FROM github_ops WHERE id = ? AND kind = 'gate_action' AND ${FAILED_ON_GITHUB}`,
-      )
+      .prepare(`SELECT 1 FROM github_ops WHERE id = ? AND ${GATE_OPS} AND ${FAILED_ON_GITHUB}`)
       .bind(id),
     pidRead(db, githubId),
   ];
@@ -219,8 +227,8 @@ export async function decideRetry(
   ts: string,
   [op, pidResult]: D1Result[],
 ): Promise<Decision<boolean>> {
-  if ((op?.results.length ?? 0) === 0) return { result: false };
-  const { pid, statements } = await ensureSubject(db, githubId, pidOf(pidResult), ts);
+  if (!hasRows(op)) return { result: false };
+  const { actor, statements } = await actingSubject(db, githubId, pidResult, ts);
   statements.push(
     db
       .prepare(
@@ -232,7 +240,7 @@ export async function decideRetry(
     result: true,
     change: {
       statements,
-      entries: [{ actor: `pid:${pid}`, action: "gate.op_retried", data: { op_id: id } }],
+      entries: [{ actor, action: "gate.op_retried", data: { op_id: id } }],
     },
   };
 }
@@ -260,9 +268,8 @@ export interface Sent {
 }
 
 async function rest(token: string, method: string, path: string, body?: object) {
-  return call("gate", `${API_BASE}${path}`, {
+  return apiCall("gate", path, token, {
     method,
-    headers: apiHeaders(`Bearer ${token}`),
     // GitHub wants a zero length on a PUT without parameters, such as a lock.
     body: body === undefined ? "" : JSON.stringify(body),
   });
@@ -296,11 +303,7 @@ export interface GraphqlAnswer<T> {
 
 /** Runs a GraphQL request, returning its data even when part of it failed. */
 export async function graphql<T>(token: string, request: object): Promise<GraphqlAnswer<T>> {
-  const res = await call("gate", `${API_BASE}/graphql`, {
-    method: "POST",
-    headers: apiHeaders(`Bearer ${token}`),
-    body: JSON.stringify(request),
-  });
+  const res = await rest(token, "POST", "/graphql", request);
   const { data, errors } = await res.json<{ data?: T | null; errors?: { type?: string }[] }>();
   return { data: data ?? null, error: errors?.length ? (errors[0]?.type ?? "graphql") : null };
 }
@@ -318,8 +321,12 @@ export async function sendAction(
 ): Promise<Sent> {
   let ref = commentRef;
   try {
-    const app = gateInstallation(env, action.installation_id);
-    const token = await installationToken(app, itemWrites(action.full_name), clock);
+    const token = await gateToken(
+      env,
+      action.installation_id,
+      itemScope([action.full_name], "write"),
+      clock,
+    );
     const body =
       action.comment !== null && ref === null
         ? gateComment(action, action.comment, env.PUBLIC_ORIGIN)
@@ -410,28 +417,29 @@ export function settleOp(
   ts: string,
   backoffHours: readonly number[] = BACKOFF_HOURS,
 ): D1PreparedStatement {
+  // What every try records: ?1 is when it was sent, ?2 what it left on the other side.
+  const tried = `attempts = attempts + 1, first_sent_at = COALESCE(first_sent_at, ?1),
+    result_ref = COALESCE(?2, result_ref)`;
   if (sent.error === null) {
     const [where, value] = opWhere(ref, 3);
     return db
       .prepare(
-        `UPDATE github_ops SET status = 'confirmed', attempts = attempts + 1, last_error = NULL,
-           first_sent_at = COALESCE(first_sent_at, ?1), confirmed_at = ?1,
-           result_ref = COALESCE(?2, result_ref), payload = ${REDACTED}
+        `UPDATE github_ops SET status = 'confirmed', ${tried}, last_error = NULL,
+           confirmed_at = ?1, payload = ${REDACTED}
          WHERE ${where} AND status = 'queued'`,
       )
       .bind(ts, sent.resultRef, value);
   }
   const failed = isLastTry(attemptsBefore, backoffHours);
   const wait = sent.retryAfterMs ?? (backoffHours[attemptsBefore] ?? 0) * HOUR_MS;
-  const nextAt = failed ? ts : new Date(Date.parse(ts) + wait).toISOString();
+  const nextAt = failed ? ts : shiftIso(ts, wait);
   const [where, value] = opWhere(ref, 6);
   return db
     .prepare(
-      `UPDATE github_ops SET status = ?1, attempts = attempts + 1, last_error = ?2, next_at = ?3,
-         first_sent_at = COALESCE(first_sent_at, ?4), result_ref = COALESCE(?5, result_ref)
+      `UPDATE github_ops SET status = ?3, ${tried}, last_error = ?4, next_at = ?5
        WHERE ${where} AND status = 'queued'`,
     )
-    .bind(failed ? "failed" : "queued", sent.error, nextAt, ts, sent.resultRef, value);
+    .bind(ts, sent.resultRef, failed ? "failed" : "queued", sent.error, nextAt, value);
 }
 
 /**
@@ -439,7 +447,7 @@ export function settleOp(
  * and alerts (plan 3.22, 2.8), and alerts that waited unsent past ALERT_MAX_AGE_MS.
  */
 export async function purgeGate(db: D1Database, now: string): Promise<void> {
-  const before = (days: number) => new Date(Date.parse(now) - days * DAY_MS).toISOString();
+  const before = (days: number) => shiftIso(now, -days * DAY_MS);
   await db.batch([
     db
       .prepare("DELETE FROM gate_deliveries WHERE received_at < ?")
@@ -451,6 +459,6 @@ export async function purgeGate(db: D1Database, now: string): Promise<void> {
            (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1)
            OR (kind = 'matrix_send' AND status = 'queued' AND created_at < ?2))`,
       )
-      .bind(before(KEPT_DAYS.ops), new Date(Date.parse(now) - ALERT_MAX_AGE_MS).toISOString()),
+      .bind(before(KEPT_DAYS.ops), shiftIso(now, -ALERT_MAX_AGE_MS)),
   ]);
 }

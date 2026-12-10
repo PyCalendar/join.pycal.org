@@ -1,9 +1,10 @@
 /// <reference types="vite/client" />
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { PATHS } from "../src/config";
+import { agreementPath, PATHS } from "../src/config";
 import { copy } from "../src/copy";
 import { DAY_MS } from "../src/lib/time";
+import { HONEYPOT } from "../src/routes/join";
 import {
   agreeForm,
   get,
@@ -29,20 +30,20 @@ function strings(value: unknown): string[] {
 /** The body of every page this site renders, in each of its states. */
 async function renderedPages() {
   const cookie = await signIn(1);
-  const notOpen = await get("/join", cookie);
+  const notOpen = await get(PATHS.join, cookie);
   const ids = await publishAll();
   const responses = [
     notOpen,
     await get("/"),
-    await get("/status", cookie),
-    await get("/join", cookie),
-    await post("/join", agreeForm(ids, []), cookie),
-    await post("/join", agreeForm(ids, [["website_url", "x"]]), cookie),
-    await post("/join", agreeForm([]), cookie),
-    await post("/join", agreeForm(ids), cookie),
-    await get("/status", cookie),
-    await get("/agreements/contributor-terms"),
-    await get("/agreements/coc/v/1"),
+    await get(PATHS.status, cookie),
+    await get(PATHS.join, cookie),
+    await post(PATHS.join, agreeForm(ids, []), cookie),
+    await post(PATHS.join, agreeForm(ids, [[HONEYPOT, "x"]]), cookie),
+    await post(PATHS.join, agreeForm([]), cookie),
+    await post(PATHS.join, agreeForm(ids), cookie),
+    await get(PATHS.status, cookie),
+    await get(agreementPath("contributor-terms")),
+    await get(agreementPath("coc", 1)),
     await get(PATHS.rules),
     await get(PATHS.projects),
     await get(PATHS.contact),
@@ -56,7 +57,7 @@ async function renderedPages() {
   for (const [doc, offset, projectsSha] of changes) {
     const deadline = iso(Date.now() + offset);
     await insertDocVersion(doc, 2, { material: true, deadline, projectsSha });
-    responses.push(await get("/status", cookie));
+    responses.push(await get(PATHS.status, cookie));
   }
   return Promise.all(responses.map((r) => r.text()));
 }

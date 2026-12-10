@@ -1,8 +1,8 @@
 import { createMiddleware } from "hono/factory";
 import { copy } from "../copy";
-import { agreeLink, page } from "../views/Layout";
+import { agreeLink, messagePage } from "../views/Layout";
 import { hasAgreed, standing, standingReads } from "./agreement";
-import { isOrgOwner, isolateCache, joinApp } from "./github-app";
+import { clockAt, isOrgOwner, joinApp } from "./github-app";
 import { type AlertsTrouble, alertsTrouble, brokenRead } from "./matrix";
 import { type SignedIn, toSignIn, type WithEnv } from "./session";
 import { HOUR_MS } from "./time";
@@ -47,17 +47,17 @@ export function requireAdmin({ home, title }: AdminSection) {
     const s = standing(person);
     if (s.versions !== null && !hasAgreed(s)) {
       return c.html(
-        page(
+        messagePage(
           title,
-          <p>
+          <>
             {copy.admin.notAgreed} {agreeLink}
-          </p>,
+          </>,
         ),
         403,
       );
     }
-    if (!(await isOrgOwner(joinApp(c.env), githubId, { now, cache: isolateCache }))) {
-      return c.html(page(title, <p>{copy.admin.notAdmin}</p>), 403);
+    if (!(await isOrgOwner(joinApp(c.env), githubId, clockAt(now)))) {
+      return c.html(messagePage(title, copy.admin.notAdmin), 403);
     }
     c.set("alertsTrouble", alertsTrouble(c.env, broken));
     await next();

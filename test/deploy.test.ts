@@ -4,6 +4,7 @@ import migration0001 from "../migrations/0001_init.sql?raw";
 import envSource from "../src/env.ts?raw";
 import { sha256Hex } from "../src/lib/crypto";
 import wranglerToml from "../wrangler.toml?raw";
+import { CRON_MINUTE } from "./helpers";
 
 // The only Cloudflare account this Worker may ever deploy to.
 const ACCOUNT_ID = "98fbc2df186a095859480b23d4475153";
@@ -120,7 +121,7 @@ describe("wrangler.toml", () => {
 
   it("has exactly one cron, the hourly one every job shares", () => {
     expect([...wranglerToml.matchAll(/^crons = (.*)$/gm)].map((m) => m[1])).toEqual([
-      '["17 * * * *"]',
+      `["${CRON_MINUTE} * * * *"]`,
     ]);
   });
 

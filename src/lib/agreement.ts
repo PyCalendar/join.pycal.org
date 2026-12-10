@@ -1,6 +1,10 @@
+import type { Context } from "hono";
 import { type DocId, REQUIRED_DOCS } from "../config";
-import type { AuditEntry, Decision } from "./audit";
+import { type AuditEntry, type Decision, pidActor, TIMERS_ACTOR } from "./audit";
+import { firstOf, rowsOf } from "./d1";
 import { IS_NEWEST } from "./documents";
+import type { SignedIn } from "./session";
+import { SETTINGS, settingSql } from "./settings";
 import { ensureSubject } from "./subjects";
 import { utcDay } from "./time";
 
@@ -136,7 +140,7 @@ export function derivedStates(scope: string): string {
     ),
     timed AS (
       SELECT m.subject_id, m.state, m.removed_reason, due.deadline, due.docs,
-        ${isoTime("due.deadline", "'+' || (SELECT value FROM settings WHERE key = 'grace_days') || ' days'")}
+        ${isoTime("due.deadline", `'+' || ${settingSql(SETTINGS.graceDays)} || ' days'`)}
           AS lapse_at
       FROM (SELECT subject_id, state, removed_reason FROM memberships WHERE ${scope}) m
       LEFT JOIN due ON due.subject_id = m.subject_id
@@ -165,7 +169,7 @@ function versionsRead(db: D1Database): D1PreparedStatement {
 
 /** The current versions in REQUIRED_DOCS order, or null while any document is unpublished. */
 function currentVersions(result: D1Result | undefined): CurrentVersion[] | null {
-  const rows = (result?.results ?? []) as unknown as CurrentVersion[];
+  const rows = rowsOf<CurrentVersion>(result);
   const ordered = REQUIRED_DOCS.map((doc) => rows.find((r) => r.doc_id === doc));
   return ordered.every((v) => v !== undefined) ? ordered : null;
 }
@@ -196,11 +200,11 @@ export function standingReads(
 
 export function standing([versions, person, signed]: D1Result[]): Standing {
   const current = currentVersions(versions);
-  const newest = (signed?.results ?? []) as (SignedVersion & { id: number })[];
+  const newest = rowsOf<SignedVersion & { id: number }>(signed);
   // A current version is the newest of its document, so it's signed exactly when it's
   // the newest one signed.
   const signedIds = new Set(newest.map((r) => r.id));
-  const who = person?.results[0] as ({ pid: string } & Partial<Timing>) | undefined;
+  const who = firstOf<{ pid: string } & Partial<Timing>>(person);
   return {
     versions: current,
     unsigned: (current ?? []).filter((v) => !signedIds.has(v.id)),
@@ -221,6 +225,11 @@ export async function readStanding(
   now: string,
 ): Promise<Standing> {
   return standing(await db.batch(standingReads(db, githubId, now)));
+}
+
+/** The signed-in person's standing now. */
+export function standingNow(c: Context<SignedIn>): Promise<Standing> {
+  return readStanding(c.env.DB, c.var.githubId, new Date().toISOString());
 }
 
 /** What deciding whether someone has agreed, or lapsed, needs. */
@@ -254,7 +263,7 @@ export function agreementReads(
 /** Each person's agreement by GitHub id, from `agreementReads`. */
 export function agreementsOf([versions, people]: D1Result[]): (githubId: number) => Agreement {
   const current = currentVersions(versions);
-  const rows = (people?.results ?? []) as unknown as (Timing & { github_id: number })[];
+  const rows = rowsOf<Timing & { github_id: number }>(people);
   const byId = new Map(rows.map(({ github_id, ...t }) => [github_id, t as Timing]));
   return (githubId) => ({ versions: current, timing: byId.get(githubId) ?? null });
 }
@@ -286,9 +295,6 @@ export function dueDocs(t: Timing): DueDoc[] {
   const docs = JSON.parse(t.docs ?? "[]") as DueDoc[];
   return docs.sort((a, b) => REQUIRED_DOCS.indexOf(a.doc) - REQUIRED_DOCS.indexOf(b.doc));
 }
-
-/** Who records timer transitions in the audit log. */
-const TIMERS_ACTOR = "system:timers";
 
 /** How a membership row stores a stage: its state, removal reason and the deadline it waits on. */
 export interface StoredStage {
@@ -403,7 +409,7 @@ export async function decideAgreement(
   );
 
   const caughtUp = s.timing && transition(pid, s.timing);
-  const who = { actor: `pid:${pid}`, subject: pid };
+  const who = { actor: pidActor(pid), subject: pid };
   const entries: AuditEntry[] = [
     ...(caughtUp ? [caughtUp.entry] : []),
     ...s.unsigned.map((v) => ({

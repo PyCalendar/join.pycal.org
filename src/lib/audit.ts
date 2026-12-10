@@ -1,4 +1,5 @@
 import { sha256Hex } from "./crypto";
+import { firstOf } from "./d1";
 
 export const GENESIS = "genesis-v1";
 
@@ -13,8 +14,18 @@ export type AuditValue =
   | AuditValue[]
   | { [k: string]: AuditValue };
 
+/** Who did what in the log, besides people, who are `pidActor(pid)`. */
+export const TIMERS_ACTOR = "system:timers";
+export const GATE_ACTOR = "system:gate";
+export const GITHUB_ACTOR = "github";
+
+/** The audit actor for the person with `pid`. */
+export function pidActor(pid: string): string {
+  return `pid:${pid}`;
+}
+
 export interface AuditEntry {
-  actor: string; // 'pid:<hex>' | 'system:timers' | 'github'
+  actor: string; // pidActor(pid), TIMERS_ACTOR, GATE_ACTOR or GITHUB_ACTOR
   action: string;
   subject?: string | null; // pid
   data?: Record<string, AuditValue>;
@@ -61,7 +72,7 @@ function rowHash(r: Omit<AuditRow, "hash">): Promise<string> {
 const HEAD_SQL = "SELECT seq, hash FROM audit_log ORDER BY seq DESC LIMIT 1";
 
 function headOf(result: D1Result): AuditHead {
-  return (result.results[0] as AuditHead | undefined) ?? { ...GENESIS_HEAD };
+  return firstOf<AuditHead>(result) ?? { ...GENESIS_HEAD };
 }
 
 /** Reads the current head of the chain (seq 0 and the genesis value when empty). */
@@ -156,6 +167,29 @@ export async function withAudit<T>(
     }
   }
   throw lastErr;
+}
+
+/** A decision for `withAuditOrPlain`: an audited change, or statements needing no audit row. */
+export type PlainDecision<T> =
+  | (Decision<T> & { plain?: never })
+  | { result: T; change?: undefined; plain?: D1PreparedStatement[] };
+
+/**
+ * `withAudit` for decisions that may also write statements needing no audit row: those
+ * go in a batch of their own when there's no audited change.
+ */
+export async function withAuditOrPlain<T>(
+  db: D1Database,
+  ts: string,
+  reads: D1PreparedStatement[],
+  build: (results: D1Result[]) => Promise<PlainDecision<T>>,
+): Promise<T> {
+  const { result, plain } = await withAudit(db, ts, reads, async (results) => {
+    const { result, change, plain = [] } = await build(results);
+    return change ? { result: { result, plain: [] }, change } : { result: { result, plain } };
+  });
+  if (plain.length > 0) await db.batch(plain);
+  return result;
 }
 
 export interface VerifyResult {

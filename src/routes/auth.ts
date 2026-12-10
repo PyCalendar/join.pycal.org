@@ -13,10 +13,11 @@ import {
   revokeToken,
 } from "../lib/github";
 import { endSession, startSession } from "../lib/session";
+import { MINUTE_MS, SECOND_MS } from "../lib/time";
 
 // Holds the state and PKCE verifier between /login and the callback.
-const OAUTH_COOKIE = "oauth";
-const OAUTH_LIFETIME_SECONDS = 10 * 60;
+export const OAUTH_COOKIE = "oauth";
+const OAUTH_LIFETIME_SECONDS = (10 * MINUTE_MS) / SECOND_MS;
 // Where sign-in returns to: a path on this site only, never `//host` or a full URL.
 const NEXT_PATH = /^\/(?!\/)[a-z0-9/-]*$/;
 const DEFAULT_NEXT = PATHS.status;

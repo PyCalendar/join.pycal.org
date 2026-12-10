@@ -1,9 +1,16 @@
 import { DOCS, type DocId } from "../config";
 import type { AuditEntry, Decision } from "./audit";
+import { firstOf } from "./d1";
 import { IS_NEWEST } from "./documents";
+import { SETTINGS, settingRead } from "./settings";
 import type { Snapshot } from "./snapshot";
-import { ensureSubject, pidOf, pidRead } from "./subjects";
-import { DAY_MS } from "./time";
+import { actingSubject, pidRead } from "./subjects";
+import { DAY_MS, shiftIso } from "./time";
+
+/** When people who agreed before have to agree to a material version published at `ts`. */
+export function resignDeadline(ts: string, resignDays: number): string {
+  return shiftIso(ts, resignDays * DAY_MS);
+}
 
 /** The newest stored version of a document, as the admin pages show it. */
 export interface StoredVersion {
@@ -27,7 +34,7 @@ export async function newestVersions(db: D1Database): Promise<StoredVersion[]> {
 export function publishReads(db: D1Database, doc: DocId, githubId: number): D1PreparedStatement[] {
   return [
     db.prepare(`${NEWEST} AND doc_id = ?`).bind(doc),
-    db.prepare("SELECT value FROM settings WHERE key = 'resign_days'"),
+    settingRead(db, SETTINGS.resignDays),
     pidRead(db, githubId),
   ];
 }
@@ -56,17 +63,18 @@ export async function decidePublish(
   { doc, snapshot, material, githubId, ts }: PublishRequest,
   [newestResult, resignResult, adminResult]: D1Result[],
 ): Promise<Decision<PublishOutcome>> {
-  const newest = newestResult?.results[0] as StoredVersion | undefined;
+  const newest = firstOf<StoredVersion>(newestResult);
   if (newest?.content_sha256 === snapshot.sha256) {
     return { result: { kind: "unchanged", version: newest.version } };
   }
   const version = (newest?.version ?? 0) + 1;
   const isMaterial = version === 1 || material;
-  const resignDays = Number((resignResult?.results[0] as { value: string } | undefined)?.value);
-  const deadline =
-    isMaterial && version > 1 ? new Date(Date.parse(ts) + resignDays * DAY_MS).toISOString() : null;
+  const resignValue = firstOf<{ value: string | null }>(resignResult)?.value;
+  if (resignValue == null) throw new Error(`setting ${SETTINGS.resignDays} is missing`);
+  const resignDays = Number(resignValue);
+  const deadline = isMaterial && version > 1 ? resignDeadline(ts, resignDays) : null;
 
-  const { pid, statements } = await ensureSubject(db, githubId, pidOf(adminResult), ts);
+  const { pid, actor, statements } = await actingSubject(db, githubId, adminResult, ts);
   const { source } = DOCS[doc];
   statements.push(
     db
@@ -93,7 +101,7 @@ export async function decidePublish(
       ),
   );
   const entry: AuditEntry = {
-    actor: `pid:${pid}`,
+    actor,
     action: "doc.published",
     data: {
       doc,

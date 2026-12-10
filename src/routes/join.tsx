@@ -1,5 +1,5 @@
 import { type Context, Hono } from "hono";
-import { agreementPath, DOCS, PATHS, REQUIRED_DOCS } from "../config";
+import { DOCS, PATHS, REQUIRED_DOCS } from "../config";
 import { copy } from "../copy";
 import {
   type AgreeOutcome,
@@ -7,16 +7,25 @@ import {
   type CurrentVersion,
   countHoneypot,
   decideAgreement,
-  readStanding,
   standing,
+  standingNow,
   standingReads,
 } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
 import { requireSession, type SignedIn } from "../lib/session";
-import { emailLink, fill, Problem, type ProblemProps, page, versionLine } from "../views/Layout";
+import {
+  docLink,
+  emailLink,
+  fill,
+  messagePage,
+  Problem,
+  type ProblemProps,
+  page,
+  versionLine,
+} from "../views/Layout";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
-const HONEYPOT = "website_url";
+export const HONEYPOT = "website_url";
 
 const docLinks = Object.fromEntries(
   REQUIRED_DOCS.map((doc) => [doc, <a href={DOCS[doc].link}>{copy.docNames[doc]}</a>]),
@@ -37,8 +46,7 @@ function joinPage(versions: CurrentVersion[], problem?: ProblemProps) {
       <ul>
         {versions.map((v) => (
           <li>
-            <a href={agreementPath(v.doc_id, v.version)}>{copy.docNames[v.doc_id]}</a>:{" "}
-            {versionLine(v)}
+            {docLink(v.doc_id, v.version)}: {versionLine(v)}
           </li>
         ))}
       </ul>
@@ -63,7 +71,7 @@ function joinPage(versions: CurrentVersion[], problem?: ProblemProps) {
 function respond(c: Context<SignedIn>, outcome: AgreeOutcome) {
   switch (outcome.kind) {
     case "not-open":
-      return c.html(page(copy.join.title, <p>{copy.join.notOpen}</p>), 503);
+      return c.html(messagePage(copy.join.title, copy.join.notOpen), 503);
     case "agreed":
       return c.redirect(PATHS.status, 303);
     case "form": {
@@ -78,9 +86,7 @@ export const join = new Hono<SignedIn>();
 
 join.use(PATHS.join, requireSession);
 
-join.get(PATHS.join, async (c) =>
-  respond(c, agreePage(await readStanding(c.env.DB, c.var.githubId, new Date().toISOString()))),
-);
+join.get(PATHS.join, async (c) => respond(c, agreePage(await standingNow(c))));
 
 join.post(PATHS.join, async (c) => {
   const db = c.env.DB;
@@ -90,7 +96,7 @@ join.post(PATHS.join, async (c) => {
   const trap = body[HONEYPOT];
   if (trap !== undefined && trap !== "") {
     await countHoneypot(db, ts);
-    return c.html(page(copy.join.title, <p>{fill(copy.join.refused, { email: emailLink })}</p>));
+    return c.html(messagePage(copy.join.title, fill(copy.join.refused, { email: emailLink })));
   }
   const form = {
     ticked: body.agree !== undefined,

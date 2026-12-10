@@ -12,7 +12,8 @@ import {
   verifyRows,
   withAudit,
 } from "../src/lib/audit";
-import { auditRows, expectAppendOnly, NOW, settingValue } from "./helpers";
+import { SETTINGS, settingRead } from "../src/lib/settings";
+import { auditRows, expectAppendOnly, NOW, setSetting, settingValue } from "./helpers";
 
 const mine: AuditEntry = { actor: "system", action: "mine" };
 
@@ -76,10 +77,10 @@ describe("audit chain", () => {
 
   it("rolls back the state change when the audit insert fails", async () => {
     await record("a");
-    const change = env.DB.prepare("UPDATE settings SET value = '99' WHERE key = 'resign_days'");
+    const change = setSetting(SETTINGS.resignDays, 99);
     const stale = await entryAfter(GENESIS_HEAD, "settings.changed");
     await expect(env.DB.batch([change, ...stale])).rejects.toThrow();
-    expect(await settingValue("resign_days")).toBe("30");
+    expect(await settingValue(SETTINGS.resignDays)).toBe("30");
   });
 
   it("retries when another writer moved the head", async () => {
@@ -101,7 +102,9 @@ describe("audit chain", () => {
   it("writes audit rows before the change, so a lost race fails on the chain", async () => {
     // The change would fail on its own (the key exists), but the chain check runs first,
     // so every attempt is a retryable conflict until withAudit gives up.
-    const clash = env.DB.prepare("INSERT INTO settings (key, value) VALUES ('resign_days', '1')");
+    const clash = env.DB.prepare("INSERT INTO settings (key, value) VALUES (?, '1')").bind(
+      SETTINGS.resignDays,
+    );
     let calls = 0;
     const attempt = withAudit(env.DB, NOW, [], async () => {
       calls++;
@@ -113,11 +116,11 @@ describe("audit chain", () => {
   });
 
   it("passes the caller's reads to build and writes nothing without a change", async () => {
-    const read = env.DB.prepare("SELECT value FROM settings WHERE key = 'resign_days'");
+    const read = settingRead(env.DB, SETTINGS.resignDays);
     const value = await withAudit(env.DB, NOW, [read], ([result]) => ({
       result: result?.results[0],
     }));
-    expect(value).toEqual({ value: "30" });
+    expect(value).toEqual({ value: await settingValue(SETTINGS.resignDays) });
     expect(await auditRows()).toEqual([]);
   });
 

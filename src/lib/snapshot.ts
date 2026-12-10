@@ -1,6 +1,6 @@
 import { DOCS, type DocId } from "../config";
 import { sha256Hex } from "./crypto";
-import { API_BASE, apiHeaders, call, GitHubError, USER_AGENT } from "./github";
+import { apiCall, call, GitHubError, USER_AGENT } from "./github";
 import {
   AGREEMENT_SOURCES,
   type AppInstallation,
@@ -49,10 +49,10 @@ interface Commit {
 }
 
 async function lastCommit(repo: string, path: string, token: string) {
-  const url = `${API_BASE}/repos/${repo}/commits?${new URLSearchParams({ path, per_page: "1" })}`;
-  const commits = await (
-    await call("source", url, { headers: apiHeaders(`Bearer ${token}`) })
-  ).json<Commit[]>();
+  const query = new URLSearchParams({ path, per_page: "1" });
+  const commits = await (await apiCall("source", `/repos/${repo}/commits?${query}`, token)).json<
+    Commit[]
+  >();
   const last = commits[0];
   if (last === undefined) throw new GitHubError("source", `no commit touches ${repo}/${path}`);
   return { sha: last.sha, committedAt: last.commit.committer.date };
@@ -74,14 +74,12 @@ export async function takeSnapshot(
   const res =
     source.kind === "page"
       ? await call("source", source.url, { headers: { "user-agent": USER_AGENT } })
-      : await call(
+      : await apiCall(
           "source",
-          `${API_BASE}/repos/${source.repo}/contents/${source.path}?ref=${commit}`,
+          `/repos/${source.repo}/contents/${source.path}?ref=${commit}`,
+          token,
           {
-            headers: {
-              ...apiHeaders(`Bearer ${token}`),
-              accept: "application/vnd.github.raw+json",
-            },
+            headers: { accept: "application/vnd.github.raw+json" },
           },
         );
   const raw = await res.text();

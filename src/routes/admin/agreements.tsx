@@ -1,10 +1,11 @@
 import { type Context, Hono } from "hono";
-import { DOCS, type DocId, GITHUB_WEB, isDocId, PATHS, REQUIRED_DOCS } from "../../config";
+import { DOCS, type DocId, GITHUB_WEB, PATHS, REQUIRED_DOCS } from "../../config";
 import { copy } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { countActive } from "../../lib/agreement";
 import { withAudit } from "../../lib/audit";
-import { isolateCache, joinApp } from "../../lib/github-app";
+import { docParam } from "../../lib/documents";
+import { clockAt, joinApp } from "../../lib/github-app";
 import { projectsChanged } from "../../lib/projects";
 import {
   decidePublish,
@@ -14,12 +15,12 @@ import {
 } from "../../lib/publishing";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
-import { AlertsBanner, fill, Problem, page, versionLine } from "../../views/Layout";
+import { AlertsBanner, fill, Problem, page, titledPage, versionLine } from "../../views/Layout";
 
 export const agreements = new Hono<Admin>();
 
 function snapshotNow(c: Context<Admin>, doc: DocId): Promise<Snapshot> {
-  return takeSnapshot(joinApp(c.env), doc, { now: new Date(), cache: isolateCache });
+  return takeSnapshot(joinApp(c.env), doc, clockAt());
 }
 
 /** The document's newest version, and how many people a material version would move. */
@@ -93,10 +94,9 @@ agreements.get(PATHS.admin, async (c) => {
     newest.find((v) => v.projects_sha256 !== null)?.projects_sha256 ?? null,
   );
   return c.html(
-    page(
+    titledPage(
       copy.admin.title,
       <>
-        <h1>{copy.admin.title}</h1>
         <AlertsBanner trouble={c.var.alertsTrouble} />
         <p>{copy.admin.intro}</p>
         {listChanged && <p role="status">{copy.admin.projectsChanged}</p>}
@@ -118,8 +118,8 @@ agreements.get(PATHS.admin, async (c) => {
 });
 
 agreements.get(`${PATHS.admin}/:doc/check`, async (c) => {
-  const doc = c.req.param("doc");
-  if (!isDocId(doc)) return c.notFound();
+  const doc = docParam(c);
+  if (doc === null) return c.notFound();
   const [snap, state] = await Promise.all([snapshotNow(c, doc), stateOf(c.env.DB, doc)]);
   return c.html(checkPage(doc, snap, state));
 });
@@ -127,21 +127,20 @@ agreements.get(`${PATHS.admin}/:doc/check`, async (c) => {
 // Publishes exactly what the admin checked: the source is read again, and a different
 // commit or text sends them back to check it.
 agreements.post(`${PATHS.admin}/:doc`, async (c) => {
-  const doc = c.req.param("doc");
-  if (!isDocId(doc)) return c.notFound();
+  const doc = docParam(c);
+  if (doc === null) return c.notFound();
   const db = c.env.DB;
   const body = await c.req.parseBody();
   const snap = await snapshotNow(c, doc);
-  if (body.commit !== snap.commit || body.sha256 !== snap.sha256) {
-    return c.html(checkPage(doc, snap, await stateOf(db, doc), true), 409);
-  }
+  const checkAgain = async (moved = false) =>
+    c.html(checkPage(doc, snap, await stateOf(db, doc), moved), 409);
+  if (body.commit !== snap.commit || body.sha256 !== snap.sha256) return checkAgain(true);
   const githubId = c.var.githubId;
   const ts = new Date().toISOString();
   const request = { doc, snapshot: snap, material: body.kind === "material", githubId, ts };
   const outcome = await withAudit(db, ts, publishReads(db, doc, githubId), (results) =>
     decidePublish(db, request, results),
   );
-  if (outcome.kind === "unchanged")
-    return c.html(checkPage(doc, snap, await stateOf(db, doc)), 409);
+  if (outcome.kind === "unchanged") return checkAgain();
   return c.redirect(PATHS.admin, 303);
 });

@@ -1,5 +1,6 @@
 import { BEHIND, derivedStates, type Timing, transition } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
+import { rowsOf } from "../lib/d1";
 
 /**
  * Transitions stored per run, each an UPDATE and an audit row, keeping the job within its
@@ -27,7 +28,7 @@ const DUE = `${derivedStates("1")}
  */
 export function runTimers(db: D1Database, now: string): Promise<number> {
   return withAudit(db, now, [db.prepare(DUE).bind(now, TIMERS_PER_RUN)], ([found]) => {
-    const due = (found?.results ?? []) as unknown as Due[];
+    const due = rowsOf<Due>(found);
     const moves = due.flatMap((d) => {
       const move = transition(d.pid, d);
       return move ? [{ d, ...move }] : [];

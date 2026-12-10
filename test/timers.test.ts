@@ -1,48 +1,60 @@
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { agreementPath, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { runTimers, TIMERS_PER_RUN } from "../src/cron/timers";
-import worker from "../src/index";
 import { countActive, dueDocs, hasAgreed, readStanding } from "../src/lib/agreement";
+import { pidActor, TIMERS_ACTOR } from "../src/lib/audit";
 import { LIFETIME_SECONDS } from "../src/lib/session";
+import { SETTINGS } from "../src/lib/settings";
 import { DAY_MS, HOUR_MS, utcDateTime } from "../src/lib/time";
 import {
-  agreedPeople,
+  agreedToAll,
   agreeForm,
-  auditRows,
+  auditEntries,
   count,
   countingD1,
   D1_STATEMENTS,
+  d1With,
   escaped,
   get,
+  getText,
   graceMs,
   insertDocVersion,
   iso,
   LONG_AGO,
   materialChange,
+  materialCoc,
   membership,
   mockFetch,
   PERSON_ID,
+  pastGrace,
   post,
-  publishAll,
   publishVersion,
+  resignMs,
+  runCron,
+  setSetting,
   signIn,
   signVersions,
 } from "./helpers";
 
 /** The clock the tests that pass one in use. */
 const T0 = Date.parse("2027-01-01T00:00:00.000Z");
-/** The window to agree again that `resign_days` gives by default. */
-const WINDOW_MS = 30 * DAY_MS;
+/** The window to agree again that `resign_days` gives, read once migrations have run. */
+let WINDOW_MS = 0;
+/** The deadline that window sets for a version published at T0. */
+let deadline = 0;
+
+beforeEach(async () => {
+  WINDOW_MS = await resignMs();
+  deadline = T0 + WINDOW_MS;
+});
 
 function setState(subjectId: number, state: string, reason: string | null = null) {
   return env.DB.prepare(
     "UPDATE memberships SET state = ?, removed_reason = ? WHERE subject_id = ?",
   ).bind(state, reason, subjectId);
 }
-
-/** A controller like the one Cloudflare passes a cron run. The jobs read their own clock. */
-const CONTROLLER: ScheduledController = { scheduledTime: 0, cron: "", noRetry() {} };
 
 /** Sessions keyed by id, each expiring at the given time. */
 function sessionsExpiring(expiries: Record<string, number>) {
@@ -64,8 +76,7 @@ async function sessionIds() {
 
 /** Each audit row as [action, data, actor, subject]. */
 async function auditTuples() {
-  const rows = await auditRows();
-  return rows.map((r) => [r.action, JSON.parse(r.data), r.actor, r.subject]);
+  return (await auditEntries()).map((r) => [r.action, r.data, r.actor, r.subject]);
 }
 
 /** The audit log as [action, previous], for the steps of agreeing again. */
@@ -74,7 +85,6 @@ async function steps() {
 }
 
 describe("the re-sign window", () => {
-  const deadline = T0 + WINDOW_MS;
   const at = (ms: number) => readStanding(env.DB, PERSON_ID, iso(ms));
 
   it("keeps people agreed through the window and grace, then not", async () => {
@@ -92,8 +102,7 @@ describe("the re-sign window", () => {
   });
 
   it("changes nothing for a minor version", async () => {
-    const ids = await publishAll();
-    await agreedPeople(ids);
+    await agreedToAll();
     await insertDocVersion("coc", 2, { material: false });
     expect((await at(T0 + 3 * WINDOW_MS)).timing?.derived).toBe("active");
     expect(await runTimers(env.DB, iso(T0 + 3 * WINDOW_MS))).toBe(0);
@@ -115,11 +124,10 @@ describe("the re-sign window", () => {
   });
 
   it("takes the earliest deadline across documents and lists each in order", async () => {
-    const ids = await publishAll();
-    await agreedPeople(ids);
+    await agreedToAll();
     const early = iso(deadline - DAY_MS);
     await insertDocVersion("ai-policy", 2, { material: true, deadline: early });
-    await insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
+    await materialCoc(deadline);
     const s = await at(T0 + HOUR_MS);
     expect(s.timing).toMatchObject({ derived: "resign_required", deadline: early });
     expect(s.timing && dueDocs(s.timing)).toEqual([
@@ -130,10 +138,7 @@ describe("the re-sign window", () => {
 
   it("reads grace live but keeps each deadline as published", async () => {
     await materialChange(deadline);
-    await env.DB.batch([
-      env.DB.prepare("UPDATE settings SET value = '10' WHERE key = 'grace_days'"),
-      env.DB.prepare("UPDATE settings SET value = '90' WHERE key = 'resign_days'"),
-    ]);
+    await env.DB.batch([setSetting(SETTINGS.graceDays, 10), setSetting(SETTINGS.resignDays, 90)]);
     expect((await at(T0 + HOUR_MS)).timing).toMatchObject({
       deadline: iso(deadline),
       lapse_at: iso(deadline + 10 * DAY_MS),
@@ -141,15 +146,13 @@ describe("the re-sign window", () => {
   });
 
   it("compares deadlines stored without milliseconds by time, not text", async () => {
-    const ids = await publishAll();
-    await agreedPeople(ids);
+    await agreedToAll();
     await insertDocVersion("coc", 2, { material: true, deadline: "2027-01-31T00:00:00Z" });
     expect((await at(Date.parse("2027-01-31T00:00:00Z") + 500)).timing?.derived).toBe("grace");
   });
 
   it("keeps the newest version of each document a person signed", async () => {
-    const ids = await publishAll();
-    await agreedPeople(ids);
+    await agreedToAll();
     const v2 = await publishVersion("coc", 2);
     await signVersions([v2], 1, iso(T0));
     const s = await at(T0 + HOUR_MS);
@@ -162,22 +165,19 @@ describe("the re-sign window", () => {
   });
 
   it("counts the people a material version would move", async () => {
-    const ids = await publishAll();
-    await agreedPeople(ids, 3);
+    await agreedToAll(3);
     await setState(3, "left").run();
     expect(await countActive(env.DB, iso(T0))).toBe(2);
-    await insertDocVersion("coc", 2, { material: true, deadline: iso(deadline) });
+    await materialCoc(deadline);
     expect(await countActive(env.DB, iso(T0))).toBe(0);
   });
 });
 
 describe("the timers job", () => {
-  const deadline = T0 + WINDOW_MS;
-
   it("stores each transition once, with its audit row", async () => {
     await materialChange(deadline);
     const lapse = deadline + (await graceMs());
-    const who = ["system:timers", "p1"];
+    const who = [TIMERS_ACTOR, "p1"];
 
     expect(await runTimers(env.DB, iso(T0 + HOUR_MS))).toBe(1);
     expect(await runTimers(env.DB, iso(T0 + 2 * HOUR_MS))).toBe(0);
@@ -213,7 +213,7 @@ describe("the timers job", () => {
     await materialChange(deadline);
     expect(await runTimers(env.DB, iso(deadline + (await graceMs()) + HOUR_MS))).toBe(1);
     expect(await auditTuples()).toEqual([
-      ["member.removed", { previous: "active", reason: "lapsed" }, "system:timers", "p1"],
+      ["member.removed", { previous: "active", reason: "lapsed" }, TIMERS_ACTOR, "p1"],
     ]);
   });
 
@@ -245,17 +245,11 @@ describe("the timers job", () => {
     const now = iso(T0 + HOUR_MS);
     let inner: number | undefined;
     // After this run's first read, a whole second run stores the same transition.
-    const db = new Proxy(env.DB, {
-      get(target, prop) {
-        if (prop === "batch") {
-          return async (statements: D1PreparedStatement[]) => {
-            const results = await target.batch(statements);
-            inner ??= await runTimers(env.DB, now);
-            return results;
-          };
-        }
-        const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
+    const db = d1With(env.DB, {
+      batch: async (statements) => {
+        const results = await env.DB.batch(statements);
+        inner ??= await runTimers(env.DB, now);
+        return results;
       },
     });
     expect(await runTimers(db, now)).toBe(0);
@@ -269,7 +263,7 @@ describe("the timers job", () => {
     await sessionsExpiring({ old: Date.now() - HOUR_MS, live: Date.now() + HOUR_MS });
     const github = mockFetch({});
     const { db, counts } = countingD1(env.DB);
-    await worker.scheduled(CONTROLLER, { ...env, DB: db });
+    await runCron({ ...env, DB: db });
     // The jobs share the invocation's statements; each job's round trips are tested on its own.
     expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);
     expect(github).not.toHaveBeenCalled();
@@ -281,19 +275,20 @@ describe("the timers job", () => {
     await materialChange(Date.now() + WINDOW_MS);
     await sessionsExpiring({ old: Date.now() - HOUR_MS, live: Date.now() + HOUR_MS });
     // The timers job reads and writes in batches; the purge is a single statement.
-    const db = new Proxy(env.DB, {
-      get(target, prop) {
-        if (prop === "batch") return () => Promise.reject(new Error("D1 is down"));
-        const value = Reflect.get(target, prop, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-    await expect(worker.scheduled(CONTROLLER, { ...env, DB: db })).rejects.toThrow(AggregateError);
+    const db = d1With(env.DB, { batch: () => Promise.reject(new Error("D1 is down")) });
+    await expect(runCron({ ...env, DB: db })).rejects.toThrow(AggregateError);
     expect(await sessionIds()).toEqual(["live"]);
   });
 });
 
 describe("agreeing again", () => {
+  /** The steps of renewing from the window to agree again. */
+  const RENEWED_FROM_WINDOW = [
+    ["member.resign_required", "active"],
+    ["agreement.signed", undefined],
+    ["member.renewed", "resign_required"],
+  ];
+
   /** A material coc version 2 due `offset` from now, and a signed-in person who agreed to v1. */
   async function changedRules(offset: number) {
     const deadline = Date.now() + offset;
@@ -303,41 +298,33 @@ describe("agreeing again", () => {
 
   it("shows the deadline and the new version, then renews", async () => {
     const { deadline, form, cookie } = await changedRules(WINDOW_MS);
-    const status = await (await get("/status", cookie)).text();
+    const status = await getText(PATHS.status, cookie);
     expect(status).toContain(
       escaped(fillText(copy.status.resign, { date: utcDateTime(iso(deadline)) })),
     );
-    expect(status).toContain('href="/agreements/coc/v/2"');
-    expect((await get("/join", cookie)).status).toBe(200);
-    expect((await post("/join", form, cookie)).status).toBe(303);
+    expect(status).toContain(`href="${agreementPath("coc", 2)}"`);
+    expect((await get(PATHS.join, cookie)).status).toBe(200);
+    expect((await post(PATHS.join, form, cookie)).status).toBe(303);
     const m = await membership();
     expect(m).toMatchObject({ state: "active", deadline_at: null, removed_reason: null });
     expect(m?.state_since).not.toBe(LONG_AGO);
-    expect(await steps()).toEqual([
-      ["member.resign_required", "active"],
-      ["agreement.signed", undefined],
-      ["member.renewed", "resign_required"],
-    ]);
+    expect(await steps()).toEqual(RENEWED_FROM_WINDOW);
   });
 
   it("doesn't record the window twice once the job has stored it", async () => {
     const { form, cookie } = await changedRules(WINDOW_MS);
     expect(await runTimers(env.DB, new Date().toISOString())).toBe(1);
-    expect((await post("/join", form, cookie)).status).toBe(303);
-    expect(await steps()).toEqual([
-      ["member.resign_required", "active"],
-      ["agreement.signed", undefined],
-      ["member.renewed", "resign_required"],
-    ]);
+    expect((await post(PATHS.join, form, cookie)).status).toBe(303);
+    expect(await steps()).toEqual(RENEWED_FROM_WINDOW);
   });
 
   it("shows when grace ends, then renews from grace", async () => {
     const { deadline, form, cookie } = await changedRules(-DAY_MS);
     const lapse = iso(deadline + (await graceMs()));
-    const status = await (await get("/status", cookie)).text();
+    const status = await getText(PATHS.status, cookie);
     expect(status).toContain(escaped(fillText(copy.status.grace, { date: utcDateTime(lapse) })));
-    expect((await get("/join", cookie)).status).toBe(200);
-    expect((await post("/join", form, cookie)).status).toBe(303);
+    expect((await get(PATHS.join, cookie)).status).toBe(200);
+    expect((await post(PATHS.join, form, cookie)).status).toBe(303);
     expect((await membership())?.state).toBe("active");
     expect(await steps()).toEqual([
       ["member.grace", "active"],
@@ -347,16 +334,16 @@ describe("agreeing again", () => {
   });
 
   it("records a lapse the job hasn't stored before the return", async () => {
-    const { form, cookie } = await changedRules(-(await graceMs()) - HOUR_MS);
-    const status = await (await get("/status", cookie)).text();
+    const { form, cookie } = await changedRules(await pastGrace());
+    const status = await getText(PATHS.status, cookie);
     expect(status).toContain(escaped(copy.status.lapsed));
-    expect((await post("/join", form, cookie)).status).toBe(303);
+    expect((await post(PATHS.join, form, cookie)).status).toBe(303);
     expect(
       (await auditTuples()).map(([action, data, actor]) => [action, data.previous, actor]),
     ).toEqual([
-      ["member.removed", "active", "system:timers"],
-      ["agreement.signed", undefined, "pid:p1"],
-      ["member.joined", "removed", "pid:p1"],
+      ["member.removed", "active", TIMERS_ACTOR],
+      ["agreement.signed", undefined, pidActor("p1")],
+      ["member.joined", "removed", pidActor("p1")],
     ]);
   });
 });

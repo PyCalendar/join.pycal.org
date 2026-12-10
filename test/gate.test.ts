@@ -2,57 +2,69 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import manifestJson from "../docs/apps/pycal-gate.json?raw";
-import { BOTS, KINDS, ORG, PATHS, PROJECTS } from "../src/config";
+import { BOTS, KINDS, PATHS, PROJECTS } from "../src/config";
 import { copy, fillText } from "../src/copy";
+import { GITHUB_ACTOR, pidActor } from "../src/lib/audit";
 import { API_BASE } from "../src/lib/github";
-import { isolateCache } from "../src/lib/github-app";
-import { DAY_MS, HOUR_MS, utcDay } from "../src/lib/time";
+import { isolateCache, PER_PAGE } from "../src/lib/github-app";
+import { DAY_MS, utcDay } from "../src/lib/time";
 import { WEEK_DAYS } from "../src/routes/admin/gate";
 import { MAX_BODY_BYTES } from "../src/routes/webhooks/gate";
 import {
   AUTHOR,
+  addDaily,
+  adminPageText,
   asOwner,
   counted,
   deliver,
   deliveries,
   everyKind,
+  expectUntouched,
   expectWithinBudget,
+  GATE_TOKEN,
   GATE_TOKEN_URL,
   INSTALLATION,
   installationEvent,
+  issueMode,
   modes,
   NOT_A_PROJECT,
   newItem,
+  ORG_INSTALLATION,
   OTHER_REPO,
   permission,
+  permissionAsks,
   permissionCheck,
   permissionUrl,
   REPO,
+  refresh,
+  repoEvent,
+  repoHeading,
   setMode,
   watch,
 } from "./gate-fixtures";
 import {
   ADMIN_ID,
-  APP_TOKEN_URL,
-  activeOwner,
   agree,
-  appToken,
+  auditEntries,
   auditRows,
   calledUrls,
+  changeRules,
   escaped,
+  expectPage,
   get,
-  graceMs,
-  insertDocVersion,
-  iso,
+  getText,
   mockFetch,
   notFound,
   outbox,
-  ownerCheck,
+  ownerAnswers,
+  pastGrace,
   pidOf,
-  post,
   type Route,
+  redirectOf,
   SOURCES,
   signIn,
+  signInUrl,
+  status,
 } from "./helpers";
 
 describe("gate webhook", () => {
@@ -60,8 +72,7 @@ describe("gate webhook", () => {
     const github = mockFetch({});
     const { res, d1 } = await deliver("issues", {}, { method: "GET" });
     expect([res.status, res.headers.get("allow")]).toEqual([405, "POST"]);
-    expect(d1.roundTrips).toBe(0);
-    expect(github).not.toHaveBeenCalled();
+    expectUntouched(d1, github);
   });
 
   it.each([
@@ -81,8 +92,7 @@ describe("gate webhook", () => {
     const github = mockFetch({});
     const { res, d1 } = await deliver("issues", {}, options);
     expect(res.status).toBe(413);
-    expect(d1.roundTrips).toBe(0);
-    expect(github).not.toHaveBeenCalled();
+    expectUntouched(d1, github);
   });
 
   it.each([
@@ -95,8 +105,7 @@ describe("gate webhook", () => {
     const github = mockFetch({});
     const { res, d1 } = await deliver(...newItem("issue"), options);
     expect(res.status).toBe(401);
-    expect(d1.roundTrips).toBe(0);
-    expect(github).not.toHaveBeenCalled();
+    expectUntouched(d1, github);
   });
 
   it("refuses a form-encoded delivery as a cross-site form post, and takes the same one as JSON", async () => {
@@ -142,8 +151,7 @@ describe("gate webhook", () => {
       const github = mockFetch({});
       const { res, d1 } = await deliver(event, payload);
       expect(res.status).toBe(204);
-      expect(d1.roundTrips).toBe(0);
-      expect(github).not.toHaveBeenCalled();
+      expectUntouched(d1, github);
     },
   );
 });
@@ -154,7 +162,7 @@ describe("observing new items", () => {
   it.each(KINDS)(
     "counts a new %s from someone who hasn't agreed and can't write as observed, within budget",
     async (kind) => {
-      const github = mockFetch(permissionCheck(permission("read")));
+      const github = mockFetch(permissionCheck());
       const [event, payload] = newItem(kind);
       const { res, d1 } = await deliver(event, payload);
       expect(res.status).toBe(204);
@@ -185,17 +193,11 @@ describe("observing new items", () => {
     },
   );
 
-  /** The author agreed to version 1, and a material coc version 2 is due `offset` from now. */
-  async function changedRulesFor(offset: number) {
-    await agree(AUTHOR.id);
-    await insertDocVersion("coc", 2, { material: true, deadline: iso(Date.now() + offset) });
-  }
-
   it.each([
     ["in the window to agree again", DAY_MS],
     ["in grace", -DAY_MS],
   ])("lets an author through %s, without asking GitHub", async (_, offset) => {
-    await changedRulesFor(offset);
+    await changeRules(AUTHOR.id, offset);
     const github = mockFetch({});
     const { d1 } = await deliver(...newItem("issue"));
     expect(await counted()).toMatchObject([{ kind: "issue", outcome: "compliant", n: 1 }]);
@@ -204,11 +206,11 @@ describe("observing new items", () => {
   });
 
   it("checks an author whose grace has ended like anyone who hasn't agreed", async () => {
-    await changedRulesFor(-(await graceMs()) - HOUR_MS);
-    const github = mockFetch(permissionCheck(permission("read")));
+    await changeRules(AUTHOR.id, await pastGrace());
+    const github = mockFetch(permissionCheck());
     await deliver(...newItem("issue"));
     expect(await counted()).toMatchObject([{ kind: "issue", outcome: "observed", n: 1 }]);
-    expect(calledUrls(github).some((url) => url.endsWith("/permission"))).toBe(true);
+    expect(permissionAsks(github)).not.toEqual([]);
   });
 
   it.each([
@@ -231,8 +233,8 @@ describe("observing new items", () => {
   });
 
   it.each([
-    ["fails", () => new Response(null, { status: 503 })],
-    ["rate-limits the gate", () => new Response(null, { status: 403 })],
+    ["fails", status(503)],
+    ["rate-limits the gate", status(403)],
     [
       "can't be reached",
       () => {
@@ -308,7 +310,7 @@ describe("observing new items", () => {
     const seen: unknown[] = [];
     for (const [number, association] of ["NONE", "MEMBER", "OWNER"].entries()) {
       isolateCache.tokens.clear();
-      const github = mockFetch(permissionCheck(permission("read")));
+      const github = mockFetch(permissionCheck());
       await deliver(...newItem("issue", { association, number }));
       seen.push(calledUrls(github));
       vi.restoreAllMocks();
@@ -318,7 +320,7 @@ describe("observing new items", () => {
   });
 
   it("reuses its token for the next item", async () => {
-    const github = mockFetch(permissionCheck(permission("read")));
+    const github = mockFetch(permissionCheck());
     await deliver(...newItem("issue"));
     await deliver(...newItem("pr"));
     expect(calledUrls(github).filter((url) => url === GATE_TOKEN_URL)).toHaveLength(1);
@@ -334,9 +336,9 @@ describe("installation events", () => {
     );
     expect(res.status).toBe(204);
     expect(await modes()).toEqual(everyKind(REPO.id, "off"));
-    const [entry] = await auditRows();
-    expect([entry?.actor, entry?.action, JSON.parse(entry?.data ?? "")]).toEqual([
-      "github",
+    const [entry] = await auditEntries();
+    expect([entry?.actor, entry?.action, entry?.data]).toEqual([
+      GITHUB_ACTOR,
       "gate.installation_changed",
       { installation_id: INSTALLATION, action: "created", repo_ids: [REPO.id] },
     ]);
@@ -352,32 +354,25 @@ describe("installation events", () => {
 
   it("adds repos added to the installation, keeping the modes of repos it had", async () => {
     await watch();
-    await deliver(
-      "installation_repositories",
-      installationEvent("added", { repositories_added: [REPO, OTHER_REPO] }),
-    );
+    await deliver(...repoEvent("added", [REPO, OTHER_REPO]));
     expect(await modes()).toEqual([
       ...everyKind(REPO.id, "observe"),
       ...everyKind(OTHER_REPO.id, "off"),
     ]);
   });
 
-  it.each([
+  it.each<[string, string, Record<string, unknown>]>([
     ["deleted", "installation", installationEvent("deleted")],
     ["suspend", "installation", installationEvent("suspend")],
-    [
-      "removed",
-      "installation_repositories",
-      installationEvent("removed", { repositories_removed: [REPO, NOT_A_PROJECT] }),
-    ],
+    ["removed", ...repoEvent("removed", [REPO, NOT_A_PROJECT])],
   ])(
     "turns every kind off when the installation is %s, and records it",
     async (action, event, payload) => {
       await watch();
       await deliver(event, payload);
       expect(await modes()).toEqual(everyKind(REPO.id, "off"));
-      const [entry] = await auditRows();
-      expect(JSON.parse(entry?.data ?? "")).toEqual({
+      const [entry] = await auditEntries();
+      expect(entry?.data).toEqual({
         installation_id: INSTALLATION,
         action,
         repo_ids: [REPO.id],
@@ -393,10 +388,7 @@ describe("installation events", () => {
     await deliver("installation", installationEvent("suspend"));
     await deliver("installation", installationEvent("unsuspend"));
     expect(await modes()).toEqual(everyKind(REPO.id, "off"));
-    expect((await auditRows()).map((r) => JSON.parse(r.data).action)).toEqual([
-      "suspend",
-      "unsuspend",
-    ]);
+    expect((await auditEntries()).map((r) => r.data.action)).toEqual(["suspend", "unsuspend"]);
   });
 
   it("records an event that changes nothing only as a delivery", async () => {
@@ -417,41 +409,28 @@ describe("installation events", () => {
 
   it("keeps a removed repo removed, however much happens to other repos after", async () => {
     await watch();
-    await deliver(
-      "installation_repositories",
-      installationEvent("removed", { repositories_removed: [REPO] }),
-    );
+    await deliver(...repoEvent("removed", [REPO]));
     for (const action of ["added", "removed", "added"]) {
-      await deliver(
-        "installation_repositories",
-        installationEvent(action, { [`repositories_${action}`]: [OTHER_REPO] }),
-      );
+      await deliver(...repoEvent(action, [OTHER_REPO]));
     }
-    mockFetch({ [`POST ${APP_TOKEN_URL}`]: appToken, ...ownerCheck(ADMIN_ID, activeOwner) });
-    const body = await (await get(PATHS.gate, await signIn(ADMIN_ID))).text();
-    expect(body).toContain(`${REPO.full_name} (${copy.gate.status.removed})`);
-    expect(body).toContain(`${OTHER_REPO.full_name} (${copy.gate.status.installed})`);
+    const body = await adminPageText();
+    expect(body).toContain(repoHeading(REPO, "removed"));
+    expect(body).toContain(repoHeading(OTHER_REPO, "installed"));
   });
 
   it("doesn't bring a removed repo back when its installation is suspended and unsuspended", async () => {
     await watch();
-    await deliver(
-      "installation_repositories",
-      installationEvent("removed", { repositories_removed: [REPO] }),
-    );
+    await deliver(...repoEvent("removed", [REPO]));
     for (const action of ["suspend", "unsuspend"]) {
       await deliver("installation", installationEvent(action));
     }
-    expect((await auditRows()).map((r) => JSON.parse(r.data).action)).toEqual(["removed"]);
+    expect((await auditEntries()).map((r) => r.data.action)).toEqual(["removed"]);
   });
 
   it("adds a repo under a name that a renamed repo still holds", async () => {
     await watch();
     const sameName = { id: 104, full_name: REPO.full_name };
-    const { res } = await deliver(
-      "installation_repositories",
-      installationEvent("added", { repositories_added: [sameName] }),
-    );
+    const { res } = await deliver(...repoEvent("added", [sameName]));
     expect(res.status).toBe(204);
     const { results } = await env.DB.prepare(
       "SELECT repo_id, full_name FROM gate_repos ORDER BY repo_id",
@@ -463,19 +442,15 @@ describe("installation events", () => {
   });
 
   it("records nothing for repos it doesn't keep", async () => {
-    await deliver(
-      "installation_repositories",
-      installationEvent("added", { repositories_added: [NOT_A_PROJECT] }),
-    );
+    await deliver(...repoEvent("added", [NOT_A_PROJECT]));
     expect([await modes(), await auditRows()]).toEqual([[], []]);
   });
 });
 
 describe("/admin/gate", () => {
   it("sends signed-out people to sign in, and refuses someone who doesn't own the org", async () => {
-    const res = await get(PATHS.gate);
-    expect([res.status, res.headers.get("location")]).toEqual([302, `/login?next=${PATHS.gate}`]);
-    mockFetch({ [`POST ${APP_TOKEN_URL}`]: appToken, ...ownerCheck(1, notFound) });
+    expect(redirectOf(await get(PATHS.gate))).toEqual([302, signInUrl(PATHS.gate)]);
+    mockFetch(ownerAnswers(notFound, 1));
     const cookie = await signIn(1);
     expect((await get(PATHS.gate, cookie)).status).toBe(403);
     expect((await setMode(cookie, "observe")).status).toBe(403);
@@ -486,16 +461,14 @@ describe("/admin/gate", () => {
     const today = utcDay(Date.now());
     const earlier = utcDay(Date.now() - 3 * DAY_MS);
     await env.DB.batch([
-      env.DB.prepare(
-        "INSERT INTO gate_daily (day, repo_id, kind, subject, outcome, n) VALUES (?, ?, 'issue', 'item', 'observed', 2), (?, ?, 'issue', 'item', 'observed', 3)",
-      ).bind(today, REPO.id, earlier, REPO.id),
+      addDaily(today, "issue", 2),
+      addDaily(earlier, "issue", 3),
       env.DB.prepare(
         "INSERT INTO webhook_daily (day, app, events, max_bytes) VALUES (?, 'gate', 4, 9950), (?, 'gate', 1, 400)",
       ).bind(today, earlier),
     ]);
-    asOwner();
-    const body = await (await get(PATHS.gate, await signIn(ADMIN_ID))).text();
-    expect(body).toContain(`${REPO.full_name} (${copy.gate.status.installed})`);
+    const body = await adminPageText();
+    expect(body).toContain(repoHeading(REPO, "installed"));
     expect(body).toMatch(
       new RegExp(`id="mode-${REPO.id}-issue"[^]*?<option value="observe" selected`),
     );
@@ -512,25 +485,20 @@ describe("/admin/gate", () => {
   });
 
   it("says when there's nothing to watch yet", async () => {
-    asOwner();
-    expect(await (await get(PATHS.gate, await signIn(ADMIN_ID))).text()).toContain(
-      escaped(copy.gate.none),
-    );
+    expect(await adminPageText()).toContain(escaped(copy.gate.none));
   });
 
   it("sets a mode and records who changed it, and records nothing when it stays the same", async () => {
     await watch({ issue: "off" });
     asOwner();
     const cookie = await signIn(ADMIN_ID);
-    const res = await setMode(cookie, "observe");
-    expect([res.status, res.headers.get("location")]).toEqual([303, PATHS.gate]);
+    expect(redirectOf(await setMode(cookie, "observe"))).toEqual([303, PATHS.gate]);
     expect(await setMode(cookie, "observe")).toMatchObject({ status: 303 });
-    expect((await modes()).find((m) => m.kind === "issue")).toMatchObject({ mode: "observe" });
-    const rows = await auditRows();
+    expect(await issueMode()).toMatchObject({ mode: "observe" });
     const pid = await pidOf(ADMIN_ID);
-    expect(rows.map((r) => [r.actor, r.action, JSON.parse(r.data)])).toEqual([
+    expect((await auditEntries()).map((r) => [r.actor, r.action, r.data])).toEqual([
       [
-        `pid:${pid}`,
+        pidActor(pid),
         "gate.mode_changed",
         { repo_id: REPO.id, kind: "issue", from: "off", to: "observe" },
       ],
@@ -543,10 +511,8 @@ describe("/admin/gate", () => {
   ])("refuses %s with 400, changing nothing", async (_, mode, kind) => {
     await watch({ issue: "off" });
     asOwner();
-    const res = await setMode(await signIn(ADMIN_ID), mode, kind);
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain(escaped(copy.gate.modeRefused));
-    expect((await modes()).find((m) => m.kind === "issue")).toMatchObject({ mode: "off" });
+    await expectPage(await setMode(await signIn(ADMIN_ID), mode, kind), 400, copy.gate.modeRefused);
+    expect(await issueMode()).toMatchObject({ mode: "off" });
     expect(await auditRows()).toEqual([]);
   });
 
@@ -558,9 +524,9 @@ describe("/admin/gate", () => {
   /** GitHub listing PyCal Gate's installation on ORG with `listing`. */
   const installedOn = (listing: Route) =>
     asOwner({
-      [`GET ${API_BASE}/orgs/${ORG}/installation`]: () => Response.json({ id: INSTALLATION }),
-      [`POST ${GATE_TOKEN_URL}`]: appToken,
-      [`GET ${API_BASE}/installation/repositories?per_page=100`]: listing,
+      [ORG_INSTALLATION]: () => Response.json({ id: INSTALLATION }),
+      ...GATE_TOKEN,
+      [`GET ${API_BASE}/installation/repositories?per_page=${PER_PAGE}`]: listing,
     });
   const listing =
     (repositories: object[], total = repositories.length): Route =>
@@ -571,14 +537,14 @@ describe("/admin/gate", () => {
     await watch();
     installedOn(listing([OTHER_REPO, NOT_A_PROJECT]));
     const cookie = await signIn(ADMIN_ID);
-    expect((await post(`${PATHS.gate}/refresh`, [], cookie)).status).toBe(303);
+    expect((await refresh(cookie)).status).toBe(303);
     expect(await modes()).toEqual([
       ...everyKind(REPO.id, "off"),
       ...everyKind(OTHER_REPO.id, "off"),
     ]);
-    const body = await (await get(PATHS.gate, cookie)).text();
-    expect(body).toContain(`${REPO.full_name} (${copy.gate.status.removed})`);
-    expect(body).toContain(`${OTHER_REPO.full_name} (${copy.gate.status.installed})`);
+    const body = await getText(PATHS.gate, cookie);
+    expect(body).toContain(repoHeading(REPO, "removed"));
+    expect(body).toContain(repoHeading(OTHER_REPO, "installed"));
     expect(body).toContain(escaped(copy.gate.installationChanged));
   });
 
@@ -586,59 +552,48 @@ describe("/admin/gate", () => {
     await watch();
     await env.DB.prepare("UPDATE gate_repos SET installation_id = 1").run();
     installedOn(listing([OTHER_REPO]));
-    await post(`${PATHS.gate}/refresh`, [], await signIn(ADMIN_ID));
+    await refresh(await signIn(ADMIN_ID));
     expect((await modes()).filter((m) => m.repo_id === REPO.id)).toEqual(everyKind(REPO.id, "off"));
   });
 
   it("records a suspension a refresh finds, without asking for a token", async () => {
     await watch();
     const github = asOwner({
-      [`GET ${API_BASE}/orgs/${ORG}/installation`]: () =>
+      [ORG_INSTALLATION]: () =>
         Response.json({ id: INSTALLATION, suspended_at: "2026-12-09T10:00:00Z" }),
     });
     const cookie = await signIn(ADMIN_ID);
-    expect((await post(`${PATHS.gate}/refresh`, [], cookie)).status).toBe(303);
+    expect((await refresh(cookie)).status).toBe(303);
     expect(await modes()).toEqual(everyKind(REPO.id, "off"));
-    expect(await (await get(PATHS.gate, cookie)).text()).toContain(
-      `${REPO.full_name} (${copy.gate.status.suspended})`,
-    );
+    expect(await getText(PATHS.gate, cookie)).toContain(repoHeading(REPO, "suspended"));
     expect(calledUrls(github)).not.toContain(GATE_TOKEN_URL);
   });
 
   it("records nothing when a refresh finds nothing new", async () => {
     installedOn(listing([REPO]));
     const cookie = await signIn(ADMIN_ID);
-    for (let i = 0; i < 3; i++) await post(`${PATHS.gate}/refresh`, [], cookie);
-    expect((await auditRows()).map((r) => JSON.parse(r.data).action)).toEqual(["added"]);
+    for (let i = 0; i < 3; i++) await refresh(cookie);
+    expect((await auditEntries()).map((r) => r.data.action)).toEqual(["added"]);
   });
 
   it.each([
     ["can't list the repos", notFound],
-    ["lists more repos than one page holds", listing([OTHER_REPO], 101)],
+    ["lists more repos than one page holds", listing([OTHER_REPO], PER_PAGE + 1)],
   ])("turns nothing off and answers 502 when GitHub %s", async (_, answer) => {
     await watch();
     installedOn(answer);
-    const res = await post(`${PATHS.gate}/refresh`, [], await signIn(ADMIN_ID));
-    expect(res.status).toBe(502);
+    expect((await refresh(await signIn(ADMIN_ID))).status).toBe(502);
     expect(await modes()).toEqual(everyKind(REPO.id, "observe"));
     expect(await auditRows()).toEqual([]);
   });
 
   it("says so when PyCal Gate isn't installed, and answers 502 when GitHub fails", async () => {
-    asOwner({ [`GET ${API_BASE}/orgs/${ORG}/installation`]: notFound });
+    asOwner({ [ORG_INSTALLATION]: notFound });
     const cookie = await signIn(ADMIN_ID);
-    const missing = await post(`${PATHS.gate}/refresh`, [], cookie);
-    expect([
-      missing.status,
-      (await missing.text()).includes(escaped(copy.gate.notInstalled)),
-    ]).toEqual([400, true]);
+    await expectPage(await refresh(cookie), 400, copy.gate.notInstalled);
     vi.restoreAllMocks();
-    asOwner({
-      [`GET ${API_BASE}/orgs/${ORG}/installation`]: () => new Response(null, { status: 503 }),
-    });
-    const failed = await post(`${PATHS.gate}/refresh`, [], cookie);
-    expect(failed.status).toBe(502);
-    expect(await failed.text()).toContain(escaped(copy.admin.githubFailed));
+    asOwner({ [ORG_INSTALLATION]: status(503) });
+    await expectPage(await refresh(cookie), 502, copy.admin.githubFailed);
   });
 
   it("still answers other admin paths with a plain 404", async () => {

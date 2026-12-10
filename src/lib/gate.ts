@@ -8,10 +8,16 @@ import {
   standing,
   standingReads,
 } from "./agreement";
-import { type AuditEntry, type Decision, withAudit } from "./audit";
+import {
+  type AuditEntry,
+  type Decision,
+  GATE_ACTOR,
+  GITHUB_ACTOR,
+  withAuditOrPlain,
+} from "./audit";
+import { firstOf, hasRows, rowsOf } from "./d1";
 import {
   cancelQueued,
-  GATE_ACTOR,
   type GateAction,
   gateAction,
   leaseEnd,
@@ -25,8 +31,8 @@ import {
   type InstallationState,
   type Repo,
 } from "./github-app";
-import { type Alert, alert, queueAlertsNow } from "./matrix";
-import { ensureSubject, pidOf, pidRead } from "./subjects";
+import { type Alert, alert, itemArgs, queueAlertsNow } from "./matrix";
+import { actingSubject, pidRead } from "./subjects";
 import { utcDay } from "./time";
 
 /** The repos the gate may watch: those of ORG's projects. Outside repos come with their own slice. */
@@ -149,9 +155,21 @@ export function allowedBot(fullName: string, id: number): boolean {
 /** An item by its repo, kind and number, as tables and payloads store it. */
 export interface ItemRef {
   repo_id: number;
-  kind: string;
+  kind: Kind;
   number: number;
 }
+
+/** gate_daily's counts of items, as opposed to comments. */
+export const ITEM_COUNTS = "subject = 'item'";
+
+/** gate_items rows a maintainer reopened. */
+export const OVERRIDDEN = "outcome = 'overridden'";
+
+/** webhook_daily's name for PyCal Gate's deliveries. */
+export const GATE_APP = "gate";
+
+/** Each repo's modes `m` with the repo `r` they belong to, for a FROM clause. */
+export const MODES_WITH_REPOS = "gate_modes m JOIN gate_repos r ON r.repo_id = m.repo_id";
 
 /** A repo's kind as a set key. */
 export function modeKey(r: Pick<ItemRef, "repo_id" | "kind">): string {
@@ -161,6 +179,16 @@ export function modeKey(r: Pick<ItemRef, "repo_id" | "kind">): string {
 /** An item as a set key. */
 export function itemKey(r: ItemRef): string {
   return `${modeKey(r)} ${r.number}`;
+}
+
+/** Which item `item` is, as the values a statement binds in that order. */
+export function itemValues(item: Item): [number, Kind, number] {
+  return [item.repo.id, item.kind, item.number];
+}
+
+/** Which item `item` is, as the tables and the audit log name it. */
+export function itemRef(item: Item): ItemRef {
+  return { repo_id: item.repo.id, kind: item.kind, number: item.number };
 }
 
 /** The repo's mode for an item's kind, and since when it enforces. */
@@ -250,10 +278,10 @@ interface Found {
 
 function found([seen, mode, outcome, commented, ...person]: D1Result[]): Found {
   return {
-    seen: (seen?.results.length ?? 0) > 0,
-    mode: mode?.results[0] as ModeRow | undefined,
-    outcome: (outcome?.results[0] as { outcome: ItemOutcome } | undefined)?.outcome,
-    commented: (commented?.results.length ?? 0) > 0,
+    seen: hasRows(seen),
+    mode: firstOf<ModeRow>(mode),
+    outcome: firstOf<{ outcome: ItemOutcome }>(outcome)?.outcome,
+    commented: hasRows(commented),
     author: standing(person),
   };
 }
@@ -267,14 +295,14 @@ export function seeItem(db: D1Database, item: Item, outcome: ItemOutcome, ts: st
     .prepare(
       "INSERT INTO gate_items (repo_id, kind, number, outcome, seen_at) VALUES (?, ?, ?, ?, ?)",
     )
-    .bind(item.repo.id, item.kind, item.number, outcome, ts);
+    .bind(...itemValues(item), outcome, ts);
 }
 
 /** Records a new decision about an item the gate already saw. */
 function decideAgain(db: D1Database, item: Item, outcome: ItemOutcome) {
   return db
     .prepare("UPDATE gate_items SET outcome = ? WHERE repo_id = ? AND kind = ? AND number = ?")
-    .bind(outcome, item.repo.id, item.kind, item.number);
+    .bind(outcome, ...itemValues(item));
 }
 
 /**
@@ -327,13 +355,13 @@ export function queueClose(
             .prepare(
               "INSERT OR IGNORE INTO gate_commented (repo_id, kind, number, commented_at) VALUES (?, ?, ?, ?)",
             )
-            .bind(item.repo.id, item.kind, item.number, ts),
+            .bind(...itemValues(item), ts),
         ]),
   ];
   const entry: AuditEntry = {
     actor: GATE_ACTOR,
     action: "gate.close_queued",
-    data: { repo_id: item.repo.id, kind: item.kind, number: item.number, variant: comment },
+    data: { ...itemRef(item), variant: comment },
   };
   return { statements, entry, action };
 }
@@ -378,11 +406,10 @@ export async function handleNew(
     const outcome = await judge(item, f.mode, f.author, canWriteNow);
     const counted = [seeItem(db, item, outcome, d.ts), countItem(db, utcDay(d.ts), item, outcome)];
     if (outcome !== "closed") return { write: [...counted, ...record] };
-    const close = queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts));
-    return {
-      audited: { statements: [...close.statements, ...counted, ...record], entry: close.entry },
-      action: close.action,
-    };
+    return closeWrite(queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts)), [
+      ...counted,
+      ...record,
+    ]);
   });
 }
 
@@ -435,21 +462,17 @@ export function handleReopened(
           entry: {
             actor: GATE_ACTOR,
             action: "gate.overridden",
-            data: { repo_id: item.repo.id, kind: item.kind, number: item.number },
+            data: { ...itemRef(item) },
           },
-          alerts: [
-            alert("override", { repo: item.repo.full_name, kind: item.kind, number: item.number }),
-          ],
+          alerts: [alert("override", itemArgs(item.repo.full_name, item.kind, item.number))],
         },
       };
     }
     if (hasAgreed(f.author)) return { write: [decideAgain(db, item, "compliant"), ...record] };
-    const close = queueClose(db, item, true, f.author, d.ts, leaseEnd(d.ts));
-    const counted = [countItem(db, utcDay(d.ts), item, "closed"), ...record];
-    return {
-      audited: { statements: [...close.statements, ...counted], entry: close.entry },
-      action: close.action,
-    };
+    return closeWrite(queueClose(db, item, true, f.author, d.ts, leaseEnd(d.ts)), [
+      countItem(db, utcDay(d.ts), item, "closed"),
+      ...record,
+    ]);
   });
 }
 
@@ -475,25 +498,26 @@ async function decideAndWrite(
   reads: D1PreparedStatement[],
   decide: (results: D1Result[]) => Promise<Write>,
 ): Promise<Handled> {
-  const { write, handled } = await withAudit(db, d.ts, reads, async (results) => {
+  return withAuditOrPlain(db, d.ts, reads, async (results) => {
     const w = await decide(results);
-    if ("audited" in w) {
-      const alerts = w.audited.alerts ?? [];
-      return {
-        result: {
-          write: [] as D1PreparedStatement[],
-          handled: { action: w.action ?? null, alerts },
-        },
-        change: {
-          statements: [...w.audited.statements, ...queueAlertsNow(db, alerts, d.ts)],
-          entries: [w.audited.entry],
-        },
-      };
-    }
-    return { result: { write: w.write, handled: nothingToSend() } };
+    if (!("audited" in w)) return { result: nothingToSend(), plain: w.write };
+    const alerts = w.audited.alerts ?? [];
+    return {
+      result: { action: w.action ?? null, alerts },
+      change: {
+        statements: [...w.audited.statements, ...queueAlertsNow(db, alerts, d.ts)],
+        entries: [w.audited.entry],
+      },
+    };
   });
-  if (write.length > 0) await db.batch(write);
-  return handled;
+}
+
+/** Writes a queued close with `alongside`, audited, and sends it after. */
+function closeWrite(close: ReturnType<typeof queueClose>, alongside: D1PreparedStatement[]): Write {
+  return {
+    audited: { statements: [...close.statements, ...alongside], entry: close.entry },
+    action: close.action,
+  };
 }
 
 /** Counts an item for its UTC day. */
@@ -515,7 +539,7 @@ export function countItem(
 function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO webhook_daily (day, app, events, max_bytes) VALUES (?, 'gate', 1, ?)
+      `INSERT INTO webhook_daily (day, app, events, max_bytes) VALUES (?, '${GATE_APP}', 1, ?)
        ON CONFLICT (day, app) DO UPDATE SET events = events + 1,
          max_bytes = MAX(max_bytes, excluded.max_bytes)`,
     )
@@ -717,7 +741,7 @@ function installationStatements(
 }
 
 /** Who reported an installation change: GitHub's event, or an admin's refresh. */
-export type Reporter = "github" | { githubId: number };
+export type Reporter = typeof GITHUB_ACTOR | { githubId: number };
 
 /**
  * Records installation changes in one audited write, together with `alongside`:
@@ -735,29 +759,24 @@ export async function recordInstallations(
   changes: (stored: StoredRepo[]) => InstallationChange[],
   alongside: D1PreparedStatement[] = [],
 ): Promise<Alert[]> {
-  const reads = [storedRepos(db), ...(by === "github" ? [] : [pidRead(db, by.githubId)])];
-  const { alerts, plain } = await withAudit(db, ts, reads, async ([storedResult, pidResult]) => {
-    const stored = (storedResult?.results ?? []) as unknown as StoredRepo[];
+  const reads = [storedRepos(db), ...(by === GITHUB_ACTOR ? [] : [pidRead(db, by.githubId)])];
+  return withAuditOrPlain(db, ts, reads, async ([storedResult, pidResult]) => {
+    const stored = rowsOf<StoredRepo>(storedResult);
     const found = changes(stored);
     const recorded = installationStatements(db, found, stored, ts);
-    const alerts = [...recorded.alerts, ...(by === "github" ? unknownRepos(found) : [])];
+    const alerts = [...recorded.alerts, ...(by === GITHUB_ACTOR ? unknownRepos(found) : [])];
     const queued = queueAlertsNow(db, alerts, ts);
-    if (recorded.entries.length === 0) {
-      return { result: { alerts, plain: [...alongside, ...queued] } };
-    }
-    const admin =
-      by === "github" ? null : await ensureSubject(db, by.githubId, pidOf(pidResult), ts);
-    const actor = admin === null ? "github" : `pid:${admin.pid}`;
+    if (recorded.entries.length === 0) return { result: alerts, plain: [...alongside, ...queued] };
+    const admin = by === GITHUB_ACTOR ? null : await actingSubject(db, by.githubId, pidResult, ts);
+    const actor = admin?.actor ?? GITHUB_ACTOR;
     return {
-      result: { alerts, plain: [] },
+      result: alerts,
       change: {
         statements: [...(admin?.statements ?? []), ...recorded.statements, ...queued, ...alongside],
         entries: recorded.entries.map((e) => ({ ...e, actor })),
       },
     };
   });
-  if (plain.length > 0) await db.batch(plain);
-  return alerts;
 }
 
 /**
@@ -797,9 +816,7 @@ export interface ModeRequest {
  */
 export async function publicModes(db: D1Database): Promise<(fullName: string, kind: Kind) => Mode> {
   const { results } = await db
-    .prepare(
-      `SELECT r.full_name, m.kind, m.mode FROM gate_modes m JOIN gate_repos r ON r.repo_id = m.repo_id`,
-    )
+    .prepare(`SELECT r.full_name, m.kind, m.mode FROM ${MODES_WITH_REPOS}`)
     .all<{ full_name: string; kind: Kind; mode: Mode }>();
   const key = (fullName: string, kind: Kind) => `${fullName} ${kind}`;
   const modes = new Map(results.map((r) => [key(r.full_name, r.kind), r.mode]));
@@ -811,8 +828,8 @@ export function modeReads(db: D1Database, { repoId, kind, githubId }: ModeReques
   return [
     db
       .prepare(
-        `SELECT r.full_name, r.installation_id, m.mode FROM gate_modes m
-         JOIN gate_repos r ON r.repo_id = m.repo_id WHERE m.repo_id = ? AND m.kind = ?`,
+        `SELECT r.full_name, r.installation_id, m.mode FROM ${MODES_WITH_REPOS}
+         WHERE m.repo_id = ? AND m.kind = ?`,
       )
       .bind(repoId, kind),
     pidRead(db, githubId),
@@ -830,16 +847,14 @@ export async function decideMode(
   [current, pidResult]: D1Result[],
   canEnforce: (installationId: number) => Promise<boolean>,
 ): Promise<Decision<ModeOutcome>> {
-  const row = current?.results[0] as
-    | { full_name: string; installation_id: number; mode: string }
-    | undefined;
+  const row = firstOf<{ full_name: string; installation_id: number; mode: string }>(current);
   if (row === undefined) return { result: "missing" };
   if (req.mode !== "off" && !isGateable(row.full_name)) return { result: "not-gateable" };
   if (row.mode === req.mode) return { result: "saved" };
   if (req.mode === "enforce" && !(await canEnforce(row.installation_id))) {
     return { result: "no-write" };
   }
-  const { pid, statements } = await ensureSubject(db, req.githubId, pidOf(pidResult), req.ts);
+  const { actor, statements } = await actingSubject(db, req.githubId, pidResult, req.ts);
   statements.push(
     db
       .prepare(
@@ -850,7 +865,7 @@ export async function decideMode(
       .bind(req.mode, req.ts, req.repoId, req.kind),
   );
   const entry: AuditEntry = {
-    actor: `pid:${pid}`,
+    actor,
     action: "gate.mode_changed",
     data: { repo_id: req.repoId, kind: req.kind, from: row.mode, to: req.mode },
   };

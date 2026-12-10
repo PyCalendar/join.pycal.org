@@ -1,4 +1,5 @@
-import type { DocId } from "../config";
+import type { Context } from "hono";
+import { type DocId, isDocId } from "../config";
 
 export interface VersionPage {
   version: number;
@@ -23,4 +24,10 @@ export function versionPage(
     )
     .bind(doc, version ?? null)
     .first<VersionPage>();
+}
+
+/** The `:doc` a route was asked for, or null when it isn't a required document. */
+export function docParam(c: Context): DocId | null {
+  const doc = c.req.param("doc") ?? "";
+  return isDocId(doc) ? doc : null;
 }
