@@ -41,12 +41,15 @@ const checks = {
     if (params.get("code_challenge_method") !== "S256") return "doesn't use PKCE S256";
     if (params.has("scope")) return "asks for a scope";
   },
+  // Without a session, an admin page answers exactly as a path that doesn't exist (plan 3.26, A).
   async admin() {
-    const res = await get(PATHS.admin);
-    const location = res.headers.get("location") ?? "";
-    if (res.status !== 302 || !location.startsWith(`${PATHS.login}?`)) {
-      return `answered ${res.status}, not a redirect to sign in`;
-    }
+    const [admin, missing] = await Promise.all([get(PATHS.admin), get(MISSING_PATH)]);
+    if (admin.status !== 404) return `answered ${admin.status}, not 404`;
+    if ((await admin.text()) !== (await missing.text())) return "differs from a missing page";
+  },
+  async privacy() {
+    const res = await get(PATHS.privacy);
+    if (res.status !== 200) return `answered ${res.status}`;
   },
   async gateWebhook() {
     const res = await get(PATHS.gateWebhook);
