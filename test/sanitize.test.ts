@@ -5,6 +5,17 @@ describe("sanitize", () => {
   it.each([
     ["keeps allowed tags", "<p>Hi <strong>you</strong></p>", "<p>Hi <strong>you</strong></p>"],
     ["unwraps other tags", "<div><span>x</span></div>", "x"],
+    [
+      "keeps a marked adaptation with only its class",
+      '<p>a <span class="adaptation x" id="i" style="color:red" onclick="y">b</span></p>',
+      '<p>a <span class="adaptation">b</span></p>',
+    ],
+    ["unwraps a span with another class", '<p><span class="adaptations">b</span></p>', "<p>b</p>"],
+    [
+      "still cleans what an adaptation holds",
+      '<span class="adaptation"><a href="javascript:x">l</a><script>s</script></span>',
+      '<span class="adaptation"><a>l</a></span>',
+    ],
     ["drops scripts with their text", "<p>a<script>alert(1)</script></p>", "<p>a</p>"],
     ["drops images and forms", '<p>a<img src="x"><form><input></form></p>', "<p>a</p>"],
     ["drops attributes", '<p class="x" onclick="y">a</p>', "<p>a</p>"],

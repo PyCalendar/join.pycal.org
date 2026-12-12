@@ -6,3 +6,8 @@
   height: 1px;
   overflow: hidden;
 }
+
+/* Where the Code of Conduct differs from the Contributor Covenant, as its text says. */
+.adaptation {
+  text-decoration: dashed underline;
+}

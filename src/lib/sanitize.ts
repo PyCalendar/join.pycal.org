@@ -18,6 +18,12 @@ const KEPT = new Set([
   "br",
 ]);
 const HEADINGS = new Set(["h2", "h3", "h4"]);
+/**
+ * A span with this class marks where pycal.org's Code of Conduct differs from the
+ * Contributor Covenant, which its text says are underlined, so the snapshot keeps it.
+ * Any other span is unwrapped.
+ */
+export const ADAPTATION = "adaptation";
 // Removed together with everything inside them; any other element is unwrapped.
 const DROPPED =
   "script, style, template, iframe, object, embed, svg, math, form, input, button, select, textarea, noscript, img";
@@ -64,6 +70,16 @@ export async function sanitize(html: string, { page }: SanitizeOptions = {}): Pr
       element(e) {
         if (e.removed) return;
         const tag = e.tagName;
+        if (tag === "span") {
+          const classes = (e.getAttribute("class") ?? "").split(/\s+/);
+          if (!classes.includes(ADAPTATION)) {
+            e.removeAndKeepContent();
+            return;
+          }
+          for (const [name = ""] of [...e.attributes]) e.removeAttribute(name);
+          e.setAttribute("class", ADAPTATION);
+          return;
+        }
         if (!KEPT.has(tag)) {
           e.removeAndKeepContent();
           return;
