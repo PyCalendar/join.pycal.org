@@ -37,7 +37,7 @@ export const copy = {
   } satisfies Record<DocId, string>,
   version: "Version {version}, published {date}",
   notFound: "Not found",
-  footer: { rules: "Rules", projects: "Projects", contact: "Contact" },
+  footer: { rules: "Rules", projects: "Projects", contact: "Contact", privacy: "Privacy" },
   kinds: { issue: "Issues", pr: "Pull requests", discussion: "Discussions" } satisfies Record<
     Kind,
     string
@@ -80,13 +80,74 @@ export const copy = {
     clause: "{rule}: from {date}",
     appeal: "If you think a decision about you is wrong, write to {email}.",
     keepTitle: "What we keep",
-    keep: "We keep your GitHub account's numeric id, which versions you agreed to and when, and whether your agreement is current. We don't keep your email address, your IP address or any analytics. Actions are recorded in a log that refers to you by a random code. To ask what we hold or to have it deleted, write to {email}.",
-    alerts:
-      "Maintainers get alerts about PyCal Gate in a private chat room. They contain counts and links to public items, never who opened them.",
+    keep: "The {privacy} says what we keep, why, and for how long.",
   },
   contact: {
     title: "Contact",
     text: "Write to {email}. That's the address for reports under the Code of Conduct, questions about these rules, requests about your data, and anything about an item PyCal Gate closed. Closed items are locked, so you can't reply there.",
+  },
+  // What this site and PyCal Gate keep. The rest of the policy, which every PyCalendar service
+  // shares, is on pycal.org and linked from the intro.
+  privacy: {
+    title: "Privacy",
+    link: "privacy page",
+    updated: "Last updated: {date}",
+    intro:
+      "This page covers join.pycal.org and PyCal Gate. Who is responsible, the legal basis, transfers outside the European Union, and your rights are in the {policy}, which applies here too.",
+    policy: "PyCalendar privacy policy",
+    collectTitle: "What we collect",
+    signIn:
+      "You sign in with your GitHub account. GitHub sends us your public profile, but we keep only your GitHub account's ID number. We revoke the temporary access that GitHub gives us as soon as we have read your ID.",
+    agreement:
+      "When you agree to the rules, we record which versions of the Code of Conduct and the AI Policy you agreed to, and when.",
+    gate: "PyCal Gate is an app that checks new issues, pull requests, and discussions in our repositories. When someone opens or reopens one, PyCal Gate receives from GitHub the item's repository and number, and the GitHub username and ID number of the person who opened or reopened it. It checks whether that person has agreed to the rules or can make changes to the repository, records which item it checked, and, if it closes the item, keeps the author's username and ID until it has closed it. We receive this information from GitHub, not from you, whether or not you have used join.pycal.org.",
+    whyTitle: "Why we use it",
+    why: "We use it only to:",
+    purposes: {
+      open: "let people who have agreed to the rules open issues, pull requests, and discussions",
+      protect: "protect our projects from spam, bots, and AI-generated contributions",
+      record:
+        "keep a record of who agreed to which rules and of what PyCal Gate did, so that we can check our tools, correct mistakes, and show what happened in a dispute",
+    },
+    decisionsTitle: "Automated decisions",
+    decisions:
+      "PyCal Gate decides automatically, without a person reviewing each case. If you think it closed your issue, pull request, or discussion by mistake, write to {email}.",
+    cookiesTitle: "Cookies",
+    cookies: "join.pycal.org uses cookies only for signing in.",
+    shareTitle: "Who we share it with",
+    share:
+      "We do not sell your personal data or share it for anyone else's purposes. These services receive it:",
+    cloudflare:
+      "Cloudflare hosts join.pycal.org and stores its data in the European Union. See the {link}.",
+    cloudflareLink: "Cloudflare Privacy Policy",
+    github: "GitHub provides the sign-in and hosts our repositories. See the {link}.",
+    githubLink: "GitHub General Privacy Statement",
+    keepTitle: "How long we keep it",
+    kept: {
+      agreement:
+        "Your agreement: your GitHub account's ID number and the versions you agreed to, until you ask us to delete them. We keep them to show which rules applied when you contributed.",
+      signIn:
+        "Sign-in: your GitHub account's ID number, until you sign out, and for no longer than {hours} hours.",
+      checks:
+        "PyCal Gate checks: which issues, pull requests, and discussions PyCal Gate checked and what it decided, for {days} days.",
+      closing:
+        "Closing an item: the author's GitHub username and ID, until the item is closed, which usually takes seconds. If closing keeps failing, for up to {days} days, or longer if a maintainer retries.",
+      comments:
+        "PyCal Gate comments: which items PyCal Gate has commented on, permanently, so that it never comments on the same item twice.",
+      record:
+        "Activity record: a permanent record of what happened, such as a person agreeing to the rules or PyCal Gate closing an item. It refers to each person by a random code, and once we delete your data, we hold nothing that links that code to you.",
+    },
+    backups: "Deleted data may remain in our database backups for up to {days} days.",
+    childrenTitle: "Children",
+    children:
+      "Signing in needs a GitHub account, and {terms} require users to be at least {age} years old. We do not knowingly collect personal data from anyone younger.",
+    terms: "GitHub's terms",
+    india:
+      "If you live in India and are under {age}, a parent or guardian must agree to the rules on your behalf before you sign in. Your parent or guardian can ask us to delete your data at any time.",
+    noDataTitle: "If you don't provide personal data",
+    noData:
+      "You don't have to. Without agreeing to the rules, you can still read and comment in our repositories, but where PyCal Gate closes new items, you can't open new issues, pull requests, or discussions. If we delete your agreement, the same applies until you agree again.",
+    changes: "When we change this page, we update the date at the top.",
   },
   projectsPage: {
     title: "Projects",

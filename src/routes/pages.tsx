@@ -1,23 +1,29 @@
 import { type Context, Hono } from "hono";
 import {
   agreementPath,
+  BACKUP_DAYS,
   BOTS,
   CLAUSE_STARTS,
   type Clause,
   COC_ENFORCEMENT,
+  GITHUB_MIN_AGE,
+  INDIA_ADULT_AGE,
   KINDS,
   type Kind,
   PATHS,
+  PRIVACY_UPDATED,
+  PYCAL_PRIVACY,
   REQUIRED_DOCS,
   repoUrl,
 } from "../config";
 import { copy, fillParts } from "../copy";
 import { dueDocs, type Standing, standingNow } from "../lib/agreement";
 import { docParam, versionPage } from "../lib/documents";
+import { BACKOFF_HOURS, KEPT_DAYS } from "../lib/enforce";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
-import { requireSession, type SignedIn } from "../lib/session";
+import { LIFETIME_SECONDS, requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
-import { utcDate, utcDateTime } from "../lib/time";
+import { DAY_MS, HOUR_MS, SECOND_MS, utcDate, utcDateTime } from "../lib/time";
 import {
   agreeLink,
   docLink,
@@ -51,7 +57,7 @@ pages.get("/", (c) =>
  */
 export const PUBLIC_CACHE = "public, max-age=300";
 
-for (const path of [PATHS.rules, PATHS.contact, PATHS.projects, PATHS.thanks]) {
+for (const path of [PATHS.rules, PATHS.contact, PATHS.projects, PATHS.thanks, PATHS.privacy]) {
   pages.use(path, async (c, next) => {
     await next();
     // Only a page that rendered: an error or a 404 must not be kept.
@@ -115,8 +121,7 @@ pages.get(PATHS.rules, async (c) => {
         </ul>
         <p>{fillParts(t.appeal, { email: emailLink })}</p>
         <h2>{t.keepTitle}</h2>
-        <p>{fillParts(t.keep, { email: emailLink })}</p>
-        <p>{t.alerts}</p>
+        <p>{fillParts(t.keep, { privacy: <a href={PATHS.privacy}>{copy.privacy.link}</a> })}</p>
       </>,
     ),
   );
@@ -125,6 +130,94 @@ pages.get(PATHS.rules, async (c) => {
 pages.get(PATHS.contact, (c) => {
   return c.html(
     titledPage(copy.contact.title, <p>{fillParts(copy.contact.text, { email: emailLink })}</p>),
+  );
+});
+
+/**
+ * How long /privacy says things are kept, from the values the code keeps them by, so the
+ * page can't drift from what happens.
+ */
+export const KEPT = {
+  // A session lasts its lifetime, then waits for the hourly cron to purge it.
+  signInHours: (LIFETIME_SECONDS * SECOND_MS) / HOUR_MS + 1,
+  checkDays: KEPT_DAYS.items,
+  // A close that keeps failing is retried over the backoff, then purged after KEPT_DAYS.ops.
+  closingDays:
+    KEPT_DAYS.ops + Math.ceil((BACKOFF_HOURS.reduce((a, b) => a + b, 0) * HOUR_MS) / DAY_MS),
+} as const;
+
+const external = (href: string, text: string) => (
+  <a href={href} target="_blank" rel="noopener">
+    {text}
+  </a>
+);
+
+pages.get(PATHS.privacy, (c) => {
+  const t = copy.privacy;
+  return c.html(
+    titledPage(
+      t.title,
+      <>
+        <p>{fillParts(t.updated, { date: utcDate(PRIVACY_UPDATED) })}</p>
+        <p>{fillParts(t.intro, { policy: <a href={PYCAL_PRIVACY}>{t.policy}</a> })}</p>
+        <h2>{t.collectTitle}</h2>
+        <p>{t.signIn}</p>
+        <p>{t.agreement}</p>
+        <p>{t.gate}</p>
+        <h2>{t.whyTitle}</h2>
+        <p>{t.why}</p>
+        <ul>
+          {Object.values(t.purposes).map((purpose) => (
+            <li>{purpose}</li>
+          ))}
+        </ul>
+        <h2>{t.decisionsTitle}</h2>
+        <p>{fillParts(t.decisions, { email: emailLink })}</p>
+        <h2>{t.cookiesTitle}</h2>
+        <p>{t.cookies}</p>
+        <h2>{t.shareTitle}</h2>
+        <p>{t.share}</p>
+        <ul>
+          <li>
+            {fillParts(t.cloudflare, {
+              link: external("https://www.cloudflare.com/privacypolicy/", t.cloudflareLink),
+            })}
+          </li>
+          <li>
+            {fillParts(t.github, {
+              link: external(
+                "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+                t.githubLink,
+              ),
+            })}
+          </li>
+        </ul>
+        <h2>{t.keepTitle}</h2>
+        <ul>
+          <li>{t.kept.agreement}</li>
+          <li>{fillParts(t.kept.signIn, { hours: KEPT.signInHours })}</li>
+          <li>{fillParts(t.kept.checks, { days: KEPT.checkDays })}</li>
+          <li>{fillParts(t.kept.closing, { days: KEPT.closingDays })}</li>
+          <li>{t.kept.comments}</li>
+          <li>{t.kept.record}</li>
+        </ul>
+        <p>{fillParts(t.backups, { days: BACKUP_DAYS })}</p>
+        <h2>{t.childrenTitle}</h2>
+        <p>
+          {fillParts(t.children, {
+            terms: external(
+              "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+              t.terms,
+            ),
+            age: GITHUB_MIN_AGE,
+          })}
+        </p>
+        <p>{fillParts(t.india, { age: INDIA_ADULT_AGE })}</p>
+        <h2>{t.noDataTitle}</h2>
+        <p>{t.noData}</p>
+        <p>{t.changes}</p>
+      </>,
+    ),
   );
 });
 

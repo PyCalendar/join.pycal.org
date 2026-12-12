@@ -46,6 +46,7 @@ async function renderedPages() {
     await get(PATHS.rules),
     await get(PATHS.projects),
     await get(PATHS.contact),
+    await get(PATHS.privacy),
   ];
   // The window to agree again, then grace: the earliest deadline applies.
   const changes: [string, number][] = [

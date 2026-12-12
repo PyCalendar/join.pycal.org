@@ -27,6 +27,7 @@ export const PATHS = {
   rules: "/rules",
   projects: "/projects",
   contact: "/contact",
+  privacy: "/privacy",
   admin: "/admin/agreements",
   gate: "/admin/gate",
   security: "/admin/security",
@@ -91,6 +92,24 @@ export const PACKAGES_URL = `${PYCAL_ORIGIN}/packages.json`;
 
 /** The Code of Conduct's section on how reports are handled and what can follow. */
 export const COC_ENFORCEMENT = `${DOCS.coc.link}#addressing-and-repairing-harm`;
+
+/**
+ * PyCalendar's privacy policy: who is responsible, the legal basis, transfers and people's
+ * rights, for every service. /privacy covers only what this site and PyCal Gate keep.
+ */
+export const PYCAL_PRIVACY = `${PYCAL_ORIGIN}/privacy/`;
+
+/** When /privacy last changed in substance; it shows this at the top. */
+export const PRIVACY_UPDATED = "2026-12-12";
+
+/** How far back D1 Time Travel restores on Workers Free, so how long deleted data lingers. */
+export const BACKUP_DAYS = 7;
+
+/** GitHub's minimum age for an account, which signing in here needs. */
+export const GITHUB_MIN_AGE = 13;
+
+/** Under this age in India, a parent or guardian agrees for the child (DPDP Act, s. 9). */
+export const INDIA_ADULT_AGE = 18;
 
 /**
  * The day each rule applies from: conduct before it can't be acted on under that rule
