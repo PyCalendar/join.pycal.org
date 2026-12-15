@@ -1,7 +1,7 @@
 // Checks a fresh deploy from the outside, with no secrets: the deploy job runs it right
 // after `wrangler deploy`, and tries again while the new version reaches every location.
 // Needs PUBLIC_ORIGIN and SIGN_IN_CLIENT_ID, the same variables the deploy passes.
-import { PATHS } from "../src/config.ts";
+import { PATHS, PRIVACY_POLICY } from "../src/config.ts";
 import { copy } from "../src/copy.ts";
 
 const ATTEMPTS = 5;
@@ -49,7 +49,9 @@ const checks = {
   },
   async privacy() {
     const res = await get(PATHS.privacy);
-    if (res.status !== 200) return `answered ${res.status}`;
+    if (res.status !== 302 || res.headers.get("location") !== PRIVACY_POLICY) {
+      return `answered ${res.status}, not a redirect to the privacy policy`;
+    }
   },
   async gateWebhook() {
     const res = await get(PATHS.gateWebhook);

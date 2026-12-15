@@ -2,23 +2,21 @@ import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import {
   agreementPath,
-  BACKUP_DAYS,
   BOTS,
   CLAUSE_STARTS,
   type Clause,
   CONTACT_EMAIL,
-  INDIA_ADULT_AGE,
   KINDS,
   PATHS,
-  PRIVACY_UPDATED,
-  PYCAL_PRIVACY,
+  PRIVACY_POLICY,
   REQUIRED_DOCS,
   repoUrl,
 } from "../src/config";
 import { copy, fillText } from "../src/copy";
+import { KEPT } from "../src/lib/privacy";
 import { SETTINGS } from "../src/lib/settings";
 import { utcDate, utcDateTime, utcDay } from "../src/lib/time";
-import { KEPT, PUBLIC_CACHE } from "../src/routes/pages";
+import { PUBLIC_CACHE } from "../src/routes/pages";
 import { INSTALLATION, OTHER_REPO, REPO } from "./gate-fixtures";
 import {
   addGateRepo,
@@ -96,8 +94,7 @@ describe("status", () => {
 });
 
 describe("public pages about the rules", () => {
-  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.contact, PATHS.thanks, PATHS.privacy];
-  const NO_READS: string[] = [PATHS.contact, PATHS.privacy];
+  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.contact, PATHS.thanks];
 
   it.each(PUBLIC)(
     "%s is public, cacheable, one read at most, and asks GitHub nothing",
@@ -107,7 +104,7 @@ describe("public pages about the rules", () => {
       expect(res.status).toBe(200);
       expect(res.headers.getSetCookie()).toEqual([]);
       expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE);
-      expect(d1.roundTrips).toBeLessThanOrEqual(NO_READS.includes(path) ? 0 : 1);
+      expect(d1.roundTrips).toBeLessThanOrEqual(path === PATHS.contact ? 0 : 1);
       expect(github).not.toHaveBeenCalled();
       expect(await getText(path, await signIn(PERSON_ID))).toBe(await res.text());
     },
@@ -205,31 +202,21 @@ describe("public pages about the rules", () => {
     expect(body).toContain(`<a href="${PATHS.status}">${copy.status.title}</a>`);
   });
 
-  it("says what this site keeps, for how long, and links the shared policy", async () => {
-    const body = await getText(PATHS.privacy);
-    const t = copy.privacy;
-    expect(body).toContain(escaped(fillText(t.updated, { date: utcDate(PRIVACY_UPDATED) })));
-    expect(body).toContain(`<a href="${PYCAL_PRIVACY}">${t.policy}</a>`);
-    for (const [line, slots] of [
-      [t.kept.signIn, { hours: KEPT.signInHours }],
-      [t.kept.checks, { days: KEPT.checkDays }],
-      [t.kept.closing, { days: KEPT.closingDays }],
-      [t.backups, { days: BACKUP_DAYS }],
-      [t.india, { age: INDIA_ADULT_AGE }],
-    ] as const) {
-      expect(body).toContain(escaped(fillText(line, slots)));
-    }
-    expect(body).toContain(rendered(t.decisions, { email: EMAIL_HTML }));
+  it("sends /privacy to the one privacy policy, on pycal.org, without reading anything", async () => {
+    const { res, d1 } = await fetchCounted(getRequest(PATHS.privacy));
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(PRIVACY_POLICY);
+    expect(d1.roundTrips).toBe(0);
   });
 
-  it("keeps the numbers on the privacy page in step with what the code does", () => {
-    // Eight hours of session, then the hourly purge; fourteen days after a close's last try.
+  it("keeps the numbers in the privacy policy in step with what the code does", () => {
+    // pycal.org/privacy states these. If this fails, update it there first, then here.
     expect(KEPT).toEqual({ signInHours: 9, checkDays: 90, closingDays: 16 });
   });
 
   it("points from the rules to the privacy page", async () => {
     const body = await getText(PATHS.rules);
-    expect(body).toContain(`<a href="${PATHS.privacy}">${copy.privacy.link}</a>`);
+    expect(body).toContain(`<a href="${PATHS.privacy}">${copy.rules.privacyLink}</a>`);
   });
 
   it("gives the address to write to", async () => {
