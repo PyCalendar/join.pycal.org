@@ -15,15 +15,15 @@
     "check": "npm run lint && npm run typecheck && npm test"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@cloudflare/vitest-plugin": "1.11.1",
-    "@cloudflare/workers-types": "5.20261207.1",
+    "@biomejs/biome": "2.6.11",
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "5.20261210.1",
     "typescript": "7.0.2",
     "vitest": "5.1.2",
-    "wrangler": "4.172.1"
+    "wrangler": "4.173.1"
   },
   "dependencies": {
-    "hono": "5.0.0"
+    "hono": "5.0.2"
   },
   "allowScripts": {
     "esbuild": true,
