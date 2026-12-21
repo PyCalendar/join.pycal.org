@@ -100,6 +100,11 @@ export function purgeSessions(db: D1Database, now: string): Promise<D1Result> {
   return db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
 }
 
+/** Clears the session cookie, for a session that's already been deleted. */
+export function clearSessionCookie<E extends WithEnv>(c: Context<E>): void {
+  deleteHostCookie(c, COOKIE);
+}
+
 /** Deletes the request's session, if any, and clears its cookie. */
 export async function endSession<E extends WithEnv>(c: Context<E>): Promise<void> {
   const hash = await cookieHash(c);

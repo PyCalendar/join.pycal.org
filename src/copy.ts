@@ -154,7 +154,33 @@ export const copy = {
     newVersion: "{doc}, version {version}",
     signedTitle: "What you agreed to",
     signed: "{doc}: you agreed to version {version} on {date}.",
+    left: "You withdrew your agreement on {date}. Agree to the rules again to contribute.",
+    guides: "Contributing guides for each project",
+    dataTitle: "Your data",
+    dataIntro:
+      "Download a file with everything join.pycal.org keeps about you: your GitHub account's ID number, what you agreed to and when, and the log entries about you.",
+    exportData: "Download my data",
+    exportWait: "You downloaded your data a moment ago. Please try again in an hour.",
+    erase: "Delete my data",
+    withdraw: "Withdraw my agreement",
     signOut: "Sign out",
+  },
+  // Withdrawing an agreement, and deleting your data (plan 3.28).
+  withdraw: {
+    title: "Withdraw my agreement",
+    intro:
+      "If you withdraw, new issues, pull requests and discussions you open in repositories that close new items will be closed. What you've already opened stays as it is. We keep the record of what you agreed to. You can agree again at any time.",
+    confirm: "Withdraw my agreement",
+  },
+  erase: {
+    title: "Delete my data",
+    intro:
+      "This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.",
+    confirmLabel: "I understand that this can't be undone.",
+    confirm: "Delete my data",
+    unconfirmed: "Tick the box to confirm.",
+    doneTitle: "Your data is deleted",
+    done: "We deleted your data from join.pycal.org and signed you out. You can agree to the rules again at any time.",
   },
   // Admin-only pages.
   admin: {
@@ -184,10 +210,17 @@ export const copy = {
   alerts: {
     closeFailed: "PyCal Gate couldn't close {item} after {attempts} tries. {link}",
     override: "A maintainer reopened {item}, which PyCal Gate had closed.",
-    installationLost:
-      "PyCal Gate was {action}, so the gate is off on these repos ({count}): {repos}. {link}",
-    installationAdded:
-      "PyCal Gate was {action} on these repos ({count}): {repos}. They start with every kind off. {link}",
+    // Alerts that name repos: the line before them, then the repos (inline when there's one,
+    // a bullet list when there are more), then the line after them.
+    installationLost: {
+      lead: "PyCal Gate was {action}, so the gate is off on these repos ({count}):",
+      after: "{link}",
+    },
+    installationAdded: {
+      lead: "PyCal Gate was {action} on these repos ({count}):",
+      after:
+        "It's off for their issues, pull requests and discussions until you turn it on. {link}",
+    },
     repoLost: "{repo} was {action}, so PyCal Gate stopped closing items there. {link}",
     // What happened to a repo that was closing items, for repoLost.
     repoActions: {
@@ -195,8 +228,14 @@ export const copy = {
       deleted: "deleted",
       transferred: "moved out of PyCalendar",
     },
-    installationUnknown:
-      "PyCal Gate was installed on repos it doesn't register, because they're private or outside PyCalendar: {repos}.",
+    installationUnknown: {
+      lead: "PyCal Gate was installed on repos it doesn't register, because they're private or outside PyCalendar:",
+      after: "",
+    },
+    packageMissing: {
+      lead: "Registered with PyCal Gate, but not on pycal.org yet:",
+      after: "The gate page has an entry to paste into {file}. {link}",
+    },
     ownersChanged:
       "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}",
     writeAccessChanged:
@@ -273,7 +312,18 @@ export const copy = {
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That isn't a mode PyCal Gate has.",
     private: "This repo is private, so the gate stays off.",
-    noGuide: "No contributing guide is listed on pycal.org for this repo.",
+    noGuide: "pycal.org lists this repo, but without a contributing guide.",
+    // What pycal.org's package data says about a repo, as of the last refresh (plan 3.27, 2.5).
+    notPackage: "This repo is part of the website, not a package, so pycal.org doesn't list it.",
+    packagesUnchecked:
+      "pycal.org's package list hasn't been checked for this repo yet. Refresh from GitHub to check it.",
+    notOnSite:
+      "pycal.org doesn't list this repo yet. Add this entry to {file}, fill in the description and categories, and refresh from GitHub once it's merged:",
+    // The placeholders in that entry, for a person to replace.
+    stub: {
+      description: "TODO: say what it does in a sentence or two.",
+      category: "TODO: an id from {file}",
+    },
   },
   // Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
   security: {
@@ -316,5 +366,21 @@ export const copy = {
     githubFailed: "GitHub didn't answer.",
     skipped: "Skipped, because it isn't set up.",
     moved: "Who can write to this repo changed after you ran the checks. Run them again.",
+  },
+  // Admin-only: data requests that come by email (plan 3.28, 2.4.7).
+  people: {
+    title: "People",
+    intro:
+      "For data requests that come by email, from people who can't sign in to download or delete their data themselves. Look someone up by their GitHub account's ID number, or by their pid to delete again after a restore.",
+    lookup: "GitHub account ID number or pid",
+    find: "Find",
+    invalid: "Enter a GitHub account ID number or a pid.",
+    none: "join.pycal.org keeps nothing about this person.",
+    found: "join.pycal.org keeps data about this person. Their agreement is stored as: {state}.",
+    noState: "none",
+    exportData: "Download their data",
+    confirmLabel: "I've checked this request and understand that this can't be undone.",
+    erase: "Delete their data",
+    erased: "Their data is deleted.",
   },
 } as const;

@@ -85,12 +85,12 @@ async function docSection(v: CurrentVersion, signed: boolean, ticked: ReadonlySe
 
 async function joinPage(
   versions: CurrentVersion[],
-  unsigned: CurrentVersion[],
+  toSign: CurrentVersion[],
   ticked: ReadonlySet<string> = new Set(),
   problem?: ProblemProps,
 ) {
   const sections = await Promise.all(
-    versions.map((v) => docSection(v, !unsigned.some((u) => u.id === v.id), ticked)),
+    versions.map((v) => docSection(v, !toSign.some((u) => u.id === v.id), ticked)),
   );
   return page(
     copy.join.title,
@@ -126,9 +126,9 @@ async function respond(
     case "joined":
       return c.redirect(PATHS.thanks, 303);
     case "form": {
-      if (!outcome.problem) return c.html(await joinPage(outcome.versions, outcome.unsigned));
+      if (!outcome.problem) return c.html(await joinPage(outcome.versions, outcome.toSign));
       const { status, props } = problemOf(outcome.problem);
-      return c.html(await joinPage(outcome.versions, outcome.unsigned, ticked, props), status);
+      return c.html(await joinPage(outcome.versions, outcome.toSign, ticked, props), status);
     }
   }
 }

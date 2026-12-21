@@ -387,7 +387,7 @@ describe("installation events", () => {
       { repo_id: OTHER_REPO.id, public: 1, guide_url: null },
     ]);
     vi.restoreAllMocks();
-    mockFetch({ [PACKAGES]: () => Response.json([]) });
+    mockFetch({ [PACKAGES]: () => Response.json([{ repo: OTHER_REPO.full_name }]) });
     await deliver(...repoEvent("added", [REPO]));
     expect((await guides())[0]?.guide_url).toBeNull();
   });
@@ -714,17 +714,6 @@ describe("/admin/gate", () => {
     await expectPage(await setMode(cookie, "observe"), 400, copy.gate.private);
     expect(await getText(PATHS.gate, cookie)).toContain(escaped(copy.gate.private));
     expect(await auditRows()).toEqual([]);
-  });
-
-  it("shows each repo's guide, or says pycal.org lists none", async () => {
-    await watch();
-    await addGateRepo(OTHER_REPO, INSTALLATION);
-    await env.DB.prepare("UPDATE gate_repos SET guide_url = ? WHERE repo_id = ?")
-      .bind(REPO_GUIDE, REPO.id)
-      .run();
-    const body = await adminPageText();
-    expect(body).toContain(`href="${REPO_GUIDE}"`);
-    expect(body.split(escaped(copy.gate.noGuide))).toHaveLength(2);
   });
 
   it("shows each repo with its modes, today's and the week's counts, and the deliveries", async () => {

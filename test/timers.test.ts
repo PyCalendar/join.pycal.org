@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { agreementPath, PATHS } from "../src/config";
+import { agreementPath, PATHS, REQUIRED_DOCS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { runTimers, TIMERS_PER_RUN } from "../src/cron/timers";
 import { countActive, dueDocs, hasAgreed, readStanding } from "../src/lib/agreement";
@@ -356,7 +356,8 @@ describe("agreeing again", () => {
       (await auditTuples()).map(([action, data, actor]) => [action, data.previous, actor]),
     ).toEqual([
       ["member.removed", "active", TIMERS_ACTOR],
-      ["agreement.signed", undefined, pidActor("p1")],
+      // Someone who lapsed agrees to every document again (plan 3.28, 2.1).
+      ...REQUIRED_DOCS.map(() => ["agreement.signed", undefined, pidActor("p1")]),
       ["member.joined", "removed", pidActor("p1")],
     ]);
   });

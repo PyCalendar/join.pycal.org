@@ -185,6 +185,19 @@ describe("schema", () => {
     });
   });
 
+  it("records whether pycal.org lists a repo, unknown until it's checked", async () => {
+    await addRepo(1, "PyCalendar/a", 0, null);
+    const listed = () => env.DB.prepare("SELECT in_packages FROM gate_repos").first("in_packages");
+    expect(await listed()).toBeNull();
+    for (const value of [0, 1, null]) {
+      await env.DB.prepare("UPDATE gate_repos SET in_packages = ?").bind(value).run();
+      expect(await listed()).toBe(value);
+    }
+    await expect(env.DB.prepare("UPDATE gate_repos SET in_packages = 2").run()).rejects.toThrow(
+      /CHECK/,
+    );
+  });
+
   it("counts gate outcomes per day, repo, kind and subject", async () => {
     const bump = (outcome: string) =>
       env.DB.prepare(

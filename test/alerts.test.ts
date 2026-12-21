@@ -1,6 +1,14 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { itemUrl, ORG, PATHS, repoUrl, SITE_REPOS } from "../src/config";
+import {
+  itemUrl,
+  ORG,
+  PACKAGES_SOURCE_PATH,
+  PACKAGES_SOURCE_URL,
+  PATHS,
+  repoUrl,
+  SITE_REPOS,
+} from "../src/config";
 import { copy, fillParts, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import {
@@ -193,14 +201,33 @@ describe("how alerts read", () => {
     );
   });
 
-  it("says an added repo starts with every kind off", () => {
+  it("names one repo inline, and says the gate is off for it until someone turns it on", () => {
     const event = alertEvent(
       alert("installation_added", { action: "added", count: 1, repos: [REPO.full_name] }),
       ORIGIN,
     );
-    expect(event.body).toContain(
-      copy.alerts.installationAdded.split("{repos}")[1]?.split("{link}")[0],
+    const lead = fillText(copy.alerts.installationAdded.lead, {
+      action: copy.alerts.actions.added,
+      count: 1,
+    });
+    const after = fillText(copy.alerts.installationAdded.after, { link: `${ORIGIN}${PATHS.gate}` });
+    expect(event.body).toBe(`${lead} ${REPO.full_name} (${repoUrl(REPO.full_name)}). ${after}`);
+  });
+
+  it("lists several repos as bullets, between the lead and the rest", () => {
+    const repos = [REPO.full_name, OTHER_REPO.full_name];
+    const event = alertEvent(alert("package_missing", { repos }), ORIGIN);
+    const items = repos.map((r) => `<li><a href="${repoUrl(r)}">${r}</a></li>`).join("");
+    expect(event.formatted_body).toBe(
+      `<p>${rendered(copy.alerts.packageMissing.lead, {})}</p><ul>${items}</ul><p>${rendered(
+        copy.alerts.packageMissing.after,
+        {
+          file: `<a href="${PACKAGES_SOURCE_URL}">${PACKAGES_SOURCE_PATH}</a>`,
+          link: `<a href="${ORIGIN}${PATHS.gate}">${ORIGIN}${PATHS.gate}</a>`,
+        },
+      )}</p>`,
     );
+    expect(event.body).toContain(`\n- ${REPO.full_name} (${repoUrl(REPO.full_name)})\n`);
   });
 
   it("leaves a placeholder with no value showing, so a gap is never silent", () => {
