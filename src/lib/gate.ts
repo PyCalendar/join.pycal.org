@@ -88,8 +88,7 @@ export interface NewItem extends Item {
 
 /** What an item event brings: a new item, or a closed one someone reopened (plan 3.22, 2.6). */
 export type ItemEvent =
-  | { type: "new"; item: NewItem }
-  | { type: "reopened"; item: Item; sender: Account };
+  { type: "new"; item: NewItem } | { type: "reopened"; item: Item; sender: Account };
 
 /** The event for each kind, the payload field that holds the item, and the action that makes one. */
 const ITEM_EVENTS = new Map<string, { kind: Kind; field: string; created: string }>([
