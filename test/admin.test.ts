@@ -129,7 +129,7 @@ beforeEach(() => {
 });
 
 /** Every admin section's first page. */
-const SECTIONS = [PATHS.admin, PATHS.gate, PATHS.security];
+const SECTIONS = [PATHS.admin, PATHS.gate, PATHS.security, PATHS.people];
 
 /** A response as a client sees it: status, headers and body. */
 async function seen(res: Response) {

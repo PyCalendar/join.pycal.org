@@ -46,6 +46,10 @@ async function renderedPages() {
     await get(PATHS.rules),
     await get(PATHS.projects),
     await get(PATHS.contact),
+    await get(PATHS.withdraw, cookie),
+    await get(PATHS.erase, cookie),
+    await post(PATHS.erase, [], cookie),
+    await get(PATHS.erased),
   ];
   // The window to agree again, then grace: the earliest deadline applies.
   const changes: [string, number][] = [

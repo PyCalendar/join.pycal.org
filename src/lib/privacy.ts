@@ -14,4 +14,7 @@ export const KEPT = {
   // A close that keeps failing is retried over the backoff, then purged after KEPT_DAYS.ops.
   closingDays:
     KEPT_DAYS.ops + Math.ceil((BACKOFF_HOURS.reduce((a, b) => a + b, 0) * HOUR_MS) / DAY_MS),
+  // Cloudflare D1's Time Travel on Workers Free, which is always on (F187): deleted data
+  // stays in backups this long.
+  backupDays: 7,
 } as const;

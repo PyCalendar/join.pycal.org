@@ -28,6 +28,7 @@ import {
   get,
   getRequest,
   getText,
+  LONG_AGO,
   mockFetch,
   NOW,
   PERSON_ID,
@@ -81,15 +82,21 @@ describe("status", () => {
     }
   });
 
-  it.each([
-    ["left", null],
-    ["removed", "conduct"],
-  ])("asks a person in state %s to agree again", async (state, reason) => {
+  it("asks a removed person to agree again", async () => {
     await publishAll();
-    await returning(state, reason);
+    await returning("removed", "conduct");
     const body = await getText(PATHS.status, await signIn(PERSON_ID));
     expect(body).toContain(escaped(copy.status.lapsed));
     expect(body).toContain(`href="${PATHS.join}"`);
+  });
+
+  it("says when a person withdrew, and asks them to agree again", async () => {
+    await publishAll();
+    await returning("left", null);
+    const body = await getText(PATHS.status, await signIn(PERSON_ID));
+    expect(body).toContain(escaped(fillText(copy.status.left, { date: utcDateTime(LONG_AGO) })));
+    expect(body).toContain(`href="${PATHS.join}"`);
+    expect(body).not.toContain(`href="${PATHS.withdraw}"`);
   });
 });
 
@@ -211,7 +218,7 @@ describe("public pages about the rules", () => {
 
   it("keeps the numbers in the privacy policy in step with what the code does", () => {
     // pycal.org/privacy states these. If this fails, update it there first, then here.
-    expect(KEPT).toEqual({ signInHours: 9, checkDays: 90, closingDays: 16 });
+    expect(KEPT).toEqual({ signInHours: 9, checkDays: 90, closingDays: 16, backupDays: 7 });
   });
 
   it("points from the rules to the privacy page", async () => {

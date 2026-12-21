@@ -5,6 +5,7 @@ import joinCss from "../public/assets/css/join.css?raw";
 import { agreementPath, PATHS, REQUIRED_DOCS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
+import { DAY_MS } from "../src/lib/time";
 import { agreeField, HONEYPOT } from "../src/routes/join";
 import {
   agreeForm,
@@ -17,6 +18,8 @@ import {
   filledTables,
   get,
   getText,
+  insertDocVersion,
+  iso,
   LONG_AGO,
   membership,
   PERSON_ID,
@@ -209,11 +212,24 @@ describe("agreeing", () => {
     expect(await getText(agreementPath("coc"))).toContain('<h2 id="scope">');
   });
 
-  it("shows boxes only for the versions a person hasn't signed", async () => {
+  it("shows boxes only for the versions someone renewing hasn't signed", async () => {
     const { ids, cookie } = await ready();
     const [first, ...rest] = REQUIRED_DOCS;
-    await returning("removed", "conduct");
-    await signVersions([ids[0] ?? 0]);
+    await post(PATHS.join, agreeForm(ids), cookie);
+    for (const doc of rest) {
+      await insertDocVersion(doc, 2, { material: true, deadline: iso(Date.now() + DAY_MS) });
+    }
+    const current = await Promise.all(
+      REQUIRED_DOCS.map(async (doc) =>
+        Number(
+          await env.DB.prepare(
+            "SELECT id FROM document_versions WHERE doc_id = ? ORDER BY version DESC LIMIT 1",
+          )
+            .bind(doc)
+            .first("id"),
+        ),
+      ),
+    );
     const body = await getText(PATHS.join, cookie);
     expect(body).not.toContain(`name="${agreeField(first ?? "coc")}"`);
     expect(body).toContain(
@@ -223,7 +239,7 @@ describe("agreeing", () => {
     );
     for (const doc of rest) expect(body).toContain(`name="${agreeField(doc)}"`);
     const ticks = rest.map((doc): [string, string] => [agreeField(doc), "yes"]);
-    expect(redirectOf(await post(PATHS.join, agreeForm(ids, ticks), cookie))).toEqual([
+    expect(redirectOf(await post(PATHS.join, agreeForm(current, ticks), cookie))).toEqual([
       303,
       PATHS.thanks,
     ]);
@@ -245,15 +261,32 @@ describe("agreeing", () => {
     expect(await count("subjects")).toBe(1);
   });
 
-  it("asks a removed person to agree again even when every version is signed", async () => {
-    const { ids, cookie } = await ready();
-    await returning("removed", "lapsed");
-    await signVersions(ids);
-    expect((await get(PATHS.join, cookie)).status).toBe(200);
-    expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
-    expect((await membership())?.state).toBe("active");
-    expect((await auditRows()).map((r) => r.action)).toEqual(["member.joined"]);
-  });
+  it.each([
+    ["left", null],
+    ["removed", "lapsed"],
+    ["removed", "conduct"],
+  ])(
+    "asks someone in state %s to tick every document again, even ones they signed",
+    async (state, reason) => {
+      const { ids, cookie } = await ready();
+      await returning(state, reason);
+      await signVersions(ids);
+      const body = await getText(PATHS.join, cookie);
+      for (const doc of REQUIRED_DOCS) expect(body).toContain(`name="${agreeField(doc)}"`);
+      const unticked = await post(PATHS.join, agreeForm(ids, []), cookie);
+      expect(unticked.status).toBe(400);
+      expect(await auditRows()).toEqual([]);
+      expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
+      expect((await membership())?.state).toBe("active");
+      expect((await auditRows()).map((r) => r.action)).toEqual([
+        ...REQUIRED_DOCS.map(() => "agreement.signed"),
+        "member.joined",
+      ]);
+      const { results } = await env.DB.prepare("SELECT signed_at FROM signatures").all();
+      expect(results.every((r) => r.signed_at !== LONG_AGO)).toBe(true);
+      expect(results).toHaveLength(REQUIRED_DOCS.length);
+    },
+  );
 
   it("gives each person their own key and pid", async () => {
     const ids = await publishAll();

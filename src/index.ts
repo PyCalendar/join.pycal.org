@@ -8,6 +8,7 @@ import { admin } from "./routes/admin";
 import { auth } from "./routes/auth";
 import { join } from "./routes/join";
 import { pages } from "./routes/pages";
+import { selfService } from "./routes/self-service";
 import { gateWebhook } from "./routes/webhooks/gate";
 
 const SELF = ["'self'"];
@@ -37,6 +38,7 @@ app.use(csrf());
 
 app.route("/", pages);
 app.route("/", join);
+app.route("/", selfService);
 app.route("/", auth);
 app.route("/", admin);
 app.route("/", gateWebhook);

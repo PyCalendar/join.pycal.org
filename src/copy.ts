@@ -154,7 +154,33 @@ export const copy = {
     newVersion: "{doc}, version {version}",
     signedTitle: "What you agreed to",
     signed: "{doc}: you agreed to version {version} on {date}.",
+    left: "You withdrew your agreement on {date}. Agree to the rules again to contribute.",
+    guides: "Contributing guides for each project",
+    dataTitle: "Your data",
+    dataIntro:
+      "Download a file with everything join.pycal.org keeps about you: your GitHub account's ID number, what you agreed to and when, and the log entries about you.",
+    exportData: "Download my data",
+    exportWait: "You downloaded your data a moment ago. Please try again in an hour.",
+    erase: "Delete my data",
+    withdraw: "Withdraw my agreement",
     signOut: "Sign out",
+  },
+  // Withdrawing an agreement, and deleting your data (plan 3.28).
+  withdraw: {
+    title: "Withdraw my agreement",
+    intro:
+      "If you withdraw, new issues, pull requests and discussions you open in repositories that close new items will be closed. What you've already opened stays as it is. We keep the record of what you agreed to. You can agree again at any time.",
+    confirm: "Withdraw my agreement",
+  },
+  erase: {
+    title: "Delete my data",
+    intro:
+      "This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.",
+    confirmLabel: "I understand that this can't be undone.",
+    confirm: "Delete my data",
+    unconfirmed: "Tick the box to confirm.",
+    doneTitle: "Your data is deleted",
+    done: "We deleted your data from join.pycal.org and signed you out. You can agree to the rules again at any time.",
   },
   // Admin-only pages.
   admin: {
@@ -340,5 +366,21 @@ export const copy = {
     githubFailed: "GitHub didn't answer.",
     skipped: "Skipped, because it isn't set up.",
     moved: "Who can write to this repo changed after you ran the checks. Run them again.",
+  },
+  // Admin-only: data requests that come by email (plan 3.28, 2.4.7).
+  people: {
+    title: "People",
+    intro:
+      "For data requests that come by email, from people who can't sign in to download or delete their data themselves. Look someone up by their GitHub account's ID number, or by their pid to delete again after a restore.",
+    lookup: "GitHub account ID number or pid",
+    find: "Find",
+    invalid: "Enter a GitHub account ID number or a pid.",
+    none: "join.pycal.org keeps nothing about this person.",
+    found: "join.pycal.org keeps data about this person. Their agreement is stored as: {state}.",
+    noState: "none",
+    exportData: "Download their data",
+    confirmLabel: "I've checked this request and understand that this can't be undone.",
+    erase: "Delete their data",
+    erased: "Their data is deleted.",
   },
 } as const;

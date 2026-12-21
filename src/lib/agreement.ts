@@ -32,6 +32,8 @@ type DueDoc = { doc: DocId; version: number };
 
 interface TimingColumns {
   state: string;
+  /** When the stored state was set. */
+  state_since: string | null;
   /** Why a `removed` person was removed: `lapsed` is the only reason so far. */
   removed_reason: string | null;
   /**
@@ -143,14 +145,14 @@ export function derivedStates(scope: string): string {
       FROM outdated GROUP BY subject_id
     ),
     timed AS (
-      SELECT m.subject_id, m.state, m.removed_reason, due.deadline, due.docs,
+      SELECT m.subject_id, m.state, m.state_since, m.removed_reason, due.deadline, due.docs,
         ${isoTime("due.deadline", `'+' || ${settingSql(SETTINGS.graceDays)} || ' days'`)}
           AS lapse_at
-      FROM (SELECT subject_id, state, removed_reason FROM memberships WHERE ${scope}) m
+      FROM (SELECT subject_id, state, state_since, removed_reason FROM memberships WHERE ${scope}) m
       LEFT JOIN due ON due.subject_id = m.subject_id
     ),
     states AS (
-      SELECT subject_id, state, removed_reason, deadline, lapse_at, docs, CASE
+      SELECT subject_id, state, state_since, removed_reason, deadline, lapse_at, docs, CASE
         WHEN state NOT IN (${sqlList(ENTITLED)}) THEN state
         WHEN deadline IS NULL THEN 'active'
         WHEN ?1 < deadline THEN 'resign_required'
@@ -189,7 +191,7 @@ export function standingReads(
     versionsRead(db, withText),
     db
       .prepare(
-        `${PERSON} SELECT s.pid, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
+        `${PERSON} SELECT s.pid, t.state, t.state_since, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
          FROM subjects s LEFT JOIN states t ON t.subject_id = s.id WHERE s.github_id = ?2`,
       )
       .bind(now, githubId),
@@ -259,7 +261,7 @@ export function agreementReads(
     versionsRead(db),
     db
       .prepare(
-        `${PEOPLE} SELECT s.github_id, t.state, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
+        `${PEOPLE} SELECT s.github_id, t.state, t.state_since, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
          FROM states t JOIN subjects s ON s.id = t.subject_id`,
       )
       .bind(now, JSON.stringify(githubIds)),
@@ -363,8 +365,12 @@ export type AgreeOutcome =
   | {
       kind: "form";
       versions: CurrentVersion[];
-      /** The current versions the person hasn't signed, which each need a tick. */
-      unsigned: CurrentVersion[];
+      /**
+       * The current versions that each need a tick: every one for someone who hasn't
+       * agreed, so a return records fresh assent, and only the unsigned ones while
+       * renewing (plan 3.28, 2.1).
+       */
+      toSign: CurrentVersion[];
       problem?: AgreeProblem;
     };
 
@@ -372,7 +378,8 @@ export type AgreeOutcome =
 export function agreePage(s: Standing): AgreeOutcome {
   if (s.versions === null) return { kind: "not-open" };
   if (s.timing?.derived === "active") return { kind: "agreed" };
-  return { kind: "form", versions: s.versions, unsigned: s.unsigned };
+  const toSign = hasAgreed(s) ? s.unsigned : s.versions;
+  return { kind: "form", versions: s.versions, toSign };
 }
 
 export interface AgreeForm {
@@ -388,8 +395,9 @@ function showedCurrent(shown: string[], versions: CurrentVersion[]): boolean {
 
 /**
  * Decides what agreeing does for this person and builds the change: their subject
- * when they have none, a signature for each current version they haven't signed,
- * an active membership, and the audit entries describing it. A timer transition the
+ * when they have none, a signature for each version the page asked them to tick (a
+ * version signed before gets its time updated; the audit log keeps every agreement,
+ * plan 3.28, decision 2), an active membership, and the audit entries describing it. A timer transition the
  * timers job hasn't stored yet is audited first, so a lapse always shows before the
  * return (plan 3.20, 3.2).
  */
@@ -405,16 +413,17 @@ export async function decideAgreement(
   if (!showedCurrent(form.shown, shown.versions)) {
     return { result: { ...shown, problem: { kind: "changed" } } };
   }
-  const unticked = s.unsigned.find((v) => !form.ticked.has(v.doc_id));
+  const unticked = shown.toSign.find((v) => !form.ticked.has(v.doc_id));
   if (unticked)
     return { result: { ...shown, problem: { kind: "unticked", doc: unticked.doc_id } } };
 
   const { pid, statements } = await ensureSubject(db, githubId, s.pid, ts);
-  for (const v of s.unsigned) {
+  for (const v of shown.toSign) {
     statements.push(
       db
         .prepare(
-          `INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (${subjectOf()}, ?, ?)`,
+          `INSERT INTO signatures (subject_id, doc_version_id, signed_at) VALUES (${subjectOf()}, ?, ?)
+           ON CONFLICT (subject_id, doc_version_id) DO UPDATE SET signed_at = excluded.signed_at`,
         )
         .bind(githubId, v.id, ts),
     );
@@ -433,7 +442,7 @@ export async function decideAgreement(
   const who = { actor: pidActor(pid), subject: pid };
   const entries: AuditEntry[] = [
     ...(caughtUp ? [caughtUp.entry] : []),
-    ...s.unsigned.map((v) => ({
+    ...shown.toSign.map((v) => ({
       ...who,
       action: "agreement.signed",
       data: { doc: v.doc_id, version: v.version, sha256: v.content_sha256 },
@@ -446,6 +455,47 @@ export async function decideAgreement(
     data: { previous: caughtUp?.stored.state ?? s.timing?.state ?? null },
   });
   return { result: { kind: "joined" }, change: { statements, entries } };
+}
+
+/** What withdrawing did: nothing to withdraw, or withdrawn by this request. */
+export type WithdrawOutcome = "not-agreed" | "withdrawn";
+
+/**
+ * Withdrawing an agreement (plan 3.28, 2.2): only someone who has agreed can. Their
+ * stored state becomes `left`, guarded on the state read, after any timer transition the
+ * timers job hasn't stored yet. Signatures stay: they show which rules applied while
+ * the person contributed.
+ */
+export function decideWithdraw(
+  db: D1Database,
+  githubId: number,
+  s: Standing,
+  ts: string,
+): Decision<WithdrawOutcome> {
+  if (!hasAgreed(s) || s.pid === null || s.timing === null) return { result: "not-agreed" };
+  const caughtUp = transition(s.pid, s.timing);
+  const who = { actor: pidActor(s.pid), subject: s.pid };
+  const statement = db
+    .prepare(
+      `UPDATE memberships SET state = 'left', state_since = ?, deadline_at = NULL,
+         removed_reason = NULL
+       WHERE subject_id = ${subjectOf()} AND state = ?`,
+    )
+    .bind(ts, githubId, s.timing.state);
+  return {
+    result: "withdrawn",
+    change: {
+      statements: [statement],
+      entries: [
+        ...(caughtUp ? [caughtUp.entry] : []),
+        {
+          ...who,
+          action: "member.left",
+          data: { previous: caughtUp?.stored.state ?? s.timing.state },
+        },
+      ],
+    },
+  };
 }
 
 /** Counts a filled honeypot for the UTC day. Nothing else about the request is kept. */

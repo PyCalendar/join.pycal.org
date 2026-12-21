@@ -13,7 +13,7 @@ import {
   repoUrl,
 } from "../config";
 import { copy, fillParts } from "../copy";
-import { dueDocs, type Standing, standingNow } from "../lib/agreement";
+import { dueDocs, hasAgreed, type Standing, standingNow } from "../lib/agreement";
 import { docParam, versionPage } from "../lib/documents";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { requireSession, type SignedIn } from "../lib/session";
@@ -249,6 +249,12 @@ function standingCard({ timing, versions }: Standing) {
           {copy.status.notAgreed} {agreeLink}
         </p>
       );
+    case "left":
+      return (
+        <p>
+          {fillParts(copy.status.left, { date: utcDateTime(timing.state_since ?? "") })} {agreeLink}
+        </p>
+      );
     default:
       return (
         <p>
@@ -260,6 +266,7 @@ function standingCard({ timing, versions }: Standing) {
 
 pages.get(PATHS.status, requireSession, async (c) => {
   const s = await standingNow(c);
+  const t = copy.status;
   return c.html(
     titledPage(
       copy.status.title,
@@ -285,8 +292,24 @@ pages.get(PATHS.status, requireSession, async (c) => {
             </ul>
           </>
         )}
+        <p>
+          <a href={PATHS.projects}>{t.guides}</a>
+        </p>
+        <h2>{t.dataTitle}</h2>
+        <p>{t.dataIntro}</p>
+        <form method="post" action={PATHS.exportData}>
+          <button type="submit">{t.exportData}</button>
+        </form>
+        <p>
+          <a href={PATHS.erase}>{t.erase}</a>
+        </p>
+        {hasAgreed(s) && (
+          <p>
+            <a href={PATHS.withdraw}>{t.withdraw}</a>
+          </p>
+        )}
         <form method="post" action={PATHS.logout}>
-          <button type="submit">{copy.status.signOut}</button>
+          <button type="submit">{t.signOut}</button>
         </form>
       </>,
     ),
