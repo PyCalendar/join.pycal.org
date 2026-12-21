@@ -7,12 +7,7 @@ export const GENESIS = "genesis-v1";
 export const AUDIT_ATTEMPTS = 3;
 
 export type AuditValue =
-  | string
-  | number
-  | boolean
-  | null
-  | AuditValue[]
-  | { [k: string]: AuditValue };
+  string | number | boolean | null | AuditValue[] | { [k: string]: AuditValue };
 
 /** Who did what in the log, besides people, who are `pidActor(pid)`. */
 export const TIMERS_ACTOR = "system:timers";

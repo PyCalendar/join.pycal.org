@@ -39,8 +39,7 @@ export function publishReads(db: D1Database, doc: DocId, githubId: number): D1Pr
 }
 
 export type PublishOutcome =
-  | { kind: "published"; version: number }
-  | { kind: "unchanged"; version: number };
+  { kind: "published"; version: number } | { kind: "unchanged"; version: number };
 
 export interface PublishRequest {
   doc: DocId;
