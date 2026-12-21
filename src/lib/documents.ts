@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { type DocId, isDocId } from "../config";
+import { type DocId, isDocId, isSignedDocId, type SignedDocId } from "../config";
 
 export interface VersionPage {
   version: number;
@@ -14,7 +14,7 @@ export const IS_NEWEST =
 /** The stored snapshot of one version of a document, or of its newest version. */
 export function versionPage(
   db: D1Database,
-  doc: DocId,
+  doc: SignedDocId,
   version?: number,
 ): Promise<VersionPage | null> {
   return db
@@ -30,4 +30,10 @@ export function versionPage(
 export function docParam(c: Context): DocId | null {
   const doc = c.req.param("doc") ?? "";
   return isDocId(doc) ? doc : null;
+}
+
+/** The `:doc` a versioned route was asked for: a required document or a retired one. */
+export function signedDocParam(c: Context): SignedDocId | null {
+  const doc = c.req.param("doc") ?? "";
+  return isSignedDocId(doc) ? doc : null;
 }

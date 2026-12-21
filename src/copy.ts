@@ -1,4 +1,4 @@
-import type { Clause, DocId, Kind } from "./config";
+import type { Clause, Kind, SignedDocId } from "./config";
 import type { CancelReason } from "./lib/enforce";
 import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 import type { RoomFlag } from "./lib/matrix";
@@ -34,7 +34,8 @@ export const copy = {
   docNames: {
     coc: "Code of Conduct",
     "ai-policy": "AI Policy",
-  } satisfies Record<DocId, string>,
+    "contributor-terms": "Contributor terms",
+  } satisfies Record<SignedDocId, string>,
   version: "Version {version}, published {date}",
   notFound: "Not found",
   footer: { rules: "Rules", projects: "Projects", contact: "Contact", privacy: "Privacy" },
@@ -157,8 +158,7 @@ export const copy = {
     left: "You withdrew your agreement on {date}. Agree to the rules again to contribute.",
     guides: "Contributing guides for each project",
     dataTitle: "Your data",
-    dataIntro:
-      "Download a file with everything join.pycal.org keeps about you: your GitHub account's ID number, what you agreed to and when, and the log entries about you.",
+    seeData: "See your data",
     exportData: "Download my data",
     exportWait: "You downloaded your data a moment ago. Please try again in an hour.",
     erase: "Delete my data",
@@ -367,6 +367,225 @@ export const copy = {
     skipped: "Skipped, because it isn't set up.",
     moved: "Who can write to this repo changed after you ran the checks. Run them again.",
   },
+  // A person's data in plain words (plan 3.29). Steve rewrites these in the docs pass.
+  data: {
+    title: "Your data",
+    intro:
+      "This is everything join.pycal.org keeps about you, in plain words. The download below has the same data in a file that computer programs can read.",
+    accountTitle: "Your GitHub account",
+    account:
+      "Your GitHub account's ID number is {id}. GitHub gives every account one, and it stays the same if you change your username.",
+    accountKept: "We've kept it with your agreement since {date}.",
+    accountSessionOnly:
+      "We keep it only with your sign-ins below, because you haven't agreed to the rules.",
+    agreementTitle: "Your agreement",
+    since: "This has been so since {date}.",
+    signedTitle: "What you agreed to",
+    signedLine: "{doc}, version {version}: you agreed on {date}.",
+    retired: "This document is no longer part of the rules.",
+    retiredBanner:
+      "This document is no longer part of the rules. It stays here because people agreed to it.",
+    method: "Each time, you agreed by ticking a box next to the document's text on join.pycal.org.",
+    sessionsTitle: "Your sign-ins",
+    session: "Signed in on {date}. This sign-in ends on {end}.",
+    thisSession: "This is the sign-in you're using now.",
+    sessionsKept: "We delete each sign-in when you sign out, and after {hours} hours at most.",
+    noSessions: "None.",
+    closesTitle: "Items PyCal Gate is closing",
+    closeQueued:
+      "{item}: PyCal Gate is closing it, because you hadn't agreed to the rules when you opened it.",
+    closeFailed: "{item}: PyCal Gate couldn't close it.",
+    closeCancelled: "{item}: PyCal Gate won't close it after all, because {reason}.",
+    item: "{kind} {number} in {repo}",
+    itemKinds: { issue: "Issue", pr: "Pull request", discussion: "Discussion" } satisfies Record<
+      Kind,
+      string
+    >,
+    cancelReasons: {
+      overridden: "a maintainer reopened it",
+      agreed: "you agreed to the rules",
+      "not-enforced": "the repository stopped closing new items",
+    },
+    closesKept:
+      "To do this, PyCal Gate keeps your GitHub username, {login}, with each item, for up to {days} days.",
+    logTitle: "What happened",
+    logIntro:
+      "join.pycal.org keeps a log of what happens, so it can be checked later. Entries can't be changed or removed. The log doesn't name you. It uses a random code, and only the record of your GitHub account's ID number links that code to you. Deleting your data deletes that link. Your code is {pid}.",
+    logEntry: "{date}: {says}",
+    noLog: "Nothing yet.",
+    logLimited:
+      "You've looked at this page many times today, so the log is hidden until tomorrow. The download still has it.",
+    adminTitle: "Things you did as an admin",
+    adminIntro:
+      "These entries record what you did on the admin pages. They name you by your code, so they're part of your data.",
+    adminMore: "The download has {count} earlier entries.",
+    downloadTitle: "Download or delete",
+  },
+  // One sentence for each log entry that can be about a person (plan 3.29, Section 3).
+  log: {
+    signed: "You agreed to the {doc}, version {version}.",
+    joinedFirst: "You finished agreeing to the rules. From then on you could contribute.",
+    joinedAgain: "You agreed to the rules again. From then on you could contribute again.",
+    renewed: "You agreed to the new versions in time, so you could keep contributing.",
+    left: "You withdrew your agreement.",
+    resignRequired: "The rules changed: {docs}. You had until {date} to agree to the new versions.",
+    docVersion: "the {doc}, version {version}",
+    grace:
+      "The date to agree to the new versions passed. You could keep contributing until {date}.",
+    removedLapsed:
+      "You hadn't agreed to the new versions in time, so repositories that close new items would close new ones from you.",
+    removedOther: "Your agreement ended.",
+    exportedSelf: "You downloaded your data.",
+    exportedForYou: "An admin downloaded your data, to answer a request you sent by email.",
+    exportedByYou: "You downloaded someone's data, to answer a request by email.",
+    erasedByYou: "You deleted someone's data, at their request.",
+    publishedFirst: "You published the first version of the {doc}.",
+    publishedMaterial:
+      "You published version {version} of the {doc}. Everyone who had agreed had to agree to it again.",
+    publishedMinor:
+      "You published version {version} of the {doc}, a small fix nobody had to agree to again.",
+    modeChanged: "You changed what {repo} does with new {kind} from “{from}” to “{to}”.",
+    opRetried: "You asked PyCal Gate to try again to close an item it couldn't close.",
+    repoChanged: "When you refreshed from GitHub, PyCal Gate found that {repo} had been {action}.",
+    repoActions: {
+      privatized: "made private",
+      publicized: "made public",
+      renamed: "renamed",
+      transferred: "moved",
+      deleted: "deleted",
+    },
+    installationChanged:
+      "When you refreshed from GitHub, PyCal Gate found it had been {action} on {repos}.",
+    packageMissing:
+      "When you refreshed from GitHub, PyCal Gate found that pycal.org doesn't list {repos} yet.",
+    matrixTest: "You sent a test notice to the maintainers' alert room.",
+    baselineAccepted: "You accepted who can write to {repo} as expected: {writers} accounts.",
+    roomFixed: "You marked the alert room's settings as fixed.",
+    unknownDoc: "a document ({doc})",
+    unknownRepo: "a repository that's no longer registered",
+    unknownAbout:
+      "Something was recorded about you that this page can't describe yet ({code}). The download has the details.",
+    unknownBy:
+      "You did something this page can't describe yet ({code}). The download has the details.",
+  },
+  // What the downloaded file says about itself, in its `about` field (plan 3.29, Section 4).
+  dataFile: {
+    fields: {
+      format:
+        "The name of this file's layout. It changes only if a field changes meaning or is removed.",
+      generated_at: "When this file was made, in UTC.",
+      policy: "PyCalendar's privacy policy, which says why we keep each thing and for how long.",
+      about: "This explanation of every field and code in the file.",
+      person:
+        "Who this file is about. It's empty if join.pycal.org keeps no record of your agreement.",
+      "person.github_id":
+        "Your GitHub account's ID number. It stays the same if you change your username.",
+      "person.pid":
+        "A random code that stands for you in the log. Only this record links it to your GitHub account, and deleting your data deletes that link.",
+      "person.created_at":
+        "When we first kept a record of you: when you first agreed, or first acted as an admin.",
+      agreement: "Where you stand with the rules. It's empty if you've never agreed.",
+      "agreement.state": "Where you stood when it was last stored. See codes.state.",
+      "agreement.state_since": "When that was stored.",
+      "agreement.removed_reason":
+        "Why your agreement ended, when state is removed. See codes.removed_reason.",
+      "agreement.derived":
+        "Where you stand right now, worked out from the stored state and today's date. See codes.state.",
+      "agreement.deadline": "The date to agree to new versions by, when the rules have changed.",
+      "agreement.lapse_at":
+        "The last moment you could still contribute without agreeing to the new versions.",
+      signatures: "Each version of a document you agreed to.",
+      "signatures.doc_id": "Which document. See codes.doc_id.",
+      "signatures.name": "The document's name.",
+      "signatures.retired": "Whether the document is no longer part of the rules.",
+      "signatures.version": "Which version of the document.",
+      "signatures.content_sha256":
+        "A fingerprint of the exact text you saw. It shows the stored text hasn't changed since.",
+      "signatures.source_commit": "The change in the website's history the text was taken from.",
+      "signatures.published_at": "When this version was published.",
+      "signatures.material":
+        "Whether this version asked everyone to agree again: one means yes, zero means no.",
+      "signatures.signed_at": "When you agreed to it, the last time you did.",
+      "signatures.method": "How you agreed. See codes.method.",
+      "signatures.text": "Where to read the exact text you agreed to.",
+      sessions:
+        "Your sign-ins that haven't been deleted yet. Each is kept for {hours} hours at most.",
+      "sessions.github_id": "The GitHub account that signed in.",
+      "sessions.created_at": "When the sign-in started.",
+      "sessions.expires_at": "When the sign-in ends.",
+      gate_closes:
+        "Items you opened that PyCal Gate is closing, or couldn't close, because you hadn't agreed. Each is deleted within {days} days.",
+      "gate_closes.repo": "The repository.",
+      "gate_closes.kind": "The kind of item. See codes.kind.",
+      "gate_closes.number": "The item's number on GitHub.",
+      "gate_closes.login":
+        "Your GitHub username, which PyCal Gate uses to greet you in its comment.",
+      "gate_closes.status": "Where the close is. See codes.status.",
+      "gate_closes.cancelled": "Why PyCal Gate stopped trying, if it did. See codes.cancelled.",
+      "gate_closes.created_at": "When PyCal Gate decided to close it.",
+      audit:
+        "Every log entry about you, or made by you. The log can't be changed, and each entry is linked to the one before.",
+      "audit.seq": "The entry's place in the whole log.",
+      "audit.ts": "When it happened, in UTC.",
+      "audit.actor": "Who did it. See codes.actor.",
+      "audit.action": "What happened. See codes.action.",
+      "audit.subject": "Whom it's about, by their random code.",
+      "audit.data": "The details, such as which document and version.",
+      "audit.says": "What the entry means, in a sentence.",
+      "audit.prev_hash": "The fingerprint of the entry before this one in the whole log.",
+      "audit.hash":
+        "This entry's fingerprint. It covers the entry and the one before, so any change would show.",
+    },
+    codes: {
+      state: {
+        active: "You've agreed and can contribute.",
+        resign_required:
+          "The rules changed. You can contribute until the deadline, and need to agree to the new versions.",
+        grace: "The deadline passed. You can still contribute for a short time.",
+        lapsed: "You didn't agree to the new versions in time.",
+        removed: "Your agreement ended. removed_reason says why.",
+        left: "You withdrew your agreement.",
+      },
+      removed_reason: { lapsed: "You didn't agree to the new versions in time." },
+      retiredNote: "No longer part of the rules.",
+      method: {
+        "clickwrap-v1":
+          "You ticked a box next to the document's text on join.pycal.org, then sent the form.",
+      },
+      actor: {
+        "pid:": "A person, by their random code after pid:. Your own code means you.",
+        "system:timers": "join.pycal.org itself, when a date passed.",
+        github: "GitHub, telling us something changed.",
+      },
+      action: {
+        "agreement.signed": "You agreed to a version of a document.",
+        "member.joined": "You finished agreeing to the rules.",
+        "member.renewed": "You agreed to new versions of the rules in time.",
+        "member.left": "You withdrew your agreement.",
+        "member.resign_required": "The rules changed, and you had to agree to the new versions.",
+        "member.grace": "The date to agree to the new versions passed.",
+        "member.removed": "Your agreement ended.",
+        "subject.exported": "Someone's data was downloaded.",
+        "subject.erased": "Someone's data was deleted.",
+        "doc.published": "An admin published a version of a document.",
+        "gate.mode_changed": "An admin changed what a repository does with new items.",
+        "gate.op_retried": "An admin asked PyCal Gate to try again to close an item.",
+        "gate.repo_changed": "PyCal Gate found that a repository changed on GitHub.",
+        "gate.installation_changed": "PyCal Gate found that where it's installed changed.",
+        "gate.package_missing": "PyCal Gate found a repository pycal.org doesn't list yet.",
+        "matrix.test": "An admin sent a test notice to the maintainers' alert room.",
+        "security.baseline_accepted": "An admin accepted who can write to a repository.",
+        "security.room_drift_fixed": "An admin marked the alert room's settings as fixed.",
+      },
+      status: {
+        queued: "PyCal Gate will try to close it soon.",
+        failed: "PyCal Gate couldn't close it, or stopped trying.",
+      },
+      kind: { issue: "An issue.", pr: "A pull request.", discussion: "A discussion." },
+      by: { self: "You did it yourself.", admin: "An admin did it, for a request by email." },
+      form: { page: "A page to read. No form means this file." },
+    },
+  },
   // Admin-only: data requests that come by email (plan 3.28, 2.4.7).
   people: {
     title: "People",
@@ -382,5 +601,6 @@ export const copy = {
     confirmLabel: "I've checked this request and understand that this can't be undone.",
     erase: "Delete their data",
     erased: "Their data is deleted.",
+    page: "Download their data as a page",
   },
 } as const;

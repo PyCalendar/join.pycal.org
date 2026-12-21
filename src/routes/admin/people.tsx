@@ -4,17 +4,20 @@ import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
 import {
+  type ExportForm,
   eraseEntry,
   eraseStatements,
   exportEntry,
   exportFile,
+  personalData,
   personalReads,
   subjectOf,
   type Who,
 } from "../../lib/personal-data";
 import { actingSubject, pidRead } from "../../lib/subjects";
 import { AdminBanners, messagePage, Problem, titledPage } from "../../views/Layout";
-import { CONFIRM_ERASE, download } from "../self-service";
+import { PersonalDataView } from "../../views/PersonalDataView";
+import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
 /** Data requests that come by email (plan 3.28, 2.4.7). */
 export const people = new Hono<Admin>();
@@ -69,7 +72,7 @@ people.get(PATHS.people, async (c) => {
   const who = whoOf(value);
   if (who === null) return page(lookupForm(value, true), 400);
   const [found] = await c.env.DB.batch(
-    personalReads(c.env.DB, who, new Date().toISOString(), false).slice(0, 1),
+    personalReads(c.env.DB, who, new Date().toISOString(), "none").slice(0, 1),
   );
   const person = subjectOf([found as D1Result]);
   if (person === null)
@@ -86,6 +89,10 @@ people.get(PATHS.people, async (c) => {
       <form method="post" action={`${PATHS.people}/export`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
         <button type="submit">{t.exportData}</button>
+      </form>
+      <form method="post" action={`${PATHS.people}/page`}>
+        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <button type="submit">{t.page}</button>
       </form>
       <form method="post" action={`${PATHS.people}/erase`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
@@ -110,32 +117,52 @@ function nobody(c: Context<Admin>, status: 400 | 404) {
   return c.html(messagePage(t.title, status === 400 ? t.invalid : t.none), status);
 }
 
-people.post(`${PATHS.people}/export`, async (c) => {
-  const { who } = await postedWho(c);
-  if (who === null) return nobody(c, 400);
-  const db = c.env.DB;
-  const ts = new Date().toISOString();
-  const adminId = c.var.githubId;
-  const file = await withAudit(
-    db,
-    ts,
-    [pidRead(db, adminId), ...personalReads(db, who, ts, false)],
-    async ([adminPid, ...results]) => {
-      const person = subjectOf(results);
-      if (person === null) return { result: null };
-      const acting = await actingSubject(db, adminId, adminPid, ts);
-      return {
-        result: exportFile(results, ts, c.env.PUBLIC_ORIGIN),
-        change: {
-          statements: acting.statements,
-          entries: [exportEntry(person, acting.actor, "admin")],
-        },
-      };
-    },
-  );
-  if (file === null) return nobody(c, 404);
-  return download(file);
-});
+/**
+ * Someone's data for an admin to send with an email reply (plan 3.28, 2.4.7; 3.29, 2.6):
+ * the file programs read, or the same data in plain words as a page to read. Either way
+ * it's downloaded and audited, so every admin look at someone's data is on record.
+ */
+function adminDownload(form: ExportForm) {
+  return async (c: Context<Admin>) => {
+    const { who } = await postedWho(c);
+    if (who === null) return nobody(c, 400);
+    const db = c.env.DB;
+    const ts = new Date().toISOString();
+    const adminId = c.var.githubId;
+    const origin = c.env.PUBLIC_ORIGIN;
+    const data = await withAudit(
+      db,
+      ts,
+      [pidRead(db, adminId), ...personalReads(db, who, ts, "none")],
+      async ([adminPid, ...results]) => {
+        const found = personalData(results);
+        if (found.person === null) return { result: null };
+        const acting = await actingSubject(db, adminId, adminPid, ts);
+        return {
+          result: found,
+          change: {
+            statements: acting.statements,
+            entries: [exportEntry(found.person, acting.actor, "admin", form)],
+          },
+        };
+      },
+    );
+    if (data === null) return nobody(c, 404);
+    if (form === "json") return download(exportFile(data, ts, origin));
+    return pageDownload(
+      <PersonalDataView
+        data={data}
+        githubId={data.person?.github_id ?? 0}
+        origin={origin}
+        signedInAt={null}
+        forms={false}
+      />,
+    );
+  };
+}
+
+people.post(`${PATHS.people}/export`, adminDownload("json"));
+people.post(`${PATHS.people}/page`, adminDownload("page"));
 
 people.post(`${PATHS.people}/erase`, async (c) => {
   const { body, who } = await postedWho(c);
@@ -149,7 +176,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
   const done = await withAudit(
     db,
     ts,
-    [pidRead(db, adminId), ...personalReads(db, who, ts, false).slice(0, 1)],
+    [pidRead(db, adminId), ...personalReads(db, who, ts, "none").slice(0, 1)],
     async ([adminPid, found]) => {
       const person = subjectOf([found as D1Result]);
       if (person === null) return { result: false };

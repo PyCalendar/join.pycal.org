@@ -127,8 +127,10 @@ describe("downloading your data", () => {
     const { cookie } = await agree(PERSON_ID);
     expect((await post(PATHS.exportData, [], cookie)).status).toBe(200);
     const again = await post(PATHS.exportData, [], cookie);
-    expect(again.status).toBe(429);
-    expect(await again.text()).toContain(escaped(copy.status.exportWait));
+    expect(redirectOf(again)).toEqual([303, `${PATHS.data}?wait=1`]);
+    expect(await getText(`${PATHS.data}?wait=1`, cookie)).toContain(
+      escaped(copy.status.exportWait),
+    );
     expect((await auditRows()).filter((r) => r.action === "subject.exported")).toHaveLength(1);
     await env.DB.prepare("UPDATE throttle SET window_start = ?")
       .bind(iso(Date.now() - HOUR_MS - MINUTE_MS))
@@ -139,7 +141,13 @@ describe("downloading your data", () => {
   it("gives someone who never agreed an empty file, recording nothing", async () => {
     const res = await post(PATHS.exportData, [], await signIn(PERSON_ID));
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ person: null, signatures: [], audit: [] });
+    // Their sign-in is kept by GitHub id, so it's in the file (plan 3.29, F199).
+    expect(await res.json()).toMatchObject({
+      person: null,
+      signatures: [],
+      audit: [],
+      sessions: [{ github_id: PERSON_ID }],
+    });
     expect(await auditRows()).toEqual([]);
   });
 });

@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import type { Child } from "hono/jsx";
 import { PATHS } from "../config";
 import { copy, fillParts } from "../copy";
 import { decideWithdraw, standing, standingReads } from "../lib/agreement";
@@ -6,16 +7,16 @@ import { pidActor, withAudit, withAuditOrPlain } from "../lib/audit";
 import {
   decideOwnErase,
   exportEntry,
-  exportedRecently,
   exportFile,
   exportStatements,
+  personalData,
   personalReads,
-  subjectOf,
 } from "../lib/personal-data";
 import { KEPT } from "../lib/privacy";
 import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../lib/session";
 import { MINUTE_MS } from "../lib/time";
 import { messagePage, Problem, titledPage } from "../views/Layout";
+import { PersonalDataView } from "../views/PersonalDataView";
 
 /** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
 export const ERASE_FRESH_MS = 10 * MINUTE_MS;
@@ -25,6 +26,40 @@ export const CONFIRM_ERASE = "confirm-erase";
 
 /** What a downloaded file is called. */
 export const EXPORT_FILENAME = "join-pycal-org-data.json";
+
+/** What a downloaded page of someone's data is called. */
+export const PAGE_FILENAME = "join-pycal-org-data.html";
+
+/** Just enough style for a downloaded page to read well on its own. */
+const PAGE_STYLE =
+  "body{font-family:system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.5}";
+
+/**
+ * Someone's data in plain words as a standalone page to download (plan 3.29, 2.6): its
+ * links are absolute and its style is inline, so it reads the same once saved.
+ */
+export async function pageDownload(view: Child): Promise<Response> {
+  const html = await (
+    <html lang="en">
+      <head>
+        <meta charset="utf-8" />
+        <title>{copy.data.title}</title>
+        <style>{PAGE_STYLE}</style>
+      </head>
+      <body>
+        <h1>{copy.data.title}</h1>
+        {view}
+      </body>
+    </html>
+  ).toString();
+  return new Response(`<!DOCTYPE html>${html}`, {
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${PAGE_FILENAME}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
 
 /** A person's data as a file to download, never kept by a cache. */
 export function download(file: unknown): Response {
@@ -39,9 +74,37 @@ export function download(file: unknown): Response {
 
 export const selfService = new Hono<SignedIn>();
 
-for (const path of [PATHS.withdraw, PATHS.exportData, PATHS.erase]) {
+for (const path of [PATHS.data, PATHS.withdraw, PATHS.exportData, PATHS.erase]) {
   selfService.use(path, requireSession);
 }
+
+/** The query the data page reads to say a download was held back. */
+const WAIT = "wait";
+
+// Your data in plain words (plan 3.29, 2.3): viewing it writes no log entry, but counts
+// against a daily limit on reading the log.
+selfService.get(PATHS.data, async (c) => {
+  const db = c.env.DB;
+  const ts = new Date().toISOString();
+  const data = personalData(
+    await db.batch(personalReads(db, { githubId: c.var.githubId }, ts, "view")),
+  );
+  return c.html(
+    titledPage(
+      copy.data.title,
+      <>
+        {c.req.query(WAIT) !== undefined && <p role="status">{copy.status.exportWait}</p>}
+        <PersonalDataView
+          data={data}
+          githubId={c.var.githubId}
+          origin={c.env.PUBLIC_ORIGIN}
+          signedInAt={c.var.signedInAt}
+          forms
+        />
+      </>,
+    ),
+  );
+});
 
 /** A page with one form: its text, then a button posting back to `action`. */
 function confirmPage(title: string, intro: string, action: string, button: string) {
@@ -77,11 +140,12 @@ selfService.post(PATHS.exportData, async (c) => {
   const outcome = await withAudit(
     db,
     ts,
-    personalReads(db, { githubId: c.var.githubId }, ts, true),
+    personalReads(db, { githubId: c.var.githubId }, ts, "export"),
     (results) => {
-      const person = subjectOf(results);
-      if (person !== null && exportedRecently(results)) return { result: null };
-      const file = exportFile(results, ts, c.env.PUBLIC_ORIGIN);
+      const data = personalData(results);
+      const person = data.person;
+      if (person !== null && data.heldBack) return { result: null };
+      const file = exportFile(data, ts, c.env.PUBLIC_ORIGIN);
       if (person === null) return { result: file };
       return {
         result: file,
@@ -92,9 +156,8 @@ selfService.post(PATHS.exportData, async (c) => {
       };
     },
   );
-  if (outcome === null) {
-    return c.html(messagePage(copy.status.dataTitle, copy.status.exportWait), 429);
-  }
+  // Back to the data page, which says when they can download again (plan 3.29, 2.3).
+  if (outcome === null) return c.redirect(`${PATHS.data}?${WAIT}=1`, 303);
   return download(outcome);
 });
 
@@ -136,7 +199,7 @@ selfService.post(PATHS.erase, async (c) => {
   await withAuditOrPlain(
     db,
     ts,
-    personalReads(db, { githubId: c.var.githubId }, ts, false).slice(0, 1),
+    personalReads(db, { githubId: c.var.githubId }, ts, "none").slice(0, 1),
     async (results) => decideOwnErase(db, c.var.githubId, results),
   );
   // The deletion removed every session of theirs, this one too.

@@ -19,11 +19,26 @@ export function isDocId(value: string): value is DocId {
   return (REQUIRED_DOCS as readonly string[]).includes(value);
 }
 
+/**
+ * Documents that are no longer part of the rules, but that people agreed to (plan 3.26,
+ * 3.3; 3.29, 2.8). Their versions stay readable at their versioned path.
+ */
+export const RETIRED_DOCS = ["contributor-terms"] as const;
+export type RetiredDocId = (typeof RETIRED_DOCS)[number];
+
+/** Any document someone may have agreed to: a current one or a retired one. */
+export type SignedDocId = DocId | RetiredDocId;
+
+export function isSignedDocId(value: string): value is SignedDocId {
+  return isDocId(value) || (RETIRED_DOCS as readonly string[]).includes(value);
+}
+
 /** Pages that other pages link or redirect to. */
 export const PATHS = {
   join: "/join",
   thanks: "/thanks",
   status: "/status",
+  data: "/status/data",
   withdraw: "/status/withdraw",
   exportData: "/status/export",
   erase: "/status/erase",

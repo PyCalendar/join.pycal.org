@@ -1,8 +1,17 @@
-import { agreementPath, PRIVACY_POLICY } from "../config";
+import {
+  agreementPath,
+  isSignedDocId,
+  PRIVACY_POLICY,
+  REQUIRED_DOCS,
+  RETIRED_DOCS,
+} from "../config";
+import { copy, fillText } from "../copy";
 import { derivedStates } from "./agreement";
 import { type AuditEntry, type PlainDecision, pidActor } from "./audit";
 import { firstOf, rowsOf } from "./d1";
-import { HOUR_MS } from "./time";
+import { describe, isRetired, type LogRow, sentenceText } from "./plain-data";
+import { KEPT } from "./privacy";
+import { HOUR_MS, utcDay } from "./time";
 
 /** How often a person may download their own data (plan 3.28, 2.3). */
 export const EXPORT_EVERY_MS = HOUR_MS;
@@ -27,7 +36,7 @@ function exportKey(subjectId: number): string {
 }
 
 /** A person's subject, as the reads find it. */
-interface SubjectRow {
+export interface SubjectRow {
   id: number;
   github_id: number;
   pid: string;
@@ -35,28 +44,55 @@ interface SubjectRow {
   state: string | null;
 }
 
+/** What the reads guard against: repeated downloads, repeated views, or nothing. */
+export type Guard = "export" | "view" | "none";
+
 /**
- * The reads for a person's data, for one batch with the chain head (plan 3.28, 2.3):
- * their subject, whether they downloaded in the last EXPORT_EVERY_MS when `throttled`,
- * and the rest of what join keeps about them. The audit scan, the costly read, only runs
- * when the download isn't throttled.
+ * How many times a day one person's log is read for the data page (plan 3.29, 2.4). Each
+ * read scans the whole log, which counts against D1's daily rows read (F198).
+ */
+export const VIEW_LIMIT = 30;
+
+/** The throttle row a person's views of their data are counted under, by subject. */
+const VIEW_PREFIX = "view:";
+
+/**
+ * The reads for a person's data, for one batch (plan 3.28, 2.3; 3.29, 2.1): their
+ * subject, whether `guard` holds them back, their agreement, signatures, sign-ins, gate
+ * closes about their items, the log rows about them or by them, and repo names for the
+ * log. The log scan, the costly read, runs only for someone with a subject and only when
+ * `guard` lets it. With `guard` "view", the batch also counts this view.
  */
 export function personalReads(
   db: D1Database,
   who: Who,
   now: string,
-  throttled: boolean,
+  guard: Guard,
 ): D1PreparedStatement[] {
   const [where, value] = subjectWhere(who);
   const subject = `(SELECT id FROM subjects WHERE ${where})`;
   // derivedStates binds the time at ?1, so the person goes at ?2 there.
   const numbered = `(SELECT id FROM subjects WHERE ${where.replace("?", "?2")})`;
-  const since = new Date(Date.parse(now) - EXPORT_EVERY_MS).toISOString();
-  const recent = throttled
-    ? `EXISTS (SELECT 1 FROM throttle WHERE key = 'export:' || ${subject} AND window_start > ?)`
-    : "0";
-  const recentBinds = throttled ? [value, since] : [];
-  return [
+  // Sign-ins and gate closes are kept by GitHub id, so a person with no subject has them too.
+  const [githubWhere, githubValue] =
+    "githubId" in who
+      ? ["?", who.githubId]
+      : [`(SELECT github_id FROM subjects WHERE ${where})`, value];
+  const day = utcDay(now);
+  const [recent, recentBinds]: [string, unknown[]] =
+    guard === "export"
+      ? [
+          `EXISTS (SELECT 1 FROM throttle WHERE key = 'export:' || ${subject} AND window_start > ?)`,
+          [value, new Date(Date.parse(now) - EXPORT_EVERY_MS).toISOString()],
+        ]
+      : guard === "view"
+        ? [
+            `(SELECT COALESCE(SUM(count), 0) FROM throttle
+              WHERE key = '${VIEW_PREFIX}' || ${subject} AND window_start >= ?) >= ${VIEW_LIMIT}`,
+            [value, day],
+          ]
+        : ["0", []];
+  const reads = [
     db
       .prepare(
         `SELECT s.id, s.github_id, s.pid, s.created_at, m.state FROM subjects s
@@ -80,29 +116,47 @@ export function personalReads(
       .bind(value),
     db
       .prepare(
-        `SELECT created_at, expires_at FROM sessions
-         WHERE github_id = (SELECT github_id FROM subjects WHERE ${where})
-         ORDER BY created_at`,
+        `SELECT github_id, created_at, expires_at FROM sessions
+         WHERE github_id = ${githubWhere} ORDER BY created_at`,
       )
-      .bind(value),
+      .bind(githubValue),
     db
       .prepare(
         `SELECT json_extract(payload, '$.full_name') AS repo, json_extract(payload, '$.kind') AS kind,
            json_extract(payload, '$.number') AS number, json_extract(payload, '$.login') AS login,
-           status
+           status, created_at,
+           CASE WHEN last_error LIKE 'cancelled:%' THEN substr(last_error, 11) END AS cancelled
          FROM github_ops WHERE kind = 'gate_action'
-           AND json_extract(payload, '$.author_id') = (SELECT github_id FROM subjects WHERE ${where})
+           AND json_extract(payload, '$.author_id') = ${githubWhere}
          ORDER BY id`,
       )
-      .bind(value),
+      .bind(githubValue),
+    // The first two terms refer to no table, so SQLite checks them once before scanning (F206).
     db
       .prepare(
         `SELECT seq, ts, actor, action, subject, data, prev_hash, hash FROM audit_log
-         WHERE NOT ${recent} AND (subject = (SELECT pid FROM subjects WHERE ${where})
-           OR actor = 'pid:' || (SELECT pid FROM subjects WHERE ${where}))
+         WHERE NOT ${recent} AND EXISTS (SELECT 1 FROM subjects WHERE ${where})
+           AND (subject = (SELECT pid FROM subjects WHERE ${where})
+             OR actor = 'pid:' || (SELECT pid FROM subjects WHERE ${where}))
          ORDER BY seq`,
       )
-      .bind(...recentBinds, value, value),
+      .bind(...recentBinds, value, value, value),
+    db.prepare("SELECT repo_id, full_name FROM gate_repos"),
+  ];
+  if (guard !== "view") return reads;
+  // Batch statements run in order, so the check above saw the count before this view.
+  return [
+    ...reads,
+    db
+      .prepare(
+        `INSERT INTO throttle (key, window_start, count)
+         SELECT '${VIEW_PREFIX}' || id, ?, 1 FROM subjects WHERE ${where} AND true
+         ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1`,
+      )
+      .bind(day, value),
+    db
+      .prepare(`DELETE FROM throttle WHERE key LIKE '${VIEW_PREFIX}%' AND window_start < ?`)
+      .bind(day),
   ];
 }
 
@@ -111,45 +165,126 @@ export function subjectOf(results: D1Result[]): SubjectRow | null {
   return firstOf<SubjectRow>(results[0]) ?? null;
 }
 
-/** Whether the reads found a download in the last EXPORT_EVERY_MS. */
-export function exportedRecently(results: D1Result[]): boolean {
+/** Whether the reads' guard held the person back: a recent download, or too many views. */
+export function heldBack(results: D1Result[]): boolean {
   return firstOf<{ recent: number }>(results[1])?.recent === 1;
 }
 
+/** A row of the log as the reads find it, with its hashes. */
+export interface AuditRowOut extends LogRow {
+  prev_hash: string;
+  hash: string;
+}
+
+/** Everything the reads found, ready for the page or the file. */
+export interface PersonalData {
+  person: SubjectRow | null;
+  heldBack: boolean;
+  agreement: Record<string, unknown> | null;
+  signatures: (Record<string, unknown> & { doc_id: string; version: number; signed_at: string })[];
+  sessions: { github_id: number; created_at: string; expires_at: string }[];
+  closes: {
+    repo: string;
+    kind: string;
+    number: number;
+    login: string;
+    status: string;
+    created_at: string;
+    cancelled: string | null;
+  }[];
+  audit: AuditRowOut[];
+  repos: Map<number, string>;
+}
+
+export function personalData(results: D1Result[]): PersonalData {
+  const [, , agreement, signatures, sessions, closes, audit, repos] = results;
+  return {
+    person: subjectOf(results),
+    heldBack: heldBack(results),
+    agreement: firstOf<Record<string, unknown>>(agreement) ?? null,
+    signatures: rowsOf(signatures),
+    sessions: rowsOf(sessions),
+    closes: rowsOf(closes),
+    audit: rowsOf<Omit<AuditRowOut, "data"> & { data: string }>(audit).map((r) => ({
+      ...r,
+      data: JSON.parse(r.data) as Record<string, unknown>,
+    })),
+    repos: new Map(
+      rowsOf<{ repo_id: number; full_name: string }>(repos).map((r) => [r.repo_id, r.full_name]),
+    ),
+  };
+}
+
+/** What the downloaded file says about itself (plan 3.29, Section 4). */
+function aboutFile() {
+  const f = copy.dataFile;
+  const { retiredNote, ...codes } = f.codes;
+  const fill = (text: string) =>
+    fillText(text, { hours: KEPT.signInHours, days: KEPT.closingDays });
+  return {
+    fields: Object.fromEntries(Object.entries(f.fields).map(([k, v]) => [k, fill(v)])),
+    codes: {
+      ...codes,
+      doc_id: Object.fromEntries(
+        [...REQUIRED_DOCS, ...RETIRED_DOCS].map((doc) => [
+          doc,
+          isRetired(doc) ? `${copy.docNames[doc]}. ${retiredNote}` : `${copy.docNames[doc]}.`,
+        ]),
+      ),
+    },
+  };
+}
+
 /**
- * Everything join keeps about the person, as the downloaded file (plan 3.28, 2.3): never
- * their key or session hashes. Each signature links the exact text signed. The audit
- * rows keep their hashes, so they can be checked against the chain.
+ * Everything join keeps about the person, as the downloaded file (plan 3.28, 2.3; 3.29,
+ * 2.5): never their key or session hashes. It explains itself in `about`, and each log
+ * row says what it means. Each signature links the exact text signed, and the log rows
+ * keep their hashes, so they can be checked against the chain. Fields are only ever
+ * added under the same format name.
  */
-export function exportFile(results: D1Result[], generatedAt: string, origin: string) {
-  const [, , membership, signatures, sessions, closes, audit] = results;
-  const person = subjectOf(results);
+export function exportFile(data: PersonalData, generatedAt: string, origin: string) {
+  const ctx = { pid: data.person?.pid ?? null, repos: data.repos, origin };
   return {
     format: EXPORT_FORMAT,
     generated_at: generatedAt,
     policy: PRIVACY_POLICY,
-    person: person && {
-      github_id: person.github_id,
-      pid: person.pid,
-      created_at: person.created_at,
+    about: aboutFile(),
+    person: data.person && {
+      github_id: data.person.github_id,
+      pid: data.person.pid,
+      created_at: data.person.created_at,
     },
-    agreement: firstOf(membership) ?? null,
-    signatures: rowsOf<{ doc_id: string; version: number }>(signatures).map((g) => ({
+    agreement: data.agreement,
+    signatures: data.signatures.map((g) => ({
       ...g,
+      name: isSignedDocId(g.doc_id) ? copy.docNames[g.doc_id] : g.doc_id,
+      retired: isRetired(g.doc_id),
       text: `${origin}${agreementPath(g.doc_id, g.version)}`,
     })),
-    sessions: rowsOf(sessions),
-    gate_closes: rowsOf(closes),
-    audit: rowsOf<{ data: string }>(audit).map((r) => ({ ...r, data: JSON.parse(r.data) })),
+    sessions: data.sessions,
+    gate_closes: data.closes,
+    audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
   };
 }
 
 /** How a download or deletion is recorded: by the person, or by an admin for them. */
 export type By = "self" | "admin";
 
-/** The audit entry for a download of `person`'s data by `actor`. */
-export function exportEntry(person: SubjectRow, actor: string, by: By): AuditEntry {
-  return { actor, subject: person.pid, action: "subject.exported", data: { by } };
+/** What was downloaded: the file programs read, or the same data as a page to read. */
+export type ExportForm = "json" | "page";
+
+/**
+ * The audit entry for a download of `person`'s data by `actor`. A row without `form`
+ * means the file (plan 3.29, 2.6).
+ */
+export function exportEntry(
+  person: SubjectRow,
+  actor: string,
+  by: By,
+  form: ExportForm = "json",
+): AuditEntry {
+  const data = form === "json" ? { by } : { by, form };
+  return { actor, subject: person.pid, action: "subject.exported", data };
 }
 
 /**
@@ -197,7 +332,9 @@ export function eraseStatements(
     db.prepare("DELETE FROM signatures WHERE subject_id = ?").bind(person.id),
     db.prepare("DELETE FROM memberships WHERE subject_id = ?").bind(person.id),
     db.prepare("DELETE FROM github_ops WHERE subject_id = ?").bind(person.id),
-    db.prepare("DELETE FROM throttle WHERE key = ?").bind(exportKey(person.id)),
+    db
+      .prepare("DELETE FROM throttle WHERE key IN (?, ?)")
+      .bind(exportKey(person.id), `${VIEW_PREFIX}${person.id}`),
     ...sessions,
     db.prepare("DELETE FROM subjects WHERE id = ?").bind(person.id),
   ];

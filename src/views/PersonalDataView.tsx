@@ -1,0 +1,196 @@
+import { agreementPath, isSignedDocId, PATHS } from "../config";
+import { copy, fillParts } from "../copy";
+import type { PersonalData } from "../lib/personal-data";
+import {
+  type Context,
+  describe,
+  isAboutThem,
+  isRetired,
+  itemPiece,
+  type LogRow,
+  sentenceHtml,
+} from "../lib/plain-data";
+import { KEPT } from "../lib/privacy";
+import { utcDateTime } from "../lib/time";
+
+/** How many of a person's own admin entries the page lists; the download has them all. */
+export const ADMIN_SHOWN = 100;
+
+const t = copy.data;
+
+/** The line about where the person stands, from their derived state. */
+function agreementLine(a: Record<string, unknown> | null) {
+  const s = copy.status;
+  const date = (v: unknown) => utcDateTime(String(v ?? ""));
+  switch (a?.derived) {
+    case undefined:
+      return <p>{s.notAgreed}</p>;
+    case "active":
+      return (
+        <p>
+          {s.agreed} {a.state === "active" && fillParts(t.since, { date: date(a.state_since) })}
+        </p>
+      );
+    case "resign_required":
+      return <p>{fillParts(s.resign, { date: date(a.deadline) })}</p>;
+    case "grace":
+      return <p>{fillParts(s.grace, { date: date(a.lapse_at) })}</p>;
+    case "left":
+      return <p>{fillParts(s.left, { date: date(a.state_since) })}</p>;
+    default:
+      return <p>{s.lapsed}</p>;
+  }
+}
+
+function logLine(row: LogRow, ctx: Context) {
+  return (
+    <li>
+      {fillParts(t.logEntry, {
+        date: utcDateTime(row.ts),
+        says: <>{sentenceHtml(describe(row, ctx))}</>,
+      })}
+    </li>
+  );
+}
+
+export interface DataViewProps {
+  data: PersonalData;
+  /** The GitHub id the page is about, for someone with no subject. */
+  githubId: number;
+  origin: string;
+  /** When the person viewing signed in, to mark their current sign-in; null for a file. */
+  signedInAt: Date | null;
+  /** Whether the download and delete forms show: on the person's own page only. */
+  forms: boolean;
+}
+
+/**
+ * A person's data in plain words (plan 3.29, 2.3): their account, agreement, signatures,
+ * sign-ins, gate closes and log. Admin entries come last, folded away.
+ */
+export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: DataViewProps) {
+  const pid = data.person?.pid ?? null;
+  const ctx: Context = { pid, repos: data.repos, origin };
+  const newest = [...data.audit].reverse();
+  const about = newest.filter((r) => isAboutThem(r, pid));
+  const asAdmin = newest.filter((r) => !isAboutThem(r, pid));
+  const current = signedInAt?.toISOString();
+  return (
+    <>
+      <p>{t.intro}</p>
+      <h2>{t.accountTitle}</h2>
+      <p>
+        {fillParts(t.account, { id: data.person?.github_id ?? githubId })}{" "}
+        {data.person
+          ? fillParts(t.accountKept, { date: utcDateTime(data.person.created_at) })
+          : t.accountSessionOnly}
+      </p>
+      <h2>{t.agreementTitle}</h2>
+      {agreementLine(data.agreement)}
+      {data.signatures.length > 0 && (
+        <>
+          <h2>{t.signedTitle}</h2>
+          <ul>
+            {data.signatures.map((g) => {
+              const name = isSignedDocId(g.doc_id) ? copy.docNames[g.doc_id] : g.doc_id;
+              return (
+                <li>
+                  <a href={`${origin}${agreementPath(g.doc_id, g.version)}`}>
+                    {fillParts(t.signedLine, {
+                      doc: name,
+                      version: g.version,
+                      date: utcDateTime(g.signed_at),
+                    })}
+                  </a>
+                  {isRetired(g.doc_id) && <> {t.retired}</>}
+                </li>
+              );
+            })}
+          </ul>
+          <p>{t.method}</p>
+        </>
+      )}
+      <h2>{t.sessionsTitle}</h2>
+      {data.sessions.length === 0 ? (
+        <p>{t.noSessions}</p>
+      ) : (
+        <ul>
+          {data.sessions.map((s) => (
+            <li>
+              {fillParts(t.session, {
+                date: utcDateTime(s.created_at),
+                end: utcDateTime(s.expires_at),
+              })}
+              {current !== undefined && Date.parse(s.created_at) === Date.parse(current) && (
+                <> {t.thisSession}</>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>{fillParts(t.sessionsKept, { hours: KEPT.signInHours })}</p>
+      {data.closes.length > 0 && (
+        <>
+          <h2>{t.closesTitle}</h2>
+          <ul>
+            {data.closes.map((op) => {
+              const item = itemPiece(op.repo, op.kind, op.number);
+              const reason = op.cancelled as keyof typeof t.cancelReasons | null;
+              if (reason !== null) {
+                return (
+                  <li>
+                    {fillParts(t.closeCancelled, {
+                      item,
+                      reason: t.cancelReasons[reason] ?? reason,
+                    })}
+                  </li>
+                );
+              }
+              return (
+                <li>
+                  {fillParts(op.status === "failed" ? t.closeFailed : t.closeQueued, { item })}
+                </li>
+              );
+            })}
+          </ul>
+          <p>
+            {fillParts(t.closesKept, {
+              login: data.closes[0]?.login ?? "",
+              days: KEPT.closingDays,
+            })}
+          </p>
+        </>
+      )}
+      <h2>{t.logTitle}</h2>
+      {pid !== null && <p>{fillParts(t.logIntro, { pid })}</p>}
+      {data.heldBack ? (
+        <p>{t.logLimited}</p>
+      ) : about.length === 0 ? (
+        <p>{t.noLog}</p>
+      ) : (
+        <ul>{about.map((r) => logLine(r, ctx))}</ul>
+      )}
+      {asAdmin.length > 0 && (
+        <details>
+          <summary>{t.adminTitle}</summary>
+          <p>{t.adminIntro}</p>
+          <ul>{asAdmin.slice(0, ADMIN_SHOWN).map((r) => logLine(r, ctx))}</ul>
+          {asAdmin.length > ADMIN_SHOWN && (
+            <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>
+          )}
+        </details>
+      )}
+      {forms && (
+        <>
+          <h2>{t.downloadTitle}</h2>
+          <form method="post" action={PATHS.exportData}>
+            <button type="submit">{copy.status.exportData}</button>
+          </form>
+          <p>
+            <a href={PATHS.erase}>{copy.status.erase}</a>
+          </p>
+        </>
+      )}
+    </>
+  );
+}

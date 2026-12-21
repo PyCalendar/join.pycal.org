@@ -50,6 +50,8 @@ async function renderedPages() {
     await get(PATHS.erase, cookie),
     await post(PATHS.erase, [], cookie),
     await get(PATHS.erased),
+    await get(PATHS.data, cookie),
+    await get(`${PATHS.data}?wait=1`, cookie),
   ];
   // The window to agree again, then grace: the earliest deadline applies.
   const changes: [string, number][] = [
@@ -86,10 +88,17 @@ describe("wording", () => {
     for (const text of [...SOURCES, ...schema]) expect(text).not.toContain("membership-terms");
   });
 
-  it("leaves no trace of the retired contributor terms or their project list in the code", () => {
-    for (const text of SOURCES) {
-      expect(text).not.toContain("contributor-terms");
-      expect(text).not.toContain("projects_sha256");
-    }
+  it("names the retired contributor terms only where they're listed and named", () => {
+    // Plan 3.29, 2.8: RETIRED_DOCS in config.ts, and their name in copy.ts.
+    const files = import.meta.glob<string>("../src/**/*", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const named = Object.entries(files).flatMap(([path, text]) =>
+      Array.from({ length: text.split("contributor-terms").length - 1 }, () => path),
+    );
+    expect(named.toSorted()).toEqual(["../src/config.ts", "../src/copy.ts"]);
+    for (const text of SOURCES) expect(text).not.toContain("projects_sha256");
   });
 });

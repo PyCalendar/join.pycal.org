@@ -14,8 +14,9 @@ import {
 } from "../config";
 import { copy, fillParts } from "../copy";
 import { dueDocs, hasAgreed, type Standing, standingNow } from "../lib/agreement";
-import { docParam, versionPage } from "../lib/documents";
+import { docParam, signedDocParam, versionPage } from "../lib/documents";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
+import { isRetired } from "../lib/plain-data";
 import { requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate, utcDateTime } from "../lib/time";
@@ -296,12 +297,8 @@ pages.get(PATHS.status, requireSession, async (c) => {
           <a href={PATHS.projects}>{t.guides}</a>
         </p>
         <h2>{t.dataTitle}</h2>
-        <p>{t.dataIntro}</p>
-        <form method="post" action={PATHS.exportData}>
-          <button type="submit">{t.exportData}</button>
-        </form>
         <p>
-          <a href={PATHS.erase}>{t.erase}</a>
+          <a href={PATHS.data}>{t.seeData}</a>
         </p>
         {hasAgreed(s) && (
           <p>
@@ -318,8 +315,9 @@ pages.get(PATHS.status, requireSession, async (c) => {
 
 // The stored snapshot people signed. Signatures link here for years, so these paths never change.
 async function agreement(c: Context<SignedIn>) {
-  const doc = docParam(c);
   const version = c.req.param("version");
+  // A retired document stays readable at its versioned path only (plan 3.29, 2.8).
+  const doc = version === undefined ? docParam(c) : signedDocParam(c);
   if (doc === null) return c.notFound();
   const v = await versionPage(c.env.DB, doc, version === undefined ? undefined : Number(version));
   if (v === null) return c.notFound();
@@ -327,6 +325,7 @@ async function agreement(c: Context<SignedIn>) {
     titledPage(
       copy.docNames[doc],
       <>
+        {isRetired(doc) && <p role="note">{copy.data.retiredBanner}</p>}
         <p>{versionLine(v)}</p>
         <div dangerouslySetInnerHTML={{ __html: v.html }} />
       </>,
