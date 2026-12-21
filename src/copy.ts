@@ -176,8 +176,6 @@ export const copy = {
     title: "Delete my data",
     intro:
       "This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.",
-    adminRule:
-      "If you've used join.pycal.org's admin pages, we keep the link between your GitHub account's ID number and that code for {years} years after the last thing you did there, so we can show which admin did what.",
     confirmLabel: "I understand that this can't be undone.",
     confirm: "Delete my data",
     unconfirmed: "Tick the box to confirm.",

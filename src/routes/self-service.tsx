@@ -178,7 +178,6 @@ function erasePage(unconfirmed = false) {
     <>
       {unconfirmed && <Problem message={t.unconfirmed} field={CONFIRM_ERASE} />}
       <p>{fillParts(t.intro, { days: KEPT.backupDays })}</p>
-      <p>{fillParts(t.adminRule, { years: KEPT.adminLinkYears })}</p>
       <form method="post" action={PATHS.erase}>
         <p>
           <input type="checkbox" id={CONFIRM_ERASE} name={CONFIRM_ERASE} value="yes" required />{" "}

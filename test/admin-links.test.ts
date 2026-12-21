@@ -51,8 +51,10 @@ async function links() {
 }
 
 describe("deleting your own data", () => {
-  it("keeps nothing for someone who never used the admin pages", async () => {
+  it("keeps nothing for someone who never used the admin pages, and tells them nothing about it", async () => {
     const { cookie } = await agree(PERSON_ID);
+    // Only admins are affected, so only they hear about kept links (owner, 2026-12-21).
+    expect(await getText(PATHS.erase, cookie)).not.toContain("admin pages");
     expect(redirectOf(await post(PATHS.erase, CONFIRMED, cookie))).toEqual([303, PATHS.erased]);
     expect(await tablesHolding(PERSON_ID)).toEqual([]);
     expect((await auditEntries()).at(-1)?.data).toEqual({ by: "self", previous: "active" });
