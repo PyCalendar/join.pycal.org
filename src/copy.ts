@@ -524,7 +524,7 @@ export const copy = {
       "gate_closes.cancelled": "Why PyCal Gate stopped trying, if it did. See codes.cancelled.",
       "gate_closes.created_at": "When PyCal Gate decided to close it.",
       audit:
-        "Every log entry about you, or made by you. The log can't be changed, and each entry is linked to the one before.",
+        "Every log entry about you, or made by you. The log can't be changed, and each entry is linked to the one before. The entry recording this download is written once the file is made, so it shows in your next one.",
       "audit.seq": "The entry's place in the whole log.",
       "audit.ts": "When it happened, in UTC.",
       "audit.actor": "Who did it. See codes.actor.",

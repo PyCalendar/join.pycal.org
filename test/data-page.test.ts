@@ -151,6 +151,8 @@ describe("the download explains itself", () => {
       typeof exportFile
     >;
     expect(file.format).toBe(EXPORT_FORMAT);
+    // The person's own data comes first, the explanation last.
+    expect(Object.keys(file).at(-1)).toBe("about");
     const fields = file.about.fields as Record<string, string>;
     const covered = (path: string) => expect(fields[path], path).toBeTypeOf("string");
     for (const key of Object.keys(file)) covered(key);

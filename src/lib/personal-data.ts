@@ -248,7 +248,6 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     format: EXPORT_FORMAT,
     generated_at: generatedAt,
     policy: PRIVACY_POLICY,
-    about: aboutFile(),
     person: data.person && {
       github_id: data.person.github_id,
       pid: data.person.pid,
@@ -264,6 +263,8 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     sessions: data.sessions,
     gate_closes: data.closes,
     audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
+    // Last, so the person's own data comes first.
+    about: aboutFile(),
   };
 }
 
