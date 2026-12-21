@@ -238,6 +238,30 @@ function repoLinks(repos: string[]): Piece[] {
   return repos.flatMap((repo, i) => [...(i === 0 ? [] : [", "]), repoLink(repo)]);
 }
 
+/** An alert's text around the repos it names. */
+interface NamingRepos {
+  lead: string;
+  after: string;
+}
+
+/**
+ * An alert naming `repos`: one repo goes inline after the lead, more go in a bullet list
+ * between the lead and the rest, so a long list stays readable.
+ */
+function namingRepos(text: NamingRepos, repos: string[], slots: Record<string, Piece>): Block[] {
+  const lead = fillParts<Piece>(text.lead, slots);
+  const after = fillParts<Piece>(text.after, slots).filter((piece) => piece !== "");
+  if (repos.length > 1) {
+    return [
+      p(...lead),
+      { tag: "ul", items: repos.map((repo) => [repoLink(repo)]) },
+      ...(after.length > 0 ? [p(...after)] : []),
+    ];
+  }
+  const named = repos.length === 1 ? [" ", repoLink(repos[0] as string), "."] : [];
+  return [p(...lead, ...named, ...(after.length > 0 ? [" ", ...after] : []))];
+}
+
 /** The blocks of an alert, from its template and arguments. */
 function alertBlocks(a: Alert, origin: string): Block[] {
   const t = copy.alerts;
@@ -262,20 +286,11 @@ function alertBlocks(a: Alert, origin: string): Block[] {
     case "override":
       return [p(...fillParts<Piece>(t.override, { item: itemLink(x) }))];
     case "installation_lost":
-    case "installation_added":
-      return [
-        p(
-          ...fillParts<Piece | Piece[]>(
-            a.template === "installation_lost" ? t.installationLost : t.installationAdded,
-            {
-              action: t.actions[x.action as InstallAction],
-              count: x.count as number,
-              repos: repoLinks(x.repos as string[]),
-              link: admin,
-            },
-          ).flat(),
-        ),
-      ];
+    case "installation_added": {
+      const slots = { action: t.actions[x.action as InstallAction], count: x.count as number };
+      const text = a.template === "installation_lost" ? t.installationLost : t.installationAdded;
+      return namingRepos(text, x.repos as string[], { ...slots, link: admin });
+    }
     case "repo_lost":
       return [
         p(
@@ -287,19 +302,12 @@ function alertBlocks(a: Alert, origin: string): Block[] {
         ),
       ];
     case "installation_unknown":
-      return [
-        p(...fillParts(t.installationUnknown, { repos: repoLinks(x.repos as string[]) }).flat()),
-      ];
+      return namingRepos(t.installationUnknown, x.repos as string[], {});
     case "package_missing":
-      return [
-        p(
-          ...fillParts<Piece | Piece[]>(t.packageMissing, {
-            repos: repoLinks(x.repos as string[]),
-            file: link(PACKAGES_SOURCE_URL, PACKAGES_SOURCE_PATH),
-            link: admin,
-          }).flat(),
-        ),
-      ];
+      return namingRepos(t.packageMissing, x.repos as string[], {
+        file: link(PACKAGES_SOURCE_URL, PACKAGES_SOURCE_PATH),
+        link: admin,
+      });
     case "digest":
       return digestBlocks(x, admin);
     case "owners_changed":
