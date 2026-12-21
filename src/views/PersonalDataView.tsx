@@ -1,6 +1,6 @@
 import { agreementPath, isSignedDocId, PATHS } from "../config";
 import { copy, fillParts } from "../copy";
-import type { PersonalData } from "../lib/personal-data";
+import { type PersonalData, personPids } from "../lib/personal-data";
 import {
   type Context,
   describe,
@@ -70,10 +70,11 @@ export interface DataViewProps {
  */
 export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: DataViewProps) {
   const pid = data.person?.pid ?? null;
-  const ctx: Context = { pid, repos: data.repos, origin };
+  const pids = personPids(data);
+  const ctx: Context = { pids, repos: data.repos, origin };
   const newest = [...data.audit].reverse();
-  const about = newest.filter((r) => isAboutThem(r, pid));
-  const asAdmin = newest.filter((r) => !isAboutThem(r, pid));
+  const about = newest.filter((r) => isAboutThem(r, pids));
+  const asAdmin = newest.filter((r) => !isAboutThem(r, pids));
   const current = signedInAt?.toISOString();
   return (
     <>
@@ -85,6 +86,17 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
           ? fillParts(t.accountKept, { date: utcDateTime(data.person.created_at) })
           : t.accountSessionOnly}
       </p>
+      {data.links.length > 0 && (
+        <>
+          <h2>{t.keptTitle}</h2>
+          <p>{t.keptIntro}</p>
+          <ul>
+            {data.links.map((l) => (
+              <li>{fillParts(t.keptLine, { pid: l.pid, date: utcDateTime(l.keep_until) })}</li>
+            ))}
+          </ul>
+        </>
+      )}
       <h2>{t.agreementTitle}</h2>
       {agreementLine(data.agreement)}
       {data.signatures.length > 0 && (
@@ -173,7 +185,9 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
       {asAdmin.length > 0 && (
         <details>
           <summary>{t.adminTitle}</summary>
-          <p>{t.adminIntro}</p>
+          <p>
+            {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
+          </p>
           <ul>{asAdmin.slice(0, ADMIN_SHOWN).map((r) => logLine(r, ctx))}</ul>
           {asAdmin.length > ADMIN_SHOWN && (
             <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>

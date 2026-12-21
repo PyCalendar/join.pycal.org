@@ -8,6 +8,13 @@ export function shiftIso(time: string, ms: number): string {
   return new Date(Date.parse(time) + ms).toISOString();
 }
 
+/** `iso` moved `years` calendar years on, in UTC. */
+export function addUtcYears(iso: string, years: number): string {
+  const d = new Date(iso);
+  d.setUTCFullYear(d.getUTCFullYear() + years);
+  return d.toISOString();
+}
+
 /** The UTC day, "2026-12-09", of a timestamp in milliseconds or ISO form. */
 export function utcDay(time: number | string): string {
   return new Date(time).toISOString().slice(0, 10);

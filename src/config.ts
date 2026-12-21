@@ -26,6 +26,12 @@ export function isDocId(value: string): value is DocId {
 export const RETIRED_DOCS = ["contributor-terms"] as const;
 export type RetiredDocId = (typeof RETIRED_DOCS)[number];
 
+/**
+ * Codes deleted before this time can be claimed back by the admin who used them (plan
+ * 3.30, 2.8): from 3.30 on, every admin deletion keeps the link by itself.
+ */
+export const CLAIMS_BEFORE = "2026-12-22T00:00:00.000Z";
+
 /** Any document someone may have agreed to: a current one or a retired one. */
 export type SignedDocId = DocId | RetiredDocId;
 

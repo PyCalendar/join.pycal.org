@@ -218,7 +218,13 @@ describe("public pages about the rules", () => {
 
   it("keeps the numbers in the privacy policy in step with what the code does", () => {
     // pycal.org/privacy states these. If this fails, update it there first, then here.
-    expect(KEPT).toEqual({ signInHours: 9, checkDays: 90, closingDays: 16, backupDays: 7 });
+    expect(KEPT).toEqual({
+      signInHours: 9,
+      checkDays: 90,
+      closingDays: 16,
+      backupDays: 7,
+      adminLinkYears: 3,
+    });
   });
 
   it("points from the rules to the privacy page", async () => {

@@ -1,20 +1,26 @@
 import { type Context, Hono } from "hono";
-import { PATHS } from "../../config";
+import { CLAIMS_BEFORE, PATHS } from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
-import { withAudit } from "../../lib/audit";
+import { pidActor, withAudit } from "../../lib/audit";
 import {
+  type AdminLink,
+  adminLastRead,
   type ExportForm,
   eraseEntry,
   eraseStatements,
   exportEntry,
   exportFile,
+  keptLink,
+  linksRead,
   personalData,
   personalReads,
   subjectOf,
   type Who,
 } from "../../lib/personal-data";
+import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
+import { addUtcYears, utcDateTime } from "../../lib/time";
 import { AdminBanners, messagePage, Problem, titledPage } from "../../views/Layout";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
@@ -53,6 +59,28 @@ function lookupForm(value = "", invalid = false) {
   );
 }
 
+/** The form for claiming back a code an admin used before they deleted their data. */
+function claimForm(invalid = false) {
+  const t = copy.people;
+  const field = `${WHO}-claim`;
+  return (
+    <>
+      {invalid && <Problem message={t.claimRefused} field={field} />}
+      <form method="post" action={`${PATHS.people}/claim`}>
+        <label for={field}>{t.claimLabel}</label>{" "}
+        <input type="text" id={field} name={WHO} required />{" "}
+        <button type="submit">{t.claim}</button>
+      </form>
+    </>
+  );
+}
+
+/** The line saying which old codes stay linked, and until when. */
+function keptLine(links: AdminLink[]) {
+  const last = links.at(-1);
+  return last && <p>{fillParts(copy.people.kept, { date: utcDateTime(last.keep_until) })}</p>;
+}
+
 people.get(PATHS.people, async (c) => {
   const t = copy.people;
   const value = c.req.query(WHO);
@@ -68,32 +96,36 @@ people.get(PATHS.people, async (c) => {
       ),
       status,
     );
-  if (value === undefined) return page(lookupForm());
+  if (value === undefined)
+    return page(
+      <>
+        {lookupForm()}
+        {claimForm()}
+      </>,
+    );
   const who = whoOf(value);
   if (who === null) return page(lookupForm(value, true), 400);
-  const [found] = await c.env.DB.batch(
-    personalReads(c.env.DB, who, new Date().toISOString(), "none").slice(0, 1),
-  );
+  const db = c.env.DB;
+  const [found, linked] = await db.batch([
+    ...personalReads(db, who, new Date().toISOString(), "none").slice(0, 1),
+    linksRead(db, who),
+  ]);
   const person = subjectOf([found as D1Result]);
+  const links = (linked?.results ?? []) as unknown as AdminLink[];
   if (person === null)
     return page(
       <>
         {lookupForm(value)}
-        <p>{t.none}</p>
+        {links.length === 0 ? <p>{t.none}</p> : keptLine(links)}
+        {links.length > 0 && downloadForms(who)}
       </>,
     );
   return page(
     <>
       {lookupForm(value)}
       <p>{fillParts(t.found, { state: person.state ?? t.noState })}</p>
-      <form method="post" action={`${PATHS.people}/export`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
-        <button type="submit">{t.exportData}</button>
-      </form>
-      <form method="post" action={`${PATHS.people}/page`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
-        <button type="submit">{t.page}</button>
-      </form>
+      {keptLine(links)}
+      {downloadForms(who)}
       <form method="post" action={`${PATHS.people}/erase`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
         <p>
@@ -105,6 +137,23 @@ people.get(PATHS.people, async (c) => {
     </>,
   );
 });
+
+/** The two downloads of someone's data. */
+function downloadForms(who: Who) {
+  const t = copy.people;
+  return (
+    <>
+      <form method="post" action={`${PATHS.people}/export`}>
+        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <button type="submit">{t.exportData}</button>
+      </form>
+      <form method="post" action={`${PATHS.people}/page`}>
+        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <button type="submit">{t.page}</button>
+      </form>
+    </>
+  );
+}
 
 /** The person a posted form names, or the page saying it names nobody valid. */
 async function postedWho(c: Context<Admin>) {
@@ -136,13 +185,15 @@ function adminDownload(form: ExportForm) {
       [pidRead(db, adminId), ...personalReads(db, who, ts, "none")],
       async ([adminPid, ...results]) => {
         const found = personalData(results);
-        if (found.person === null) return { result: null };
+        // Someone whose data is deleted can still have old admin codes kept (plan 3.30, 2.6).
+        const subject = found.person?.pid ?? found.links.at(-1)?.pid;
+        if (subject === undefined) return { result: null };
         const acting = await actingSubject(db, adminId, adminPid, ts);
         return {
           result: found,
           change: {
             statements: acting.statements,
-            entries: [exportEntry(found.person, acting.actor, "admin", form)],
+            entries: [exportEntry(subject, acting.actor, "admin", form)],
           },
         };
       },
@@ -176,20 +227,89 @@ people.post(`${PATHS.people}/erase`, async (c) => {
   const done = await withAudit(
     db,
     ts,
-    [pidRead(db, adminId), ...personalReads(db, who, ts, "none").slice(0, 1)],
-    async ([adminPid, found]) => {
+    [
+      pidRead(db, adminId),
+      ...personalReads(db, who, ts, "none").slice(0, 1),
+      adminLastRead(db, who),
+    ],
+    async ([adminPid, found, last]) => {
       const person = subjectOf([found as D1Result]);
-      if (person === null) return { result: false };
+      if (person === null) return { result: null };
+      const link = keptLink(last, ts);
       const acting = await actingSubject(db, adminId, adminPid, ts);
       return {
-        result: true,
+        result: { link },
         change: {
-          statements: [...acting.statements, ...eraseStatements(db, person, null)],
-          entries: [eraseEntry(person, acting.actor, "admin")],
+          statements: [...acting.statements, ...eraseStatements(db, person, null, link)],
+          entries: [eraseEntry(person, acting.actor, "admin", link !== null)],
         },
       };
     },
   );
-  if (!done) return nobody(c, 404);
-  return c.html(messagePage(t.title, t.erased));
+  if (done === null) return nobody(c, 404);
+  if (done.link === null) return c.html(messagePage(t.title, t.erased));
+  return c.html(
+    messagePage(t.title, fillParts(t.erasedKept, { date: utcDateTime(done.link.keepUntil) })),
+  );
+});
+
+/**
+ * "This code was mine" (plan 3.30, 2.8): an admin links back a code they used before they
+ * deleted their data, from before every deletion kept such links. The claim is in the log.
+ */
+people.post(`${PATHS.people}/claim`, async (c) => {
+  const { who } = await postedWho(c);
+  const t = copy.people;
+  const refused = () => c.html(titledPage(t.title, claimForm(true)), 400);
+  if (who === null || !("pid" in who)) return refused();
+  const db = c.env.DB;
+  const ts = new Date().toISOString();
+  const adminId = c.var.githubId;
+  const pid = who.pid;
+  const actor = pidActor(pid);
+  const until = await withAudit(
+    db,
+    ts,
+    [
+      pidRead(db, adminId),
+      db
+        .prepare(
+          `SELECT EXISTS (SELECT 1 FROM subjects WHERE pid = ?1) AS taken,
+             EXISTS (SELECT 1 FROM admin_links WHERE pid = ?1) AS linked,
+             (SELECT MAX(ts) FROM audit_log WHERE actor = ?2
+                AND (subject IS NULL OR subject <> ?1)) AS last,
+             (SELECT MIN(ts) FROM audit_log WHERE action = 'subject.erased' AND subject = ?1)
+               AS erased_at`,
+        )
+        .bind(pid, actor),
+    ],
+    async ([adminPid, state]) => {
+      const row = state?.results?.[0] as
+        | { taken: number; linked: number; last: string | null; erased_at: string | null }
+        | undefined;
+      if (!row || row.taken || row.linked || row.last === null || row.erased_at === null) {
+        return { result: null };
+      }
+      const keepUntil = addUtcYears(row.last, KEPT.adminLinkYears);
+      if (row.erased_at >= CLAIMS_BEFORE || keepUntil <= ts) return { result: null };
+      const acting = await actingSubject(db, adminId, adminPid, ts);
+      return {
+        result: keepUntil,
+        change: {
+          statements: [
+            ...acting.statements,
+            db
+              .prepare(
+                `INSERT INTO admin_links (pid, github_id, last_admin_at, keep_until, created_at)
+                 VALUES (?, ?, ?, ?, ?)`,
+              )
+              .bind(pid, adminId, row.last, keepUntil, ts),
+          ],
+          entries: [{ actor: acting.actor, subject: pid, action: "admin.code_claimed", data: {} }],
+        },
+      };
+    },
+  );
+  if (until === null) return refused();
+  return c.html(messagePage(t.title, fillParts(t.claimed, { date: utcDateTime(until) })));
 });

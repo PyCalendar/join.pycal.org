@@ -176,11 +176,15 @@ export const copy = {
     title: "Delete my data",
     intro:
       "This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.",
+    adminRule:
+      "If you've used join.pycal.org's admin pages, we keep the link between your GitHub account's ID number and that code for {years} years after the last thing you did there, so we can show which admin did what.",
     confirmLabel: "I understand that this can't be undone.",
     confirm: "Delete my data",
     unconfirmed: "Tick the box to confirm.",
     doneTitle: "Your data is deleted",
     done: "We deleted your data from join.pycal.org and signed you out. You can agree to the rules again at any time.",
+    doneKept:
+      "You had used the admin pages, so we kept the link between your GitHub account's ID number and your old code, for {years} years after the last thing you did there. If you disagree, write to team@pycal.org. You can also complain to a data protection authority, as our privacy policy explains.",
   },
   // Admin-only pages.
   admin: {
@@ -419,6 +423,12 @@ export const copy = {
     adminIntro:
       "These entries record what you did on the admin pages. They name you by your code, so they're part of your data.",
     adminMore: "The download has {count} earlier entries.",
+    adminKept:
+      "If you delete your data, we keep the link between your GitHub account's ID number and your code until {years} years after the last of these.",
+    keptTitle: "Codes you used as an admin",
+    keptIntro:
+      "You deleted your data after using the admin pages. We keep the link between your GitHub account's ID number and these codes, so we can show which admin did what. We delete each link on the date shown.",
+    keptLine: "{pid}: kept until {date}.",
     downloadTitle: "Download or delete",
   },
   // One sentence for each log entry that can be about a person (plan 3.29, Section 3).
@@ -461,6 +471,7 @@ export const copy = {
     matrixTest: "You sent a test notice to the maintainers' alert room.",
     baselineAccepted: "You accepted who can write to {repo} as expected: {writers} accounts.",
     roomFixed: "You marked the alert room's settings as fixed.",
+    claimedByYou: "You said that the code {pid} was yours, from before you deleted your data.",
     unknownDoc: "a document ({doc})",
     unknownRepo: "a repository that's no longer registered",
     unknownAbout:
@@ -535,6 +546,11 @@ export const copy = {
       "audit.prev_hash": "The fingerprint of the entry before this one in the whole log.",
       "audit.hash":
         "This entry's fingerprint. It covers the entry and the one before, so any change would show.",
+      kept_admin_codes:
+        "Codes you used on the admin pages before you deleted your data, which we still link to your GitHub account.",
+      "kept_admin_codes.pid": "The code.",
+      "kept_admin_codes.last_admin_at": "The last thing you did on the admin pages with it.",
+      "kept_admin_codes.keep_until": "When we delete the link.",
     },
     codes: {
       state: {
@@ -576,6 +592,7 @@ export const copy = {
         "matrix.test": "An admin sent a test notice to the maintainers' alert room.",
         "security.baseline_accepted": "An admin accepted who can write to a repository.",
         "security.room_drift_fixed": "An admin marked the alert room's settings as fixed.",
+        "admin.code_claimed": "An admin said that an old code of theirs was theirs.",
       },
       status: {
         queued: "PyCal Gate will try to close it soon.",
@@ -602,5 +619,13 @@ export const copy = {
     erase: "Delete their data",
     erased: "Their data is deleted.",
     page: "Download their data as a page",
+    kept: "join.pycal.org keeps only the link to codes this person used as an admin, until {date}.",
+    erasedKept:
+      "Their data is deleted. They had used the admin pages, so the link between their GitHub account's ID number and their old code is kept until {date}. Tell them so in your reply, and that they can object.",
+    claimLabel: "A code you used before you deleted your data",
+    claim: "This code was mine",
+    claimed: "join.pycal.org links that code to your GitHub account again, until {date}.",
+    claimRefused:
+      "That code can't be claimed. It still belongs to someone, is already linked, has no admin entries, or was deleted too recently.",
   },
 } as const;

@@ -11,7 +11,7 @@ import { type AuditEntry, type PlainDecision, pidActor } from "./audit";
 import { firstOf, rowsOf } from "./d1";
 import { describe, isRetired, type LogRow, sentenceText } from "./plain-data";
 import { KEPT } from "./privacy";
-import { HOUR_MS, utcDay } from "./time";
+import { addUtcYears, HOUR_MS, utcDay } from "./time";
 
 /** How often a person may download their own data (plan 3.28, 2.3). */
 export const EXPORT_EVERY_MS = HOUR_MS;
@@ -28,6 +28,31 @@ export type Who = { githubId: number } | { pid: string };
 /** The subject `who` names, as a SQL condition on `subjects` with its value. */
 function subjectWhere(who: Who): [string, number | string] {
   return "githubId" in who ? ["github_id = ?", who.githubId] : ["pid = ?", who.pid];
+}
+
+/**
+ * The person's GitHub id as a SQL expression with its one value. A pid finds it through the
+ * person's subject, or through a kept admin link once the subject is gone (plan 3.30).
+ */
+function githubOf(who: Who): [string, number | string] {
+  if ("githubId" in who) return ["?", who.githubId];
+  return [
+    `(SELECT y.github_id FROM (SELECT ? AS v) x
+       JOIN (SELECT github_id, pid FROM subjects UNION ALL SELECT github_id, pid FROM admin_links) y
+         ON y.pid = x.v LIMIT 1)`,
+    who.pid,
+  ];
+}
+
+/** The old codes kept as an admin's for the person `who` names (plan 3.30, 2.6). */
+export function linksRead(db: D1Database, who: Who): D1PreparedStatement {
+  const [githubWhere, githubValue] = githubOf(who);
+  return db
+    .prepare(
+      `SELECT pid, last_admin_at, keep_until FROM admin_links
+       WHERE github_id = ${githubWhere} ORDER BY last_admin_at`,
+    )
+    .bind(githubValue);
 }
 
 /** The throttle row a person's downloads are counted under. */
@@ -74,10 +99,7 @@ export function personalReads(
   // derivedStates binds the time at ?1, so the person goes at ?2 there.
   const numbered = `(SELECT id FROM subjects WHERE ${where.replace("?", "?2")})`;
   // Sign-ins and gate closes are kept by GitHub id, so a person with no subject has them too.
-  const [githubWhere, githubValue] =
-    "githubId" in who
-      ? ["?", who.githubId]
-      : [`(SELECT github_id FROM subjects WHERE ${where})`, value];
+  const [githubWhere, githubValue] = githubOf(who);
   const day = utcDay(now);
   const [recent, recentBinds]: [string, unknown[]] =
     guard === "export"
@@ -132,16 +154,20 @@ export function personalReads(
       )
       .bind(githubValue),
     // The first two terms refer to no table, so SQLite checks them once before scanning (F206).
+    // The person's codes: their current one, and any old ones kept as an admin's (plan 3.30,
+    // 2.6). Only an admin's lookup reads the log for someone with old codes alone.
     db
       .prepare(
-        `SELECT seq, ts, actor, action, subject, data, prev_hash, hash FROM audit_log
-         WHERE NOT ${recent} AND EXISTS (SELECT 1 FROM subjects WHERE ${where})
-           AND (subject = (SELECT pid FROM subjects WHERE ${where})
-             OR actor = 'pid:' || (SELECT pid FROM subjects WHERE ${where}))
+        `WITH mine(p) AS (SELECT pid FROM subjects WHERE ${where}
+           UNION SELECT pid FROM admin_links WHERE github_id = ${githubWhere})
+         SELECT seq, ts, actor, action, subject, data, prev_hash, hash FROM audit_log
+         WHERE NOT ${recent} AND ${guard === "none" ? "EXISTS (SELECT 1 FROM mine)" : `EXISTS (SELECT 1 FROM subjects WHERE ${where})`}
+           AND (subject IN (SELECT p FROM mine) OR actor IN (SELECT 'pid:' || p FROM mine))
          ORDER BY seq`,
       )
-      .bind(...recentBinds, value, value, value),
+      .bind(value, githubValue, ...recentBinds, ...(guard === "none" ? [] : [value])),
     db.prepare("SELECT repo_id, full_name FROM gate_repos"),
+    linksRead(db, who),
   ];
   if (guard !== "view") return reads;
   // Batch statements run in order, so the check above saw the count before this view.
@@ -194,10 +220,19 @@ export interface PersonalData {
   }[];
   audit: AuditRowOut[];
   repos: Map<number, string>;
+  /** Old codes kept as an admin's after a deletion (plan 3.30, 2.6). */
+  links: AdminLink[];
+}
+
+/** An old code kept as an admin's after their data was deleted. */
+export interface AdminLink {
+  pid: string;
+  last_admin_at: string;
+  keep_until: string;
 }
 
 export function personalData(results: D1Result[]): PersonalData {
-  const [, , agreement, signatures, sessions, closes, audit, repos] = results;
+  const [, , agreement, signatures, sessions, closes, audit, repos, links] = results;
   return {
     person: subjectOf(results),
     heldBack: heldBack(results),
@@ -212,7 +247,13 @@ export function personalData(results: D1Result[]): PersonalData {
     repos: new Map(
       rowsOf<{ repo_id: number; full_name: string }>(repos).map((r) => [r.repo_id, r.full_name]),
     ),
+    links: rowsOf<AdminLink>(links),
   };
+}
+
+/** Every code that stands for the person: their current one, and old ones kept as an admin's. */
+export function personPids(data: PersonalData): string[] {
+  return [...(data.person ? [data.person.pid] : []), ...data.links.map((l) => l.pid)];
 }
 
 /** What the downloaded file says about itself (plan 3.29, Section 4). */
@@ -243,7 +284,7 @@ function aboutFile() {
  * added under the same format name.
  */
 export function exportFile(data: PersonalData, generatedAt: string, origin: string) {
-  const ctx = { pid: data.person?.pid ?? null, repos: data.repos, origin };
+  const ctx = { pids: personPids(data), repos: data.repos, origin };
   return {
     format: EXPORT_FORMAT,
     generated_at: generatedAt,
@@ -263,6 +304,7 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     sessions: data.sessions,
     gate_closes: data.closes,
     audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
+    kept_admin_codes: data.links,
     // Last, so the person's own data comes first.
     about: aboutFile(),
   };
@@ -275,17 +317,17 @@ export type By = "self" | "admin";
 export type ExportForm = "json" | "page";
 
 /**
- * The audit entry for a download of `person`'s data by `actor`. A row without `form`
- * means the file (plan 3.29, 2.6).
+ * The audit entry for a download, by `actor`, of the data of the person whose code is
+ * `subject`. A row without `form` means the file (plan 3.29, 2.6).
  */
 export function exportEntry(
-  person: SubjectRow,
+  subject: string,
   actor: string,
   by: By,
   form: ExportForm = "json",
 ): AuditEntry {
   const data = form === "json" ? { by } : { by, form };
-  return { actor, subject: person.pid, action: "subject.exported", data };
+  return { actor, subject, action: "subject.exported", data };
 }
 
 /**
@@ -322,6 +364,7 @@ export function eraseStatements(
   db: D1Database,
   person: SubjectRow | null,
   githubId: number | null,
+  link: KeptLink | null = null,
 ): D1PreparedStatement[] {
   const signedIn = person?.github_id ?? githubId;
   const sessions =
@@ -337,31 +380,91 @@ export function eraseStatements(
       .prepare("DELETE FROM throttle WHERE key IN (?, ?)")
       .bind(exportKey(person.id), `${VIEW_PREFIX}${person.id}`),
     ...sessions,
+    // An admin's code stays linked to their GitHub account for a while (plan 3.30, 2.3).
+    ...(link === null
+      ? []
+      : [
+          db
+            .prepare(
+              `INSERT INTO admin_links (pid, github_id, last_admin_at, keep_until, created_at)
+               VALUES (?, ?, ?, ?, ?) ON CONFLICT (pid) DO NOTHING`,
+            )
+            .bind(person.pid, person.github_id, link.lastAdminAt, link.keepUntil, link.now),
+        ]),
     db.prepare("DELETE FROM subjects WHERE id = ?").bind(person.id),
   ];
 }
 
-/** The audit entry for deleting `person`'s data, by `actor`. */
-export function eraseEntry(person: SubjectRow, actor: string, by: By): AuditEntry {
+/**
+ * The audit entry for deleting `person`'s data, by `actor`. It says when an admin's code
+ * stays linked, so the log shows a link exists (plan 3.30, decision 10).
+ */
+export function eraseEntry(person: SubjectRow, actor: string, by: By, kept: boolean): AuditEntry {
+  const data = { by, previous: person.state };
   return {
     actor,
     subject: person.pid,
     action: "subject.erased",
-    data: { by, previous: person.state },
+    data: kept ? { ...data, kept: true } : data,
   };
 }
 
-/** What deleting the signed-in person's own data writes: audited when they have a subject. */
+/** How long an admin's code stays linked once their data is deleted. */
+export interface KeptLink {
+  lastAdminAt: string;
+  keepUntil: string;
+  now: string;
+}
+
+/**
+ * When the person whose subject `who` names last did something as an admin: the newest
+ * log entry they wrote that isn't about themselves (plan 3.30, 2.2, F215). It scans the
+ * whole log, so it only runs when data is deleted.
+ */
+export function adminLastRead(db: D1Database, who: Who): D1PreparedStatement {
+  const [where, value] = subjectWhere(who);
+  const pid = `(SELECT pid FROM subjects WHERE ${where})`;
+  return db
+    .prepare(
+      `SELECT MAX(ts) AS last FROM audit_log
+       WHERE EXISTS (SELECT 1 FROM subjects WHERE ${where})
+         AND actor = 'pid:' || ${pid} AND (subject IS NULL OR subject <> ${pid})`,
+    )
+    .bind(value, value, value);
+}
+
+/** The link to keep for someone who last acted as an admin at `last`, or null for no link. */
+export function keptLink(result: D1Result | undefined, now: string): KeptLink | null {
+  const last = firstOf<{ last: string | null }>(result)?.last ?? null;
+  if (last === null) return null;
+  const keepUntil = addUtcYears(last, KEPT.adminLinkYears);
+  return keepUntil > now ? { lastAdminAt: last, keepUntil, now } : null;
+}
+
+/** Deletes the admin links whose time is up (plan 3.30, 2.4). */
+export function purgeAdminLinks(db: D1Database, now: string): Promise<D1Result> {
+  return db.prepare("DELETE FROM admin_links WHERE keep_until <= ?").bind(now).run();
+}
+
+/**
+ * What deleting the signed-in person's own data writes, from their subject and
+ * `adminLastRead`: audited when they have a subject. True when an admin link was kept.
+ */
 export function decideOwnErase(
   db: D1Database,
   githubId: number,
-  results: D1Result[],
-): PlainDecision<null> {
-  const person = subjectOf(results);
-  const statements = eraseStatements(db, person, githubId);
-  if (person === null) return { result: null, plain: statements };
+  [found, last]: D1Result[],
+  now: string,
+): PlainDecision<boolean> {
+  const person = subjectOf([found as D1Result]);
+  const link = keptLink(last, now);
+  const statements = eraseStatements(db, person, githubId, link);
+  if (person === null) return { result: false, plain: statements };
   return {
-    result: null,
-    change: { statements, entries: [eraseEntry(person, pidActor(person.pid), "self")] },
+    result: link !== null,
+    change: {
+      statements,
+      entries: [eraseEntry(person, pidActor(person.pid), "self", link !== null)],
+    },
   };
 }

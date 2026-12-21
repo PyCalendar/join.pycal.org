@@ -5,6 +5,7 @@ import { copy, fillParts } from "../copy";
 import { decideWithdraw, standing, standingReads } from "../lib/agreement";
 import { pidActor, withAudit, withAuditOrPlain } from "../lib/audit";
 import {
+  adminLastRead,
   decideOwnErase,
   exportEntry,
   exportFile,
@@ -20,6 +21,10 @@ import { PersonalDataView } from "../views/PersonalDataView";
 
 /** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
 export const ERASE_FRESH_MS = 10 * MINUTE_MS;
+
+/** Tells the done page that an admin's code stayed linked (plan 3.30); it reveals nothing. */
+const KEPT_PARAM = "kept";
+const KEPT_QUERY = `${KEPT_PARAM}=1`;
 
 /** The box that confirms a deletion. */
 export const CONFIRM_ERASE = "confirm-erase";
@@ -151,7 +156,7 @@ selfService.post(PATHS.exportData, async (c) => {
         result: file,
         change: {
           statements: exportStatements(db, person, "self", ts),
-          entries: [exportEntry(person, pidActor(person.pid), "self")],
+          entries: [exportEntry(person.pid, pidActor(person.pid), "self")],
         },
       };
     },
@@ -173,6 +178,7 @@ function erasePage(unconfirmed = false) {
     <>
       {unconfirmed && <Problem message={t.unconfirmed} field={CONFIRM_ERASE} />}
       <p>{fillParts(t.intro, { days: KEPT.backupDays })}</p>
+      <p>{fillParts(t.adminRule, { years: KEPT.adminLinkYears })}</p>
       <form method="post" action={PATHS.erase}>
         <p>
           <input type="checkbox" id={CONFIRM_ERASE} name={CONFIRM_ERASE} value="yes" required />{" "}
@@ -196,16 +202,29 @@ selfService.post(PATHS.erase, async (c) => {
   if (body[CONFIRM_ERASE] !== "yes") return c.html(erasePage(true), 400);
   const db = c.env.DB;
   const ts = new Date().toISOString();
-  await withAuditOrPlain(
+  const who = { githubId: c.var.githubId };
+  const kept = await withAuditOrPlain(
     db,
     ts,
-    personalReads(db, { githubId: c.var.githubId }, ts, "none").slice(0, 1),
-    async (results) => decideOwnErase(db, c.var.githubId, results),
+    [...personalReads(db, who, ts, "none").slice(0, 1), adminLastRead(db, who)],
+    async (results) => decideOwnErase(db, c.var.githubId, results, ts),
   );
   // The deletion removed every session of theirs, this one too.
   clearSessionCookie(c);
-  return c.redirect(PATHS.erased, 303);
+  return c.redirect(kept ? `${PATHS.erased}?${KEPT_QUERY}` : PATHS.erased, 303);
 });
 
 // Public and cookie-free: the person has just been signed out.
-selfService.get(PATHS.erased, (c) => c.html(messagePage(copy.erase.doneTitle, copy.erase.done)));
+selfService.get(PATHS.erased, (c) => {
+  const t = copy.erase;
+  if (c.req.query(KEPT_PARAM) !== "1") return c.html(messagePage(t.doneTitle, t.done));
+  return c.html(
+    titledPage(
+      t.doneTitle,
+      <>
+        <p>{t.done}</p>
+        <p>{fillParts(t.doneKept, { years: KEPT.adminLinkYears })}</p>
+      </>,
+    ),
+  );
+});

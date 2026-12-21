@@ -31,9 +31,12 @@ export interface LogRow {
   data: Record<string, unknown>;
 }
 
-/** What describing a row needs: whose data it is, repo names by id, and the site's origin. */
+/**
+ * What describing a row needs: the person's codes (their current one and any old ones kept
+ * as an admin's, plan 3.30), repo names by id, and the site's origin.
+ */
 export interface Context {
-  pid: string | null;
+  pids: readonly string[];
   repos: Map<number, string>;
   origin: string;
 }
@@ -61,6 +64,7 @@ export const DESCRIBED_ACTIONS = [
   "matrix.test",
   "security.baseline_accepted",
   "security.room_drift_fixed",
+  "admin.code_claimed",
 ] as const;
 
 /** Actions whose actor is a system and whose subject is nobody, so no person's log has them. */
@@ -114,7 +118,7 @@ function dateOf(value: unknown): string {
 /** What a row says, in a sentence: about the person, or something they did as an admin. */
 export function describe(row: LogRow, ctx: Context): Sentence {
   const d = row.data;
-  const you = ctx.pid !== null && row.subject === ctx.pid;
+  const you = isAboutThem(row, ctx.pids);
   const s = (template: string, slots: Record<string, Piece> = {}) => ({ template, slots });
   switch (row.action) {
     case "agreement.signed":
@@ -147,11 +151,11 @@ export function describe(row: LogRow, ctx: Context): Sentence {
       return s(d.reason === "lapsed" ? t.removedLapsed : t.removedOther);
     case "subject.exported":
       if (!you) return s(t.exportedByYou);
-      return s(
-        ctx.pid !== null && row.actor === pidActor(ctx.pid) ? t.exportedSelf : t.exportedForYou,
-      );
+      return s(ctx.pids.some((p) => row.actor === pidActor(p)) ? t.exportedSelf : t.exportedForYou);
     case "subject.erased":
       return s(t.erasedByYou);
+    case "admin.code_claimed":
+      return s(t.claimedByYou, { pid: row.subject ?? "" });
     case "doc.published": {
       const doc = docPiece(d.doc, d.version, ctx.origin);
       if (d.version === 1) return s(t.publishedFirst, { doc });
@@ -231,8 +235,8 @@ export function sentenceHtml({ template, slots }: Sentence): Child[] {
 }
 
 /** Whether a row is about the person, rather than something they did as an admin. */
-export function isAboutThem(row: LogRow, pid: string | null): boolean {
-  return pid !== null && row.subject === pid;
+export function isAboutThem(row: LogRow, pids: readonly string[]): boolean {
+  return row.subject !== null && pids.includes(row.subject);
 }
 
 /** An item PyCal Gate is closing, linked to it on GitHub. */

@@ -17,4 +17,7 @@ export const KEPT = {
   // Cloudflare D1's Time Travel on Workers Free, which is always on (F187): deleted data
   // stays in backups this long.
   backupDays: 7,
+  // How long the link from an admin's old code to their GitHub account outlives the
+  // deletion of their data, after their last admin action (plan 3.30, decision 3).
+  adminLinkYears: 3,
 } as const;
