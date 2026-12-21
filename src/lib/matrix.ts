@@ -1,5 +1,14 @@
 import { escapeToBuffer } from "hono/utils/html";
-import { isKind, isOrgRepo, itemUrl, type Kind, PATHS, repoUrl } from "../config";
+import {
+  isKind,
+  isOrgRepo,
+  itemUrl,
+  type Kind,
+  PACKAGES_SOURCE_PATH,
+  PACKAGES_SOURCE_URL,
+  PATHS,
+  repoUrl,
+} from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import type { Env } from "../env";
 import { firstOf } from "./d1";
@@ -17,6 +26,7 @@ type Template =
   | "installation_lost"
   | "installation_added"
   | "installation_unknown"
+  | "package_missing"
   | "repo_lost"
   | "override"
   | "digest"
@@ -89,6 +99,10 @@ const listOf =
   (check: Check): Check =>
   (v) =>
     Array.isArray(v) && v.every(check);
+const nonEmpty =
+  (check: Check): Check =>
+  (v) =>
+    listOf(check)(v) && (v as unknown[]).length > 0;
 const digestRow: Check = (v) =>
   Array.isArray(v) &&
   v.length === 4 &&
@@ -126,6 +140,7 @@ const ARGS: Record<Template, Record<string, Check>> = {
   installation_lost: INSTALLATION_ARGS,
   installation_added: INSTALLATION_ARGS,
   installation_unknown: { repos: listOf(anyRepo) },
+  package_missing: { repos: nonEmpty(orgRepo) },
   repo_lost: { repo: orgRepo, action: repoLostAction },
   override: ITEM_ARGS,
   digest: {
@@ -274,6 +289,16 @@ function alertBlocks(a: Alert, origin: string): Block[] {
     case "installation_unknown":
       return [
         p(...fillParts(t.installationUnknown, { repos: repoLinks(x.repos as string[]) }).flat()),
+      ];
+    case "package_missing":
+      return [
+        p(
+          ...fillParts<Piece | Piece[]>(t.packageMissing, {
+            repos: repoLinks(x.repos as string[]),
+            file: link(PACKAGES_SOURCE_URL, PACKAGES_SOURCE_PATH),
+            link: admin,
+          }).flat(),
+        ),
       ];
     case "digest":
       return digestBlocks(x, admin);

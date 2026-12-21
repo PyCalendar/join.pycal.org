@@ -1,4 +1,4 @@
-import { BOTS, isOrgRepo, KINDS, type Kind } from "../config";
+import { BOTS, isOrgRepo, isSiteRepo, KINDS, type Kind } from "../config";
 import type { Env } from "../env";
 import {
   type Agreement,
@@ -34,7 +34,7 @@ import {
   type Repo,
 } from "./github-app";
 import { type Alert, alert, itemArgs, queueAlertsNow } from "./matrix";
-import { contributingGuides } from "./packages";
+import { packageListing } from "./packages";
 import { actingSubject, pidRead } from "./subjects";
 import { utcDay } from "./time";
 
@@ -634,6 +634,11 @@ export interface StoredRepo {
   /** 1 for a public repo, 0 once GitHub says it's private (plan 3.26, 4.4). */
   public: number;
   guide_url: string | null;
+  /**
+   * 1 when pycal.org's package data lists it, 0 when it doesn't, null before the first
+   * check and for the website repos (plan 3.27, 2.2).
+   */
+  in_packages: number | null;
   /** 1 when any kind closes items on it. */
   enforcing: number;
 }
@@ -641,7 +646,7 @@ export interface StoredRepo {
 /** Reads every stored repo with its status, which install handling keeps (plan 3.25, 3.4). */
 export function storedRepos(db: D1Database): D1PreparedStatement {
   return db.prepare(
-    `SELECT repo_id, full_name, installation_id, status, public, guide_url,
+    `SELECT repo_id, full_name, installation_id, status, public, guide_url, in_packages,
        EXISTS (SELECT 1 FROM gate_modes m WHERE m.repo_id = gate_repos.repo_id
          AND m.mode = 'enforce') AS enforcing
      FROM gate_repos ORDER BY full_name`,
@@ -869,15 +874,46 @@ function stopsGating({ action, repo }: RepoChange): boolean {
   );
 }
 
-/** Writes every guide pycal.org lists for `ids`, and clears those it no longer lists. */
-function guideStatement(db: D1Database, guides: Map<string, string>, ids: number[]) {
+/** What pycal.org's package data says about one checked repo (plan 3.27, 2.2). */
+interface PackageState {
+  id: number;
+  guide: string | null;
+  /** 1 listed, 0 not listed, null for a website repo. */
+  listed: number | null;
+}
+
+/** What `listing` says about each of `repos`; a website repo is never a package. */
+function packageStates(listing: Map<string, string | null>, repos: Repo[]): PackageState[] {
+  return repos.map((r) => {
+    const key = r.full_name.toLowerCase();
+    const guide = listing.get(key) ?? null;
+    if (isSiteRepo(r.full_name)) return { id: r.id, guide, listed: null };
+    return { id: r.id, guide, listed: listing.has(key) ? 1 : 0 };
+  });
+}
+
+/** Writes each checked repo's guide and whether pycal.org lists it, in one statement. */
+function packageStatement(db: D1Database, states: PackageState[]) {
   return db
     .prepare(
-      `UPDATE gate_repos SET guide_url = (SELECT json_extract(j.value, '$[1]') FROM json_each(?1) j
-         WHERE json_extract(j.value, '$[0]') = gate_repos.full_name)
-       WHERE repo_id IN (SELECT value FROM json_each(?2))`,
+      `UPDATE gate_repos
+       SET guide_url = (SELECT json_extract(j.value, '$[1]') FROM json_each(?1) j
+             WHERE json_extract(j.value, '$[0]') = gate_repos.repo_id),
+           in_packages = (SELECT json_extract(j.value, '$[2]') FROM json_each(?1) j
+             WHERE json_extract(j.value, '$[0]') = gate_repos.repo_id)
+       WHERE repo_id IN (SELECT json_extract(value, '$[0]') FROM json_each(?1))`,
     )
-    .bind(JSON.stringify([...guides]), JSON.stringify(ids));
+    .bind(JSON.stringify(states.map((p) => [p.id, p.guide, p.listed])));
+}
+
+/**
+ * The checked repos pycal.org stopped listing, or never did, that weren't already known
+ * as missing: each is reported once, and again only after it's listed and dropped.
+ */
+function newlyMissing(states: PackageState[], repos: Repo[], stored: StoredRepo[]): Repo[] {
+  return states
+    .filter((p) => p.listed === 0 && stored.find((r) => r.repo_id === p.id)?.in_packages !== 0)
+    .map((p) => repos.find((r) => r.id === p.id) as Repo);
 }
 
 /** Who reported a change: GitHub's event, or an admin's refresh. */
@@ -888,11 +924,12 @@ export type Reporter = typeof GITHUB_ACTOR | { githubId: number };
  * public repos of ORG added with every kind off, repos removed, suspended or made private
  * turned off (plan 3.19 d, 3.26, 4.1), each installation change with its alert (plan 3.23
  * a). An event that adds repos the gate doesn't register also queues a notice; a refresh
- * lists them every time, so it doesn't. When something is added, the contributing guides
- * are read from pycal.org, at most once, and written for the added repos; a failed read
- * leaves them as they were (plan 3.26, 4.2). `changes` is worked out from the stored
+ * lists them every time, so it doesn't. When something is added, pycal.org's package data
+ * is read, at most once, and each added repo's guide and listing are written; a failed
+ * read leaves them as they were (plan 3.26, 4.2). An added repo it doesn't list, and
+ * didn't list last time either, is reported once with an audit row (plan 3.27, 2.3). `changes` is worked out from the stored
  * repos, read in the same batch as the chain head. When nothing changes, `alongside`, the
- * guides and any notice are written on their own. Returns the alerts to send.
+ * listing and any notice are written on their own. Returns the alerts to send.
  */
 export async function recordInstallations(
   db: D1Database,
@@ -902,7 +939,7 @@ export async function recordInstallations(
   alongside: D1PreparedStatement[] = [],
 ): Promise<Alert[]> {
   const reads = [storedRepos(db), ...(by === GITHUB_ACTOR ? [] : [pidRead(db, by.githubId)])];
-  let guides: Promise<Map<string, string> | null> | undefined;
+  let listing: Promise<Map<string, string | null> | null> | undefined;
   return withAuditOrPlain(db, ts, reads, async ([storedResult, pidResult]) => {
     const stored = rowsOf<StoredRepo>(storedResult);
     const found = withPrivatized(changes(stored), stored);
@@ -937,18 +974,26 @@ export async function recordInstallations(
         },
       });
     }
-    const listed = found.filter(isAdd).flatMap((c) => (c.repos ?? []).filter(registrable));
-    if (listed.length > 0) guides ??= contributingGuides();
-    const read = listed.length > 0 ? await guides : null;
-    const guided = read
-      ? [
-          guideStatement(
-            db,
-            read,
-            listed.map((r) => r.id),
-          ),
-        ]
-      : [];
+    const listed = [
+      ...new Map(
+        found
+          .filter(isAdd)
+          .flatMap((c) => (c.repos ?? []).filter(registrable))
+          .map((r) => [r.id, r]),
+      ).values(),
+    ];
+    if (listed.length > 0) listing ??= packageListing();
+    const read = listed.length > 0 ? await listing : null;
+    const states = read ? packageStates(read, listed) : [];
+    const guided = states.length > 0 ? [packageStatement(db, states)] : [];
+    const missing = newlyMissing(states, listed, stored);
+    if (missing.length > 0) {
+      changed.push(alert("package_missing", { repos: missing.map((r) => r.full_name) }));
+      entries.push({
+        action: "gate.package_missing",
+        data: { repo_ids: missing.map((r) => r.id) },
+      });
+    }
     const alerts = [...changed, ...(by === GITHUB_ACTOR ? unknownRepos(found) : [])];
     const queued = queueAlertsNow(db, alerts, ts);
     if (entries.length === 0) {

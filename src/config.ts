@@ -70,7 +70,8 @@ const JOIN_REPO = `${ORG}/join.pycal.org`;
 /**
  * Repos whose collaborators the hourly checks watch even when PyCal Gate doesn't register
  * them, with PyCal Join's token, since write access to them is power over the rules
- * (plan 3.25, 3.1; 3.26, 4.3).
+ * (plan 3.25, 3.1; 3.26, 4.3). They're the website, not packages, so pycal.org's package
+ * data never lists them (plan 3.27).
  */
 export const SITE_REPOS: readonly string[] = [SITE_REPO, JOIN_REPO];
 
@@ -89,6 +90,15 @@ export const DOCS: Record<DocId, Doc> = {
  * (plan 3.26, 4.2). It's public, so it's read without a token.
  */
 export const PACKAGES_URL = `${PYCAL_ORIGIN}/packages.json`;
+
+/** Where pycal.org keeps its package data and the category ids it may use (plan 3.27, 2.6). */
+export const PACKAGES_SOURCE_PATH = "_data/packages.yml";
+export const CATEGORIES_SOURCE_PATH = "_data/categories.yml";
+
+/** Whether `fullName` is one of SITE_REPOS, whatever its case. */
+export function isSiteRepo(fullName: string): boolean {
+  return SITE_REPOS.some((r) => r.toLowerCase() === fullName.toLowerCase());
+}
 
 /** The Code of Conduct's section on how reports are handled and what can follow. */
 export const COC_ENFORCEMENT = `${DOCS.coc.link}#addressing-and-repairing-harm`;
@@ -135,6 +145,9 @@ export function isOrgRepo(fullName: string): boolean {
 export function repoUrl(fullName: string): string {
   return `${GITHUB_WEB}/${fullName}`;
 }
+
+/** pycal.org's package data on GitHub, on its default branch, for admins to edit. */
+export const PACKAGES_SOURCE_URL = `${repoUrl(SITE_REPO)}/blob/HEAD/${PACKAGES_SOURCE_PATH}`;
 
 /** Where GitHub shows an item of each kind. */
 const ITEM_PATHS = {

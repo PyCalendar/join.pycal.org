@@ -50,12 +50,22 @@ export const REPO_GUIDE = "https://icalendar.readthedocs.io/en/latest/contribute
 export const PACKAGES = `GET ${PACKAGES_URL}`;
 
 /**
- * pycal.org's package data as `/packages.json` will publish it (plan 3.26, 4.2): REPO
- * with a guide, a package without one, and entries the reader must ignore.
+ * pycal.org's package data as `/packages.json` publishes it (plan 3.26, 4.2): REPO with
+ * a guide, a package without one, and entries the reader must ignore.
  */
 export const packagesJson: Route = () =>
   Response.json([
-    { name: "icalendar", repo: REPO.full_name, contributing: REPO_GUIDE },
+    // Every field pycal.org publishes (F180), so the entry to paste can be checked against it.
+    {
+      name: "icalendar",
+      url: "https://icalendar.readthedocs.io/",
+      repo: REPO.full_name,
+      contributing: REPO_GUIDE,
+      badge: "stable",
+      badge_label: "Stable",
+      description: "Parses and writes iCalendar files.",
+      categories: ["lib"],
+    },
     { name: "calendaring-config", repo: `${ORG}/calendaring-config` },
     { name: "insecure", repo: OTHER_REPO.full_name, contributing: "http://example.org/guide" },
     { name: "malformed", repo: "not a repo", contributing: "https://example.org/guide" },

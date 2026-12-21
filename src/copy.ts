@@ -197,6 +197,8 @@ export const copy = {
     },
     installationUnknown:
       "PyCal Gate was installed on repos it doesn't register, because they're private or outside PyCalendar: {repos}.",
+    packageMissing:
+      "{repos}: registered with PyCal Gate, but not on pycal.org yet. The gate page has an entry to paste into {file}. {link}",
     ownersChanged:
       "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}",
     writeAccessChanged:
@@ -273,7 +275,18 @@ export const copy = {
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That isn't a mode PyCal Gate has.",
     private: "This repo is private, so the gate stays off.",
-    noGuide: "No contributing guide is listed on pycal.org for this repo.",
+    noGuide: "pycal.org lists this repo, but without a contributing guide.",
+    // What pycal.org's package data says about a repo, as of the last refresh (plan 3.27, 2.5).
+    notPackage: "This repo is part of the website, not a package, so pycal.org doesn't list it.",
+    packagesUnchecked:
+      "pycal.org's package list hasn't been checked for this repo yet. Refresh from GitHub to check it.",
+    notOnSite:
+      "pycal.org doesn't list this repo yet. Add this entry to {file}, fill in the description and categories, and refresh from GitHub once it's merged:",
+    // The placeholders in that entry, for a person to replace.
+    stub: {
+      description: "TODO: say what it does in a sentence or two.",
+      category: "TODO: an id from {file}",
+    },
   },
   // Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
   security: {

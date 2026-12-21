@@ -1,5 +1,13 @@
 import { type Context, Hono } from "hono";
-import { isKind, itemUrl, KINDS, PATHS } from "../../config";
+import {
+  isKind,
+  isSiteRepo,
+  itemUrl,
+  KINDS,
+  PACKAGES_SOURCE_PATH,
+  PACKAGES_SOURCE_URL,
+  PATHS,
+} from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
@@ -21,6 +29,7 @@ import {
 } from "../../lib/gate";
 import { canAct, clockAt, gateRepos } from "../../lib/github-app";
 import { alert, matrixConfig, queueAlertsNow, sendAlertsNow } from "../../lib/matrix";
+import { packageStub } from "../../lib/packages";
 import { writeAs } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
 import { AdminBanners, problemPage, titledPage } from "../../views/Layout";
@@ -93,6 +102,38 @@ function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
   return c.html(problemPage(copy.gate.title, PATHS.gate, message), status);
 }
 
+/**
+ * What pycal.org's package data says about an installed public repo, as of the last
+ * refresh (plan 3.27, 2.5), with an entry to paste when it isn't listed.
+ */
+function PackageLine({
+  repo,
+}: {
+  repo: { name: string; guide: string | null; inPackages: number | null };
+}) {
+  if (isSiteRepo(repo.name)) return <p>{copy.gate.notPackage}</p>;
+  if (repo.inPackages === null) return <p>{copy.gate.packagesUnchecked}</p>;
+  if (repo.inPackages === 0) {
+    return (
+      <>
+        <p>
+          {fillParts(copy.gate.notOnSite, {
+            file: <a href={PACKAGES_SOURCE_URL}>{PACKAGES_SOURCE_PATH}</a>,
+          })}
+        </p>
+        <pre>
+          <code>{packageStub(repo.name)}</code>
+        </pre>
+      </>
+    );
+  }
+  return (
+    <p>
+      {repo.guide === null ? copy.gate.noGuide : <a href={repo.guide}>{copy.projectsPage.guide}</a>}
+    </p>
+  );
+}
+
 gate.get(PATHS.gate, async (c) => {
   const now = Date.now();
   const today = utcDay(now);
@@ -115,6 +156,7 @@ gate.get(PATHS.gate, async (c) => {
     status: r.status,
     hidden: r.public === 0,
     guide: r.guide_url,
+    inPackages: r.in_packages,
   }));
   return c.html(
     titledPage(
@@ -135,13 +177,7 @@ gate.get(PATHS.gate, async (c) => {
               {repo.name} ({copy.gate.status[repo.status]})
             </h2>
             {repo.hidden && <p>{copy.gate.private}</p>}
-            <p>
-              {repo.guide === null ? (
-                copy.gate.noGuide
-              ) : (
-                <a href={repo.guide}>{copy.projectsPage.guide}</a>
-              )}
-            </p>
+            {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
             {KINDS.map((kind) => {
               const id = `mode-${repo.id}-${kind}`;
               const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
