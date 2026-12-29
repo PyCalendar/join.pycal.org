@@ -1,0 +1,7 @@
+# The home page, /.
+# How to change wording: content/README.md
+
+home:
+  title: Contribute to the Python Calendaring Ecosystem
+  headline: Agree to the PyCalendar rules to contribute to the Python Calendaring Ecosystem.
+  start: Get started

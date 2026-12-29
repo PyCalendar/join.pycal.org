@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
@@ -12,6 +13,8 @@ function appKey() {
 }
 
 export default defineConfig(async () => {
+  // The wording in content/, checked and built into src/generated/ (plan 3.33, C.2).
+  execFileSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit" });
   const migrations = await readD1Migrations("./migrations");
   // One key per App, so a test can tell if one App signs with the other's key.
   const join = appKey();

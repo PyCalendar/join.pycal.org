@@ -1,0 +1,6 @@
+# /contact.
+# How to change wording: content/README.md
+
+contact:
+  title: Contact
+  text: Write to {email}. That's the address for reports under the Code of Conduct, questions about these rules, requests about your data, and anything about an item PyCal Gate closed. Closed items are locked, so you can't reply there.

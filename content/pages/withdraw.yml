@@ -1,0 +1,8 @@
+# /status/withdraw, withdrawing an agreement.
+# How to change wording: content/README.md
+
+# Withdrawing an agreement, and deleting your data (plan 3.28).
+withdraw:
+  title: Withdraw my agreement
+  intro: If you withdraw, new issues, pull requests and discussions you open in repositories that close new items will be closed. What you've already opened stays as it is. We keep the record of what you agreed to. You can agree again at any time.
+  confirm: Withdraw my agreement

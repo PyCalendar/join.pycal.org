@@ -1,0 +1,9 @@
+# /thanks, after agreeing.
+# How to change wording: content/README.md
+
+# After agreeing (plan 3.26, 3.4).
+thanks:
+  title: Thank you
+  text: Thank you for agreeing to the PyCalendar rules. You can contribute to every PCE project.
+  guides: "Before you contribute to a project, read its contributing guide:"
+  reopen: "If you opened {item} and PyCal Gate closed it, it will reopen it within the hour. {status} shows when it has. Make sure it follows the rules you agreed to: a reopened item is held to them like a new one."

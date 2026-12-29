@@ -176,8 +176,9 @@ describe("the download explains itself", () => {
   });
 
   it("has a sentence for every action the code writes about a person", () => {
-    // copy.ts names the actions to explain them; every other file is where they're written.
-    const files = import.meta.glob<string>(["../src/**/*", "!../src/copy.ts"], {
+    // The wording names the actions to explain them; every other file is where they're
+    // written.
+    const files = import.meta.glob<string>(["../src/**/*", "!../src/generated/**"], {
       query: "?raw",
       import: "default",
       eager: true,

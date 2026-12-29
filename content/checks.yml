@@ -1,0 +1,18 @@
+# The wording rules, as data. Ask an owner before changing this file.
+# scripts/content-rules.mjs applies them to every text in content/.
+
+# The longest a button's label may be, in characters (plan 3.33, decision 15).
+buttonMaxChars: 32
+
+# Words that say little and sound like marketing (plan 3, section 6). "unlock" isn't here:
+# the site uses it literally, for unlocking a conversation on GitHub.
+bannedWords:
+  - seamless
+  - journey
+  - empower
+  - delve
+  - leverage
+  - thrilled
+
+# Texts allowed to break one rule, and why. Rules: digit, member-wording, banned-word, em-dash.
+exceptions: []

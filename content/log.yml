@@ -1,0 +1,57 @@
+# One sentence for each log entry a person can see about themselves. The owners approve changes.
+# How to change wording: content/README.md
+
+# One sentence for each log entry that can be about a person (plan 3.29, Section 3).
+log:
+  signed: You agreed to the {doc}, version {version}.
+  joinedFirst: You finished agreeing to the rules. From then on you could contribute.
+  joinedAgain: You agreed to the rules again. From then on you could contribute again.
+  renewed: You agreed to the new versions in time, so you could keep contributing.
+  left: You withdrew your agreement.
+  resignRequired: "The rules changed: {docs}. You had until {date} to agree to the new versions."
+  docVersion: the {doc}, version {version}
+  grace: The date to agree to the new versions passed. You could keep contributing until {date}.
+  removedLapsed: You hadn't agreed to the new versions in time, so repositories that close new items would close new ones from you.
+  removedOther: Your agreement ended.
+  exportedSelf: You downloaded your data.
+  exportedForYou: An admin downloaded your data, to answer a request you sent by email.
+  exportedByYou: You downloaded someone's data, to answer a request by email.
+  erasedByYou: You deleted someone's data, at their request.
+  publishedFirst: You published the first version of the {doc}.
+  publishedMaterial: You published version {version} of the {doc}. Everyone who had agreed had to agree to it again.
+  publishedMinor: You published version {version} of the {doc}, a small fix nobody had to agree to again.
+  modeChanged: You changed what {repo} does with new {kind} from “{from}” to “{to}”.
+  opRetried: You asked PyCal Gate to try again to close an item it couldn't close.
+  reopenQueued: You asked PyCal Gate to reopen {item}, by agreeing through the link in its comment.
+  reopenChanged: You turned reopening after agreeing {state} for {repo}.
+  reopenStates:
+    on: on
+    off: off
+  repoChanged: When you refreshed from GitHub, PyCal Gate found that {repo} had been {action}.
+  repoActions:
+    privatized: made private
+    publicized: made public
+    renamed: renamed
+    transferred: moved
+    deleted: deleted
+  installationChanged: When you refreshed from GitHub, PyCal Gate found it had been {action} on {repos}.
+  packageMissing: When you refreshed from GitHub, PyCal Gate found that pycal.org doesn't list {repos} yet.
+  matrixTest: You sent a test notice to the maintainers' alert room.
+  baselineAccepted: "You accepted who can write to {repo} as expected: {writers} accounts."
+  roomFixed: You marked the alert room's settings as fixed.
+  claimedByYou: You said that the code {pid} was yours, from before you deleted your data.
+  removedConduct: Your agreement ended because of a suspension or ban under the Code of Conduct.
+  removedRevoked: An admin ended your agreement.
+  banProposedAbout: An admin proposed a {level} under the rule on {rule}, about conduct on {date}. It needed a second admin to confirm it within {days} days.
+  banProposedByYou: You proposed a {level} under the rule on {rule}, in case {case}.
+  banConfirmedAbout: A second admin confirmed it. {ends} You could appeal until {date}.
+  banConfirmedByYou: You confirmed the suspension or ban in case {case}.
+  banEnds: It ends on {date}.
+  banNoEnd: It has no end date.
+  appealReceivedByYou: You recorded an appeal in case {case}.
+  appealDecidedByYou: "You decided the appeal in case {case}: {outcome}."
+  rekeyedByYou: You moved the record in case {case} to a new key.
+  unknownDoc: a document ({doc})
+  unknownRepo: a repository that's no longer registered
+  unknownAbout: Something was recorded about you that this page can't describe yet ({code}). The download has the details.
+  unknownBy: You did something this page can't describe yet ({code}). The download has the details.

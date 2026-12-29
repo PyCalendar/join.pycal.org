@@ -1,0 +1,7 @@
+# The names of the documents people agree to.
+# How to change wording: content/README.md
+
+docNames:
+  coc: Code of Conduct
+  ai-policy: AI Policy
+  contributor-terms: Contributor terms

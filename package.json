@@ -9,7 +9,10 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node scripts/build.mjs && tsc --noEmit",
+    "build:content": "node scripts/build.mjs",
+    "check:content": "node scripts/build.mjs --check",
+    "content:contract": "node scripts/build.mjs --contract",
     "lint": "biome check .",
     "format": "biome check --write .",
     "check": "npm run lint && npm run typecheck && npm test"
@@ -20,7 +23,8 @@
     "@cloudflare/workers-types": "5.20261217.1",
     "typescript": "7.1.2",
     "vitest": "5.1.2",
-    "wrangler": "4.176.0"
+    "wrangler": "4.176.0",
+    "yaml": "2.9.1"
   },
   "dependencies": {
     "hono": "5.0.3"

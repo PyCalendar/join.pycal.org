@@ -1,0 +1,7 @@
+# The kinds of item, as headings.
+# How to change wording: content/README.md
+
+kinds:
+  issue: Issues
+  pr: Pull requests
+  discussion: Discussions

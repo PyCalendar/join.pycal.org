@@ -1,0 +1,11 @@
+# Wording used on every page.
+# How to change wording: content/README.md
+
+site: join.pycal.org
+footer:
+  rules: Rules
+  projects: Projects
+  contact: Contact
+  privacy: Privacy
+problem: There is a problem
+notFound: Not found

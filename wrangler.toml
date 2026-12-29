@@ -13,6 +13,13 @@ routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 # No [vars] here: the deploy passes them with --var (see src/env.ts), and wrangler dev
 # reads them from .dev.vars.
 
+# Builds the wording in content/ into src/generated/ before dev and deploy (plan 3.33, C.2).
+# It writes into src/, so `wrangler dev` watches the wording and the script, not src/:
+# the build's own writes would otherwise start it again.
+[build]
+command = "node scripts/build.mjs"
+watch_dir = ["content", "scripts"]
+
 # Served before the Worker runs, so static files never cost a D1 or GitHub call.
 [assets]
 directory = "public"

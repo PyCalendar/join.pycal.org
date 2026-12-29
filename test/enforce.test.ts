@@ -151,7 +151,7 @@ function closes(numbers = [7], routes: Record<string, Route> = {}): Record<strin
 /** The comment a closed item of `kind` gets, written out from the copy (plan 3.22, 2.5). */
 function expectedComment(kind: Kind, variant: Variant) {
   const t = copy.gateComment;
-  const lead = fillText(t[variant], {
+  const lead = fillText(t[variant] as string, {
     login: AUTHOR.login,
     kind: t.kinds[kind],
     link: ORIGIN,

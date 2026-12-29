@@ -17,6 +17,7 @@ import {
   alert,
   alertEvent,
   blocksHtml,
+  DIGEST_COUNTS,
   isAllowed,
   itemArgs,
   KEPT_UNTIL_SENT,
@@ -117,6 +118,39 @@ describe("what an alert may carry", () => {
   ];
   it.each(ok)("lets %s carry its arguments", (template, args) => {
     expect(isAllowed(template, args)).toBe(true);
+  });
+
+  // Every template, with one repo and with several, so a placeholder the code stopped
+  // filling in shows here (plan 3.33, C.3): alerts aren't pages, so the page test misses them.
+  const every: Record<Alert["template"], Record<string, unknown>> = {
+    close_failed: CLOSE_FAILED_ARGS,
+    installation_lost: { action: "suspend", count: 2, repos: [REPO.full_name] },
+    installation_added: {
+      action: "created",
+      count: 2,
+      repos: [REPO.full_name, OTHER_REPO.full_name],
+    },
+    installation_unknown: { repos: ["someone/elsewhere"] },
+    package_missing: { repos: [REPO.full_name, OTHER_REPO.full_name] },
+    repo_lost: { repo: REPO.full_name, action: "privatized" },
+    override: ISSUE_ARGS,
+    digest: {
+      day: "2026-12-03",
+      gate: [[REPO.full_name, "issue", "closed", 2]],
+      ...Object.fromEntries(DIGEST_COUNTS.map((name) => [name, 1])),
+    },
+    owners_changed: { unexpected: 1, missing: 1 },
+    write_access_changed: { repo: SITE_REPO, before: 2, after: 1 },
+    invitations_changed: { owners: 1, others: 1 },
+    ban_proposed: {},
+    ban_confirmed: {},
+    ban_changed: { outcome: "lifted" },
+    test: {},
+  };
+  it.each(Object.entries(every))("fills in every placeholder of %s", (template, args) => {
+    const event = alertEvent(alert(template as Alert["template"], args), ORIGIN);
+    expect(event.body).not.toMatch(/\{[a-z-]+\}/);
+    expect(event.formatted_body).not.toMatch(/\{[a-z-]+\}/);
   });
 
   const refused: [string, Alert["template"], Record<string, unknown>][] = [
@@ -231,8 +265,9 @@ describe("how alerts read", () => {
   });
 
   it("leaves a placeholder with no value showing, so a gap is never silent", () => {
-    expect(fillText("{a} and {b}", { a: 1 })).toBe("1 and {b}");
-    expect(fillParts("{a} and {constructor}", { a: null })).toEqual([
+    // Texts typed as plain strings, as the build can't check a fill against these.
+    expect(fillText("{a} and {b}" as string, { a: 1 })).toBe("1 and {b}");
+    expect(fillParts("{a} and {constructor}" as string, { a: null })).toEqual([
       "",
       "{a}",
       " and ",

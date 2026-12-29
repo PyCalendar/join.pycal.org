@@ -1,0 +1,52 @@
+# /status/data, a person's data in plain words.
+# How to change wording: content/README.md
+
+# A person's data in plain words (plan 3.29). Steve rewrites these in the docs pass.
+data:
+  title: Your data
+  intro: This is everything join.pycal.org keeps about you, in plain words. The download below has the same data in a file that computer programs can read.
+  accountTitle: Your GitHub account
+  account: Your GitHub account's ID number is {id}. GitHub gives every account one, and it stays the same if you change your username.
+  accountKept: We've kept it with your agreement since {date}.
+  accountSessionOnly: We keep it only with your sign-ins below, because you haven't agreed to the rules.
+  agreementTitle: Your agreement
+  since: This has been so since {date}.
+  signedTitle: What you agreed to
+  signedLine: "{doc}, version {version}: you agreed on {date}."
+  retired: This document is no longer part of the rules.
+  retiredBanner: This document is no longer part of the rules. It stays here because people agreed to it.
+  method: Each time, you agreed by ticking a box next to the document's text on join.pycal.org.
+  sessionsTitle: Your sign-ins
+  session: Signed in on {date}. This sign-in ends on {end}.
+  thisSession: This is the sign-in you're using now.
+  sessionsKept: We delete each sign-in when you sign out, and after {hours} hours at most.
+  noSessions: None.
+  closesTitle: Items PyCal Gate is closing
+  closeQueued: "{item}: PyCal Gate is closing it, because you hadn't agreed to the rules when you opened it."
+  closeFailed: "{item}: PyCal Gate couldn't close it."
+  closeCancelled: "{item}: PyCal Gate won't close it after all, because {reason}."
+  item: "{kind} {number} in {repo}"
+  itemKinds:
+    issue: Issue
+    pr: Pull request
+    discussion: Discussion
+  cancelReasons:
+    overridden: a maintainer reopened it
+    agreed: you agreed to the rules
+    not-enforced: the repository stopped closing new items
+  closesKept: To do this, PyCal Gate keeps your GitHub username, {login}, with each item, for up to {days} days.
+  reopensTitle: Items you asked PyCal Gate to reopen
+  reopensKept: We keep which item it was for up to {days} days.
+  logTitle: What happened
+  logIntro: join.pycal.org keeps a log of what happens, so it can be checked later. Entries can't be changed or removed. The log doesn't name you. It uses a random code, and only the record of your GitHub account's ID number links that code to you. Deleting your data deletes that link. Your code is {pid}.
+  logEntry: "{date}: {says}"
+  noLog: Nothing yet.
+  logLimited: You've looked at this page many times today, so the log is hidden until tomorrow. The download still has it.
+  adminTitle: Things you did as an admin
+  adminIntro: These entries record what you did on the admin pages. They name you by your code, so they're part of your data.
+  adminMore: The download has {count} earlier entries.
+  adminKept: If you delete your data, we keep the link between your GitHub account's ID number and your code until {years} years after the last of these.
+  keptTitle: Codes you used as an admin
+  keptIntro: You deleted your data after using the admin pages. We keep the link between your GitHub account's ID number and these codes, so we can show which admin did what. We delete each link on the date shown.
+  keptLine: "{pid}: kept until {date}."
+  downloadTitle: Download or delete

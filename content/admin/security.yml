@@ -1,0 +1,39 @@
+# Admin: /admin/security.
+# How to change wording: content/README.md
+
+# Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
+security:
+  title: Security
+  intro: Every hour, the checks compare the org's owners with the expected list, and who can write to one watched repo, directly or through a team, with the baseline accepted here. Every day they also check pending invitations and the alert room. Changes to owners, write access and owner invitations ping the room. Changes to the room only show here.
+  unset: "Security checks aren't fully set up: {names}. Those checks are skipped."
+  malformed: "Security settings that aren't valid: {names}. List numeric GitHub ids, comma separated. Those checks are skipped."
+  roomDrift: "The alert room's settings changed, since {date}: {flags}."
+  roomFlags:
+    join_rule: who can join
+    history: who can read its history
+    encryption: encryption is on
+    power: the bot can't ping the room
+    people: who is in it
+  markFixed: Mark fixed
+  reposTitle: Watched repos
+  notDaily: The checks watch {count} repos and take one each hour, so some aren't checked every day.
+  baseline: "{repo}: {writers} can write, as last accepted."
+  noBaseline: "{repo}: no baseline yet. The next check of it records one."
+  run: Run checks now
+  runIntro: These are GitHub's and the room's answers right now. Nothing here is stored unless you accept a baseline.
+  ownersTitle: Owners
+  unexpectedOwner: "{login}: not expected"
+  missing: "Expected owners GitHub doesn't list: {count}"
+  writers: "{repo}: who can write"
+  writer: "{login}, {role}"
+  matches: This matches the accepted baseline.
+  differs: This differs from the accepted baseline.
+  accept: Accept as expected
+  invitationsTitle: Invitations
+  invitations: "Pending invitations: {owners} would make an owner, {others} other."
+  roomTitle: Alert room
+  roomOk: As it should be.
+  roomFailed: The room didn't answer.
+  githubFailed: GitHub didn't answer.
+  skipped: Skipped, because it isn't set up.
+  moved: Who can write to this repo changed after you ran the checks. Run them again.

@@ -1,0 +1,34 @@
+# /rules.
+# How to change wording: content/README.md
+
+rules:
+  title: The rules
+  whoTitle: Who agrees
+  who: "Everyone who opens issues, pull requests or discussions in a PyCalendar project agrees to the same rules, maintainers included:"
+  changeTitle: When the rules change
+  change: When a document changes in a way that matters, everyone who agreed to an earlier version has {resign} days to agree to the new one, and {grace} more days after that. Until then, nothing changes for them. Small fixes don't need a new agreement.
+  reposTitle: Repositories
+  repos: "{projects} lists each repository and whether it closes new items from people who haven't agreed."
+  reposLink: The projects page
+  closingTitle: Once a repository closes new items
+  closing: "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. Some repositories reopen them once their author agrees: the comment says so and has the link to use. A reopened item is held to the rules like a new one. Elsewhere they stay closed: after agreeing, open a new one. A maintainer who reopens one by hand also has to unlock it."
+  comments: Anyone can comment on existing issues, pull requests and discussions.
+  botsTitle: Bots
+  bots: "These bots can open items without agreeing:"
+  botsRepo: "In {repo}, also:"
+  otherBots: Other bots and AI agents, including Copilot, are treated like anyone who hasn't agreed. A maintainer can reopen an item if they want it reviewed.
+  brokenTitle: When rules are broken
+  broken: Reports go to {email}. The {coc} describes how reports are handled and the possible consequences, from a warning to a permanent ban.
+  starts: "Rules apply from these dates:"
+  clauses:
+    coc.*: The Code of Conduct
+    coc.other.5-ai-policy: The Code of Conduct's rule on following the AI Policy
+    ai-policy.*: The AI Policy
+  clause: "{rule}: from {date}"
+  # Plan 3.31: the Code of Conduct gains its appeals section first.
+  appeal: You can appeal a decision about you under the Code of Conduct within {days} days, by writing to {email}, as its {appeals} section says.
+  appealsLink: Appeals
+  bans: If the Code of Conduct's moderators suspend or ban an account, PyCal Gate closes new issues, pull requests and discussions from it in repositories that close new items, and it can't agree to the rules until the suspension ends. A suspension or ban takes effect here only once two admins have recorded it.
+  keepTitle: What we keep
+  keep: The {privacy} says what we keep, why, and for how long.
+  privacyLink: privacy policy

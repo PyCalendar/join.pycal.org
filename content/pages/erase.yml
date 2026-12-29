@@ -1,0 +1,13 @@
+# /status/erase and /erased, deleting a person's data.
+# How to change wording: content/README.md
+
+erase:
+  title: Delete my data
+  intro: This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.
+  banNote: If this account is suspended or banned under the Code of Conduct, deleting your data doesn't end that. We keep a keyed fingerprint of your GitHub account's ID number until it ends.
+  confirmLabel: I understand that this can't be undone.
+  confirm: Delete my data
+  unconfirmed: Tick the box to confirm.
+  doneTitle: Your data is deleted
+  done: We deleted your data from join.pycal.org and signed you out. You can agree to the rules again at any time.
+  doneKept: You had used the admin pages, so we kept the link between your GitHub account's ID number and your old code, for {years} years after the last thing you did there. If you disagree, write to team@pycal.org. You can also complain to a data protection authority, as our privacy policy explains.

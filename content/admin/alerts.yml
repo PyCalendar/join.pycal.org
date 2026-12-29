@@ -1,0 +1,56 @@
+# Admin: what the alert bot posts in the maintainers' room.
+# How to change wording: content/README.md
+
+# Admin-only: what the alert bot posts in the maintainers' room (plan 3.23), and the admin
+# pages' notes about it.
+alerts:
+  closeFailed: PyCal Gate couldn't close {item} after {attempts} tries. {link}
+  override: A maintainer reopened {item}, which PyCal Gate had closed.
+  # Alerts that name repos: the line before them, then the repos (inline when there's one,
+  # a bullet list when there are more), then the line after them.
+  installationLost:
+    lead: "PyCal Gate was {action}, so the gate is off on these repos ({count}):"
+    after: "{link}"
+  installationAdded:
+    lead: "PyCal Gate was {action} on these repos ({count}):"
+    after: It's off for their issues, pull requests and discussions until you turn it on. {link}
+  repoLost: "{repo} was {action}, so PyCal Gate stopped closing items there. {link}"
+  # What happened to a repo that was closing items, for repoLost.
+  repoActions:
+    privatized: made private
+    deleted: deleted
+    transferred: moved out of PyCalendar
+  installationUnknown:
+    lead: "PyCal Gate was installed on repos it doesn't register, because they're private or outside PyCalendar:"
+    after: ""
+  packageMissing:
+    lead: "Registered with PyCal Gate, but not on pycal.org yet:"
+    after: The gate page has an entry to paste into {file}. {link}
+  ownersChanged: "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}"
+  writeAccessChanged: "Who can write to {repo} changed: {before} could when it was last accepted, {after} can now. {link}"
+  invitationsChanged: "Pending invitations to the PyCalendar org changed: {owners} would make an owner, {others} other. {link}"
+  test: A test notice from join.pycal.org.
+  banProposed: A suspension or ban was proposed. A second admin needs to confirm it within {days} days, or it lapses. {link}
+  banConfirmed: A suspension or ban was confirmed. An owner may block the account on GitHub, by hand, for the same time. {link}
+  banReduced: A suspension or ban was reduced. Change the account's block on GitHub by hand, if it has one. {link}
+  banLifted: A suspension or ban was lifted. Lift the account's block on GitHub by hand, if it has one. {link}
+  actions:
+    created: installed
+    added: installed
+    unsuspend: unsuspended
+    suspend: suspended
+    deleted: removed
+    removed: removed
+  digest:
+    title: Daily summary from join.pycal.org for {date} (UTC)
+    # Counts use the gate page's outcome names, and this for overrides.
+    gate: "PyCal Gate yesterday:"
+    nothingNew: nothing new.
+    overridden: Reopened by a maintainer
+    agreements: "Agreements to renew: {resign} in their window, {grace} in grace. Lapsed in the last day: {lapsed}."
+    ops: "Closes that failed in the last day: {failed}. Waiting to be sent: {queued}."
+    honeypot: "Bot traps on the agree form yesterday: {hits}."
+    bans: "Suspensions and bans: {proposals} waiting for a second admin, {appeals} appeals waiting, {ending} ending within a week."
+  unset: Matrix isn't set up, so alerts aren't sent.
+  broken: Matrix alerts have been failing since {date}. Give the bot a new token, then send a test notice.
+  testButton: Send a test notice

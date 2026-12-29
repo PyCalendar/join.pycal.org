@@ -1,0 +1,22 @@
+# Admin pages: what they share.
+# How to change wording: content/README.md
+
+# Admin-only pages.
+admin:
+  title: Agreements
+  notAgreed: Admins agree to the current rules like everyone else.
+  githubFailed: GitHub didn't answer. Please try again in a minute.
+  emailHidden: Cloudflare is hiding the email addresses in this source, so it can't be published. Turn off Email Address Obfuscation for pycal.org in Cloudflare, then check the source again.
+  intro: Each document is published from its source. Check a source to see its text as it is now, then publish it as a new version.
+  notPublished: Not published yet
+  check: Check the source
+  source: "Source: {repo} at commit {commit}, committed {date}"
+  compare: See what changed on GitHub
+  unchanged: This is the same text as version {version}, so there's nothing to publish.
+  moved: The source changed after you checked it. This is its text now.
+  readingTime: About {minutes} min to read.
+  kind: What kind of change is this?
+  minor: "Minor: people who agreed to an earlier version don't need to agree again"
+  material: "Material: everyone agrees to this version again"
+  materialMoves: Publishing it as material starts the window to agree again for {count} of the people who have agreed.
+  publish: Publish version {version}

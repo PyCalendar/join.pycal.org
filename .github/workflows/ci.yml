@@ -20,6 +20,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # The wording first: a problem in content/ shows on the changed line of the pull request.
+      - run: npm run check:content
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -62,6 +64,9 @@ jobs:
           for name in CLOUDFLARE_API_TOKEN PUBLIC_ORIGIN SIGN_IN_CLIENT_ID JOIN_APP_CLIENT_ID JOIN_INSTALLATION_ID GATE_APP_CLIENT_ID MATRIX_HOMESERVER MATRIX_BOT_USER; do
             if [ -z "${!name}" ]; then echo "::error::$name is not set"; exit 1; fi
           done
+      # The wording, built here without the token, so the deploy step runs no dependency
+      # code while it holds it (scripts/build.mjs sees CONTENT_BUILT and stops).
+      - run: npm run build:content
       # A failing migration fails this step, so the new code never deploys.
       - name: Apply database migrations
         env:
@@ -70,6 +75,7 @@ jobs:
       - name: Deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CONTENT_BUILT: "1"
         run: >-
           npx wrangler deploy
           --var "PUBLIC_ORIGIN:$PUBLIC_ORIGIN"

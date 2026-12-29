@@ -1,0 +1,64 @@
+# Admin: /admin/gate.
+# How to change wording: content/README.md
+
+# Admin-only: the gate's page.
+gate:
+  title: Gate
+  intro: PyCal Gate watches new issues, pull requests and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment.
+  none: PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.
+  notInstalled: PyCal Gate isn't installed on the PyCalendar organization.
+  refresh: Refresh from GitHub
+  installationChanged: PyCal Gate was removed or suspended on some repos, so they're off. Once it's back, set their modes again.
+  status:
+    installed: installed
+    suspended: suspended
+    removed: removed
+  modes:
+    off: Off
+    observe: Observe
+    enforce: Enforce
+  since: Enforcing since {date}
+  save: Save
+  outcomes:
+    compliant: Let through
+    observed: Would close
+    closed: Closed
+    missed_caught: Closed by the hourly check
+    skipped_transfer: Transferred, skipped
+    reopened_on_join: Reopened after agreeing
+    reopen_skipped: Not reopened
+  overridden: "Reopened by a maintainer in the last {days} days: {count}"
+  opsTitle: Closing on GitHub
+  queued: "Waiting to be sent: {count}. The oldest is due {date}."
+  noneQueued: Nothing is waiting to be sent.
+  failedTitle: Failed
+  failedRecently: Some closes failed in the last day. Check them below.
+  failed: "{item}: {attempts} tries, the last error was {error}"
+  retry: Retry now
+  cancelledTitle: Cancelled
+  cancelled: "{item}: cancelled because {reason}"
+  cancelReasons:
+    overridden: a maintainer reopened it
+    agreed: the author agreed to the rules
+    not-enforced: the repo stopped enforcing
+  noneFailed: None.
+  enforceRefused: Approve PyCal Gate's write permissions first.
+  # Reopen-on-join for one repo (plan 3.32, 3).
+  reopenOn: When someone agrees through the link in a closing comment, PyCal Gate reopens the item they opened.
+  reopenOff: Items PyCal Gate closes here stay closed after their author agrees.
+  reopenTurnOn: Reopen closed items when their author agrees
+  reopenTurnOff: Stop reopening closed items
+  reopenRefused: PyCal Gate can't write to this repository.
+  count: "{outcome}: {today} today, {week} in the last {days} days"
+  deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes."
+  modeRefused: That isn't a mode PyCal Gate has.
+  private: This repo is private, so the gate stays off.
+  noGuide: pycal.org lists this repo, but without a contributing guide.
+  # What pycal.org's package data says about a repo, as of the last refresh (plan 3.27, 2.5).
+  notPackage: This repo is part of the website, not a package, so pycal.org doesn't list it.
+  packagesUnchecked: pycal.org's package list hasn't been checked for this repo yet. Refresh from GitHub to check it.
+  notOnSite: "pycal.org doesn't list this repo yet. Add this entry to {file}, fill in the description and categories, and refresh from GitHub once it's merged:"
+  # The placeholders in that entry, for a person to replace.
+  stub:
+    description: "TODO: say what it does in a sentence or two."
+    category: "TODO: an id from {file}"

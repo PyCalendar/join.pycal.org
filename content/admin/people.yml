@@ -1,0 +1,24 @@
+# Admin: /admin/people.
+# How to change wording: content/README.md
+
+# Admin-only: data requests that come by email (plan 3.28, 2.4.7).
+people:
+  title: People
+  intro: For data requests that come by email, from people who can't sign in to download or delete their data themselves. Look someone up by their GitHub account's ID number, or by their pid to delete again after a restore.
+  lookup: GitHub account ID number or pid
+  find: Find
+  invalid: Enter a GitHub account ID number or a pid.
+  none: join.pycal.org keeps nothing about this person.
+  found: "join.pycal.org keeps data about this person. Their agreement is stored as: {state}."
+  noState: none
+  exportData: Download their data
+  confirmLabel: I've checked this request and understand that this can't be undone.
+  erase: Delete their data
+  erased: Their data is deleted.
+  page: Download their data as a page
+  kept: join.pycal.org keeps only the link to codes this person used as an admin, until {date}.
+  erasedKept: Their data is deleted. They had used the admin pages, so the link between their GitHub account's ID number and their old code is kept until {date}. Tell them so in your reply, and that they can object.
+  claimLabel: A code you used before you deleted your data
+  claim: This code was mine
+  claimed: join.pycal.org links that code to your GitHub account again, until {date}.
+  claimRefused: That code can't be claimed. It still belongs to someone, is already linked, has no admin entries, or was deleted too recently.

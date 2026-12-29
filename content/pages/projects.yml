@@ -1,0 +1,9 @@
+# /projects.
+# How to change wording: content/README.md
+
+projectsPage:
+  title: Projects
+  guide: Contributing guide
+  ours: PyCalendar project
+  outside: Outside project
+  reopens: Reopens a closed item once its author agrees to the rules.
