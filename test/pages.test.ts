@@ -225,7 +225,7 @@ describe("public pages about the rules", () => {
       closingDays: 16,
       backupDays: 7,
       adminLinkYears: 3,
-      banAppealDays: 30,
+      banAppealDays: 7,
     });
   });
 

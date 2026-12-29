@@ -80,7 +80,7 @@
   "bans.activePermanent": ["date", "who"],
   "bans.activeUntil": ["date", "end", "who"],
   "bans.another": [],
-  "bans.appealAnyTime": [],
+  "bans.appealClosed": ["date"],
   "bans.appealDecided": ["outcome"],
   "bans.appealOpen": ["date"],
   "bans.appealReceive": [],

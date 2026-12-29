@@ -209,14 +209,14 @@ function AppealPart({ ban, now }: { ban: BanRow; now: string }) {
       </>
     );
   }
-  if (!appealable(ban, now)) return decidedLine || null;
+  // One appeal for each suspension or ban (owner, 2026-12-29).
+  if (ban.appeal_received_at !== null) return decidedLine || null;
   return (
     <>
-      {decidedLine}
       <p>
-        {ban.expires_at === null
-          ? t.appealAnyTime
-          : fillParts(t.appealOpen, { date: utcDateTime(ban.appeal_until) })}
+        {fillParts(ban.appeal_until > now ? t.appealOpen : t.appealClosed, {
+          date: utcDateTime(ban.appeal_until),
+        })}
       </p>
       <form method="post" action={`${PATHS.bans}/appeal`}>
         <Hidden fields={{ mac: ban.id_mac, step: "received" }} />
@@ -253,28 +253,6 @@ function OutcomeForm({
       <Submit>{t.decide}</Submit>
     </form>
   );
-}
-
-/** The UTC calendar quarter `iso` falls in, as one number. */
-function quarterOf(iso: string): number {
-  const d = new Date(iso);
-  return d.getUTCFullYear() * 4 + Math.floor(d.getUTCMonth() / 3);
-}
-
-/**
- * Whether an appeal can be recorded for `ban` now (owner, 2026-12-28). A permanent ban
- * has no scheduled review, so it can be appealed at any time once an earlier appeal is
- * decided, but at most once per UTC calendar quarter. A suspension can be appealed once,
- * within its window.
- */
-function appealable(ban: BanRow, now: string): boolean {
-  const last = ban.appeal_received_at;
-  if (ban.expires_at === null) {
-    if (banState(ban, now) !== "active") return false;
-    if (last === null) return true;
-    return ban.appeal_outcome !== null && quarterOf(last) < quarterOf(now);
-  }
-  return last === null && ban.appeal_until > now;
 }
 
 bans.get(PATHS.bans, async (c) => {
@@ -598,17 +576,14 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
           ? queueAlertsNow(db, [alert("ban_changed", { outcome: o })], ts)
           : [];
       if (step === "received") {
-        if (!appealable(ban, ts)) return { result: t.refused.gone };
+        // After the window too: an email that arrived in time may be recorded late.
+        if (ban.appeal_received_at !== null) return { result: t.refused.gone };
         return {
           result: null,
           change: {
             statements: [
               ...acting.statements,
-              db
-                .prepare(
-                  "UPDATE bans SET appeal_received_at = ?, appeal_outcome = NULL WHERE id_mac = ?",
-                )
-                .bind(ts, mac),
+              db.prepare("UPDATE bans SET appeal_received_at = ? WHERE id_mac = ?").bind(ts, mac),
             ],
             entries: [
               {

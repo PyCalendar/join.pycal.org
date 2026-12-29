@@ -44,7 +44,7 @@ status:
   reopenFailed: We couldn't reopen {item}. You're welcome to open a new one, or write to {email}.
   # A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
   suspended: This account is suspended under the Code of Conduct until {date}. Until then it can't agree to the rules, and repositories that close new items close new ones from it.
-  banned: This account is banned under the Code of Conduct. It can't agree to the rules, and repositories that close new items close new ones from it. It can be appealed at any time, once per calendar quarter.
+  banned: This account is banned under the Code of Conduct. It can't agree to the rules, and repositories that close new items close new ones from it.
   proposed: An admin has proposed a suspension or ban of this account under the Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then nothing changes.
   banEnded: A suspension or ban of this account under the Code of Conduct is over.
   banRule: "The rule: {rule}. The conduct was on {date}. Reference: {case}."

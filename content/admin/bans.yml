@@ -17,10 +17,10 @@ bans:
   row: "{case}: a {level} under the rule on {rule}, for conduct on {date}."
   proposedBy: Proposed by {who} on {date}. It lapses on {lapses} unless a second admin confirms it.
   activeUntil: Confirmed by {who} on {date}. In force until {end}.
-  activePermanent: Confirmed by {who} on {date}. Permanent, until an appeal changes it.
-  appealAnyTime: A permanent ban can be appealed at any time, once per calendar quarter.
+  activePermanent: Confirmed by {who} on {date}. Permanent.
   ended: Over. It's kept until the appeal window closes on {date}.
   appealOpen: Appeals are open until {date}.
+  appealClosed: The time to appeal ended on {date}. Record an appeal only if its email arrived by then.
   appealReceived: An appeal was received on {date} and waits for a decision.
   appealDecided: "The appeal was decided: {outcome}."
   you: you

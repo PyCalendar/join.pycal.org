@@ -5,6 +5,7 @@ import { PATHS } from "../src/config";
 import { copy } from "../src/copy";
 import { macWith, pepperId, purgeBansStatement } from "../src/lib/bans";
 import { alert } from "../src/lib/matrix";
+import { KEPT } from "../src/lib/privacy";
 import { DAY_MS } from "../src/lib/time";
 import { CONFIRM_ERASE } from "../src/routes/self-service";
 import { AUTHOR, deliver, newItem, watch } from "./gate-fixtures";
@@ -201,33 +202,37 @@ describe("proposing and confirming", () => {
     expect(await membership()).toMatchObject({ state: "removed", removed_reason: "conduct" });
   });
 
-  it("takes one appeal of a permanent ban per calendar quarter", async () => {
+  it("takes one appeal of a permanent ban, and never a second", async () => {
     const { first, second } = await setUp();
     await propose(
       first,
       PROPOSAL.map(([k, v]) => [k, k === "level" ? "4" : k === "days" ? "" : v]),
     );
     await confirm(second);
+    const [ban] = await rows();
+    const window = Date.parse(String(ban?.appeal_until)) - Date.parse(String(ban?.confirmed_at));
+    expect(window).toBe(KEPT.banAppealDays * DAY_MS);
     const m = await mac();
     const appeal = (form: [string, string][]) =>
       post(`${PATHS.bans}/appeal`, [["mac", m], ...form], first);
+    // An email that arrived in time can still be recorded after the window.
+    await env.DB.prepare("UPDATE bans SET appeal_until = ?")
+      .bind(iso(Date.now() - DAY_MS))
+      .run();
+    expect(await getText(PATHS.bans, first)).toContain(escaped(copyLead(copy.bans.appealClosed)));
     expect((await appeal([["step", "received"]])).status).toBe(303);
-    expect(
-      (
-        await appeal([
-          ["step", "decided"],
-          ["outcome", "upheld"],
-          ["fallback", "yes"],
-        ])
-      ).status,
-    ).toBe(303);
-    // Decided, but still this quarter: a second appeal waits for the next one.
     expect((await appeal([["step", "received"]])).status).toBe(400);
-    // Move the first appeal back a quarter.
+    const decision: [string, string][] = [
+      ["step", "decided"],
+      ["outcome", "upheld"],
+      ["fallback", "yes"],
+    ];
+    expect((await appeal(decision)).status).toBe(303);
+    // Decided, so it can't be appealed again, however much time passes.
     await env.DB.prepare("UPDATE bans SET appeal_received_at = ?")
       .bind(iso(Date.now() - 100 * DAY_MS))
       .run();
-    expect((await appeal([["step", "received"]])).status).toBe(303);
+    expect((await appeal([["step", "received"]])).status).toBe(400);
   });
 });
 

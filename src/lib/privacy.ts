@@ -21,5 +21,5 @@ export const KEPT = {
   // deletion of their data, after their last admin action (plan 3.30, decision 3).
   adminLinkYears: 3,
   // How long someone has to appeal a suspension or ban, from its confirmation (plan 3.31).
-  banAppealDays: 30,
+  banAppealDays: 7,
 } as const;
