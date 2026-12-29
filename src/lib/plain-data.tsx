@@ -60,6 +60,8 @@ export const DESCRIBED_ACTIONS = [
   "doc.published",
   "gate.mode_changed",
   "gate.op_retried",
+  "gate.reopen_queued",
+  "gate.reopen_changed",
   "gate.repo_changed",
   "gate.installation_changed",
   "gate.package_missing",
@@ -106,6 +108,15 @@ function docPiece(doc: unknown, version: unknown, origin: string): Piece {
 function repoPiece(id: unknown, ctx: Context): Piece {
   const name = typeof id === "number" ? ctx.repos.get(id) : undefined;
   return name === undefined ? t.unknownRepo : { text: name, href: repoUrl(name) };
+}
+
+/** An item in a repo by the repo's id, linked to it on GitHub. */
+function repoItemPiece(id: unknown, kind: unknown, number: unknown, ctx: Context): Piece {
+  const name = typeof id === "number" ? ctx.repos.get(id) : undefined;
+  if (name === undefined || typeof kind !== "string" || !isKind(kind)) return t.unknownRepo;
+  const n = Number(number);
+  const text = fillText(copy.data.item, { kind: copy.data.itemKinds[kind], number: n, repo: name });
+  return { text, href: itemUrl(name, kind, n) };
 }
 
 /** Several repos by id, as one phrase. */
@@ -234,6 +245,15 @@ export function describe(row: LogRow, ctx: Context): Sentence {
     }
     case "gate.op_retried":
       return s(t.opRetried);
+    case "gate.reopen_queued":
+      return s(t.reopenQueued, {
+        item: repoItemPiece(d.repo_id, d.kind, d.number, ctx),
+      });
+    case "gate.reopen_changed":
+      return s(t.reopenChanged, {
+        state: Number(d.to) === 1 ? t.reopenStates.on : t.reopenStates.off,
+        repo: repoPiece(d.repo_id, ctx),
+      });
     case "gate.repo_changed": {
       const action = String(d.action);
       return s(t.repoChanged, {

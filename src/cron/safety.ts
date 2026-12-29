@@ -52,6 +52,7 @@ interface Enforced {
   installation_id: number;
   kind: Kind;
   enforce_since: string;
+  reopen_on_join: number;
 }
 
 /** An item as the query returns it. A deleted account has no author. */
@@ -144,7 +145,7 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
   const now = clock.now.toISOString();
   const { results: enforced } = await db
     .prepare(
-      `SELECT r.repo_id, r.full_name, r.installation_id, m.kind, m.enforce_since
+      `SELECT r.repo_id, r.full_name, r.installation_id, m.kind, m.enforce_since, r.reopen_on_join
        FROM ${MODES_WITH_REPOS} WHERE m.mode = 'enforce'`,
     )
     .all<Enforced>();
@@ -201,7 +202,8 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
         room--;
         continue;
       }
-      const close = queueClose(db, item, greeted.has(key), agreement, now, now, banned);
+      const reopens = named.some((e) => e.repo_id === item.repo.id && e.reopen_on_join === 1);
+      const close = queueClose(db, item, greeted.has(key), agreement, now, now, banned, reopens);
       const writes = [
         seeItem(db, item, "closed", now),
         ...close.statements,

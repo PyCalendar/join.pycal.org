@@ -1,15 +1,18 @@
 /// <reference types="vite/client" />
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { agreementPath, PATHS } from "../src/config";
+import { agreementPath, fromPath, ORG, PATHS } from "../src/config";
 import { copy } from "../src/copy";
+import { REOPEN_SKIPS, SKIPPED } from "../src/lib/enforce";
 import { DAY_MS } from "../src/lib/time";
 import { HONEYPOT } from "../src/routes/join";
 import {
+  addGateRepo,
   agreeForm,
   get,
   insertDocVersion,
   iso,
+  NOW,
   post,
   publishAll,
   SOURCES,
@@ -52,7 +55,34 @@ async function renderedPages() {
     await get(PATHS.erased),
     await get(PATHS.data, cookie),
     await get(`${PATHS.data}?wait=1`, cookie),
+    await get(fromPath(1, "pr", 7), cookie),
+    await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`),
   ];
+  // A repo that reopens, and the person's reopen in each state it can end in (plan 3.32).
+  await addGateRepo({ id: 1, full_name: `${ORG}/example` }, 1);
+  await env.DB.prepare("UPDATE gate_repos SET reopen_on_join = 1, in_packages = 1").run();
+  responses.push(await get(PATHS.projects), await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`));
+  const payload = JSON.stringify({
+    repo_id: 1,
+    full_name: `${ORG}/example`,
+    kind: "pr",
+    number: 7,
+  });
+  for (const [state, error] of [
+    ["queued", null],
+    ["confirmed", null],
+    ["failed", "http:500"],
+    ...REOPEN_SKIPS.map((r) => ["failed", `${SKIPPED}${r}`]),
+  ] as const) {
+    await env.DB.prepare("DELETE FROM github_ops").run();
+    await env.DB.prepare(
+      `INSERT INTO github_ops (kind, subject_id, payload, status, last_error, next_at, created_at)
+       VALUES ('reopen', (SELECT id FROM subjects LIMIT 1), ?, ?, ?, ?, ?)`,
+    )
+      .bind(payload, state, error, NOW, NOW)
+      .run();
+    responses.push(await get(PATHS.status, cookie), await get(PATHS.data, cookie));
+  }
   // The window to agree again, then grace: the earliest deadline applies.
   const changes: [string, number][] = [
     ["coc", DAY_MS],

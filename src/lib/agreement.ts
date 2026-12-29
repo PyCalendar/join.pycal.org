@@ -257,8 +257,10 @@ export async function standingNow(c: Context<SignedIn>, withText = false): Promi
 export type Agreement = Pick<Standing, "versions" | "timing">;
 
 /** The people whose GitHub ids are bound at `?2`, as a JSON array. */
+/** The people whose GitHub ids are bound at `?2` or whose subject ids are bound at `?3`, as JSON arrays. */
 const PEOPLE = derivedStates(
-  "subject_id IN (SELECT id FROM subjects WHERE github_id IN (SELECT value FROM json_each(?2)))",
+  `(subject_id IN (SELECT id FROM subjects WHERE github_id IN (SELECT value FROM json_each(?2)))
+    OR subject_id IN (SELECT value FROM json_each(?3)))`,
 );
 
 /**
@@ -269,23 +271,44 @@ export function agreementReads(
   db: D1Database,
   githubIds: number[],
   now: string,
+  subjectIds: number[] = [],
 ): D1PreparedStatement[] {
   return [
     versionsRead(db),
     db
       .prepare(
-        `${PEOPLE} SELECT s.github_id, t.state, t.state_since, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
+        `${PEOPLE} SELECT s.github_id, s.id AS subject_id, t.state, t.state_since, t.removed_reason, t.derived, t.deadline, t.lapse_at, t.docs
          FROM states t JOIN subjects s ON s.id = t.subject_id`,
       )
-      .bind(now, JSON.stringify(githubIds)),
+      .bind(now, JSON.stringify(githubIds), JSON.stringify(subjectIds)),
   ];
+}
+
+/**
+ * Each person's agreement and GitHub id by subject id, from `agreementReads`: for ops
+ * that name the person by their subject (plan 3.32, 2.4).
+ */
+export function agreementsBySubject([versions, people]: D1Result[]): (
+  subjectId: number,
+) => { githubId: number; agreement: Agreement } | null {
+  const current = currentVersions(versions);
+  const rows = rowsOf<Timing & { github_id: number; subject_id: number }>(people);
+  const bySubject = new Map(
+    rows.map(({ github_id, subject_id, ...t }) => [subject_id, { github_id, t }]),
+  );
+  return (subjectId) => {
+    const row = bySubject.get(subjectId);
+    return row === undefined
+      ? null
+      : { githubId: row.github_id, agreement: { versions: current, timing: row.t as Timing } };
+  };
 }
 
 /** Each person's agreement by GitHub id, from `agreementReads`. */
 export function agreementsOf([versions, people]: D1Result[]): (githubId: number) => Agreement {
   const current = currentVersions(versions);
-  const rows = rowsOf<Timing & { github_id: number }>(people);
-  const byId = new Map(rows.map(({ github_id, ...t }) => [github_id, t as Timing]));
+  const rows = rowsOf<Timing & { github_id: number; subject_id: number }>(people);
+  const byId = new Map(rows.map(({ github_id, subject_id: _, ...t }) => [github_id, t as Timing]));
   return (githubId) => ({ versions: current, timing: byId.get(githubId) ?? null });
 }
 
@@ -376,7 +399,8 @@ export type AgreeOutcome =
   /** Agreed already, before this request. */
   | { kind: "agreed" }
   /** Agreed by this request. */
-  | { kind: "joined" }
+  /** `thanks` is where to go next: the reopen page when a reopen was queued (plan 3.32, 2.3). */
+  | { kind: "joined"; thanks?: string }
   | {
       kind: "form";
       versions: CurrentVersion[];

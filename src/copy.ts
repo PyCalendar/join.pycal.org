@@ -1,5 +1,5 @@
 import type { BanClause, Clause, Kind, SignedDocId } from "./config";
-import type { CancelReason } from "./lib/enforce";
+import type { CancelReason, ReopenSkip } from "./lib/enforce";
 import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 import type { RoomFlag } from "./lib/matrix";
 
@@ -62,7 +62,7 @@ export const copy = {
     reposLink: "The projects page",
     closingTitle: "Once a repository closes new items",
     closing:
-      "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. They stay closed: after agreeing, open a new one. A maintainer who reopens one also has to unlock it.",
+      "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. Some repositories reopen them once their author agrees: the comment says so and has the link to use. Elsewhere they stay closed: after agreeing, open a new one. A maintainer who reopens one by hand also has to unlock it.",
     comments: "Anyone can comment on existing issues, pull requests and discussions.",
     botsTitle: "Bots",
     bots: "These bots can open items without agreeing:",
@@ -97,6 +97,7 @@ export const copy = {
     guide: "Contributing guide",
     ours: "PyCalendar project",
     outside: "Outside project",
+    reopens: "Reopens a closed item once its author agrees to the rules.",
   },
   // What PyCal Gate writes on an item it closes (plan 3.22, 2.5). `why` is the docs lead's
   // paragraph, word for word, and goes only with `first`.
@@ -106,6 +107,15 @@ export const copy = {
     why: "GitHub has not provided adequate tools to protect open source software contributors from automated bots and AI slop. The PyCalendar Team has taken steps to remedy that problem with this attestation process. Together we'll maintain a safe and welcoming community, free of bot and AI slop, to learn, develop, and grow.",
     // For an account suspended or banned under the Code of Conduct (plan 3.2, 3.31).
     banned: "This account can't currently contribute here. Questions or an appeal: {email}.",
+    // For a repo that reopens items once their author agrees (plan 3.32, 2.1).
+    firstReopen:
+      "Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, this {item} will be reopened.",
+    lapsedReopen:
+      "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, this {item} will be reopened.",
+    items: { issue: "issue", pr: "pull request", discussion: "discussion" } satisfies Record<
+      Kind,
+      string
+    >,
     lapsed:
       "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, you're welcome to {new}.",
     kinds: { issue: "issues", pr: "pull requests", discussion: "discussions" } satisfies Record<
@@ -132,6 +142,12 @@ export const copy = {
     title: "Agree to the rules",
     intro:
       "New issues, pull requests and discussions in PCE repositories are open to people who have agreed to these rules. Read each document, then tick the box below it to sign the version shown.",
+    // For someone who has agreed already and follows a gate comment's link (plan 3.32).
+    reopenTitle: "Reopen your item",
+    reopenIntro:
+      "You've agreed to the rules already. If PyCal Gate closed the {item} you opened, numbered {number}, it can reopen it within the hour.",
+    reopenButton: "Reopen it",
+    reopenNo: "Not now, go to your agreement",
     // One box per document (plan 3.26, 3.2).
     agreeDoc: "I agree to follow the {doc} of the PyCalendar organization.",
     alreadyAgreed: "You've already agreed to version {version} of the {doc}.",
@@ -149,6 +165,8 @@ export const copy = {
     title: "Thank you",
     text: "Thank you for agreeing to the PyCalendar rules. You can contribute to every PCE project.",
     guides: "Before you contribute to a project, read its contributing guide:",
+    reopen:
+      "If you opened {item} and PyCal Gate closed it, it will reopen it within the hour. {status} shows when it has.",
   },
   status: {
     title: "Your agreement",
@@ -172,6 +190,23 @@ export const copy = {
     erase: "Delete my data",
     withdraw: "Withdraw my agreement",
     signOut: "Sign out",
+    // A reopen asked for by agreeing (plan 3.32, 2.5).
+    itemName: "{kind} {number} in {repo}",
+    reopenQueued: "PyCal Gate will reopen {item} within the hour.",
+    reopened: "PyCal Gate reopened {item}.",
+    reopenSkipped: {
+      "cannot-reopen":
+        "We couldn't reopen {item}. This usually means its branch no longer exists. You're welcome to open a new one.",
+      gone: "{item} isn't on GitHub any more.",
+      "not-closed": "{item} is already open.",
+      "not-author": "We didn't reopen {item}, because you didn't open it.",
+      "not-gate-closed":
+        "We didn't reopen {item}, because PyCal Gate didn't close it. A maintainer can reopen it.",
+      "reopen-off": "{repo} no longer reopens items. You're welcome to open a new one.",
+      "not-agreed": "We didn't reopen {item}, because you no longer agree to the rules.",
+    } satisfies Record<ReopenSkip, string>,
+    reopenFailed:
+      "We couldn't reopen {item}. You're welcome to open a new one, or write to {email}.",
     // A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
     banTitle: "Your suspension or ban",
     suspended:
@@ -327,6 +362,8 @@ export const copy = {
       closed: "Closed",
       missed_caught: "Closed by the hourly check",
       skipped_transfer: "Transferred, skipped",
+      reopened_on_join: "Reopened after agreeing",
+      reopen_skipped: "Not reopened",
     } satisfies Record<Outcome, string>,
     overridden: "Reopened by a maintainer in the last {days} days: {count}",
     opsTitle: "Closing on GitHub",
@@ -345,6 +382,13 @@ export const copy = {
     } satisfies Record<CancelReason, string>,
     noneFailed: "None.",
     enforceRefused: "Approve PyCal Gate's write permissions first.",
+    // Reopen-on-join for one repo (plan 3.32, 3).
+    reopenOn:
+      "When someone agrees through the link in a closing comment, PyCal Gate reopens the item they opened.",
+    reopenOff: "Items PyCal Gate closes here stay closed after their author agrees.",
+    reopenTurnOn: "Reopen closed items when their author agrees",
+    reopenTurnOff: "Stop reopening closed items",
+    reopenRefused: "PyCal Gate can't write to this repository.",
     count: "{outcome}: {today} today, {week} in the last {days} days",
     deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes.",
     modeRefused: "That isn't a mode PyCal Gate has.",
@@ -445,6 +489,8 @@ export const copy = {
     },
     closesKept:
       "To do this, PyCal Gate keeps your GitHub username, {login}, with each item, for up to {days} days.",
+    reopensTitle: "Items you asked PyCal Gate to reopen",
+    reopensKept: "We keep which item it was for up to {days} days.",
     logTitle: "What happened",
     logIntro:
       "join.pycal.org keeps a log of what happens, so it can be checked later. Entries can't be changed or removed. The log doesn't name you. It uses a random code, and only the record of your GitHub account's ID number links that code to you. Deleting your data deletes that link. Your code is {pid}.",
@@ -489,6 +535,10 @@ export const copy = {
       "You published version {version} of the {doc}, a small fix nobody had to agree to again.",
     modeChanged: "You changed what {repo} does with new {kind} from “{from}” to “{to}”.",
     opRetried: "You asked PyCal Gate to try again to close an item it couldn't close.",
+    reopenQueued:
+      "You asked PyCal Gate to reopen {item}, by agreeing through the link in its comment.",
+    reopenChanged: "You turned reopening after agreeing {state} for {repo}.",
+    reopenStates: { on: "on", off: "off" },
     repoChanged: "When you refreshed from GitHub, PyCal Gate found that {repo} had been {action}.",
     repoActions: {
       privatized: "made private",
@@ -580,6 +630,14 @@ export const copy = {
       "gate_closes.status": "Where the close is. See codes.status.",
       "gate_closes.cancelled": "Why PyCal Gate stopped trying, if it did. See codes.cancelled.",
       "gate_closes.created_at": "When PyCal Gate decided to close it.",
+      gate_reopens:
+        "Items PyCal Gate closed that you asked it to reopen, by agreeing through the link in its comment.",
+      "gate_reopens.repo": "The repository.",
+      "gate_reopens.kind": "The kind of item. See codes.kind.",
+      "gate_reopens.number": "The item's number on GitHub.",
+      "gate_reopens.status": "Where the reopen is. See codes.reopen_status.",
+      "gate_reopens.skipped": "Why PyCal Gate didn't reopen it, if it didn't. See codes.skipped.",
+      "gate_reopens.created_at": "When you asked.",
       audit:
         "Every log entry about you, or made by you. The log can't be changed, and each entry is linked to the one before. The entry recording this download is written once the file is made, so it shows in your next one.",
       "audit.seq": "The entry's place in the whole log.",
@@ -651,6 +709,9 @@ export const copy = {
         "doc.published": "An admin published a version of a document.",
         "gate.mode_changed": "An admin changed what a repository does with new items.",
         "gate.op_retried": "An admin asked PyCal Gate to try again to close an item.",
+        "gate.reopen_queued": "You asked PyCal Gate to reopen an item it closed.",
+        "gate.reopen_changed":
+          "An admin turned reopening after agreeing on or off for a repository.",
         "gate.repo_changed": "PyCal Gate found that a repository changed on GitHub.",
         "gate.installation_changed": "PyCal Gate found that where it's installed changed.",
         "gate.package_missing": "PyCal Gate found a repository pycal.org doesn't list yet.",
@@ -667,6 +728,20 @@ export const copy = {
       status: {
         queued: "PyCal Gate will try to close it soon.",
         failed: "PyCal Gate couldn't close it, or stopped trying.",
+      },
+      reopen_status: {
+        queued: "PyCal Gate will try to reopen it within the hour.",
+        confirmed: "PyCal Gate reopened it.",
+        failed: "PyCal Gate didn't reopen it. skipped says why, when it knows.",
+      },
+      skipped: {
+        "reopen-off": "The repository stopped reopening items.",
+        "not-gate-closed": "PyCal Gate hadn't closed it, or a maintainer had reopened it.",
+        "not-agreed": "You no longer agreed to the rules.",
+        "not-author": "You didn't open it.",
+        "not-closed": "It was already open.",
+        "cannot-reopen": "GitHub wouldn't reopen it, usually because its branch no longer exists.",
+        gone: "It isn't on GitHub any more.",
       },
       kind: { issue: "An issue.", pr: "A pull request.", discussion: "A discussion." },
       by: { self: "You did it yourself.", admin: "An admin did it, for a request by email." },

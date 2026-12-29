@@ -15,6 +15,7 @@ import { rowOf, rowsOf } from "../../lib/d1";
 import { cancelReason, decideRetry, type EndedOp, opsReads, retryReads } from "../../lib/enforce";
 import {
   decideMode,
+  decideReopen,
   GATE_APP,
   ITEM_COUNTS,
   isMode,
@@ -24,6 +25,7 @@ import {
   OVERRIDDEN,
   recordInstallations,
   refreshChanges,
+  reopenReads,
   type StoredRepo,
   storedRepos,
 } from "../../lib/gate";
@@ -157,6 +159,7 @@ gate.get(PATHS.gate, async (c) => {
     hidden: r.public === 0,
     guide: r.guide_url,
     inPackages: r.in_packages,
+    reopen: r.reopen_on_join === 1,
   }));
   return c.html(
     titledPage(
@@ -178,6 +181,16 @@ gate.get(PATHS.gate, async (c) => {
             </h2>
             {repo.hidden && <p>{copy.gate.private}</p>}
             {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
+            {repo.status === "installed" && !repo.hidden && (
+              <form method="post" action={`${PATHS.gate}/reopen`}>
+                <input type="hidden" name="repo_id" value={repo.id} />
+                <input type="hidden" name="on" value={repo.reopen ? "0" : "1"} />
+                <p>{repo.reopen ? copy.gate.reopenOn : copy.gate.reopenOff}</p>
+                <button type="submit">
+                  {repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}
+                </button>
+              </form>
+            )}
             {KINDS.map((kind) => {
               const id = `mode-${repo.id}-${kind}`;
               const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
@@ -304,6 +317,25 @@ gate.post(`${PATHS.gate}/mode`, async (c) => {
   if (outcome === "missing") return c.notFound();
   if (outcome === "private") return refused(c, copy.gate.private);
   if (outcome === "no-write") return refused(c, copy.gate.enforceRefused, 409);
+  return backToGate(c);
+});
+
+// Turns reopen-on-join on or off for one repo (plan 3.32, 3).
+gate.post(`${PATHS.gate}/reopen`, async (c) => {
+  const body = await c.req.parseBody();
+  const repoId = Number(body.repo_id);
+  const on = String(body.on);
+  if (!Number.isSafeInteger(repoId) || (on !== "0" && on !== "1")) return c.notFound();
+  const db = c.env.DB;
+  const now = new Date();
+  const ts = now.toISOString();
+  const req = { repoId, on: on === "1", githubId: c.var.githubId, ts };
+  const outcome = await withAudit(db, ts, reopenReads(db, req), (results) =>
+    decideReopen(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
+  );
+  if (outcome === "missing") return c.notFound();
+  if (outcome === "private") return refused(c, copy.gate.private);
+  if (outcome === "no-write") return refused(c, copy.gate.reopenRefused, 409);
   return backToGate(c);
 });
 

@@ -10,6 +10,7 @@ import { derivedStates } from "./agreement";
 import { type AuditEntry, type PlainDecision, pidActor } from "./audit";
 import { type BanRow, banState, bansRead, purgeBansStatement } from "./bans";
 import { firstOf, rowsOf } from "./d1";
+import { SKIPPED } from "./enforce";
 import { describe, isRetired, type LogRow, sentenceText } from "./plain-data";
 import { KEPT } from "./privacy";
 import { addUtcYears, HOUR_MS, utcDay } from "./time";
@@ -172,6 +173,16 @@ export function personalReads(
     linksRead(db, who),
     // Suspensions and bans under the person's fingerprints (plan 3.31, 2.4).
     bansRead(db, macs),
+    // Reopens the person asked for by agreeing (plan 3.32, 2.3).
+    db
+      .prepare(
+        `SELECT json_extract(payload, '$.full_name') AS repo, json_extract(payload, '$.kind') AS kind,
+           json_extract(payload, '$.number') AS number, status, created_at,
+           CASE WHEN last_error LIKE '${SKIPPED}%' THEN substr(last_error, ${SKIPPED.length + 1}) END
+             AS skipped
+         FROM github_ops WHERE kind = 'reopen' AND subject_id = ${subject} ORDER BY id`,
+      )
+      .bind(value),
   ];
   if (guard !== "view") return reads;
   // Batch statements run in order, so the check above saw the count before this view.
@@ -228,6 +239,15 @@ export interface PersonalData {
   links: AdminLink[];
   /** Suspensions and bans of the person's account, proposed ones too (plan 3.31). */
   bans: BanRow[];
+  /** Reopens the person asked for by agreeing (plan 3.32). */
+  reopens: {
+    repo: string;
+    kind: string;
+    number: number;
+    status: string;
+    created_at: string;
+    skipped: string | null;
+  }[];
 }
 
 /** An old code kept as an admin's after their data was deleted. */
@@ -238,7 +258,7 @@ export interface AdminLink {
 }
 
 export function personalData(results: D1Result[]): PersonalData {
-  const [, , agreement, signatures, sessions, closes, audit, repos, links, bans] = results;
+  const [, , agreement, signatures, sessions, closes, audit, repos, links, bans, reopens] = results;
   return {
     person: subjectOf(results),
     heldBack: heldBack(results),
@@ -255,6 +275,7 @@ export function personalData(results: D1Result[]): PersonalData {
     ),
     links: rowsOf<AdminLink>(links),
     bans: rowsOf<BanRow>(bans),
+    reopens: rowsOf(reopens),
   };
 }
 
@@ -310,6 +331,7 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     })),
     sessions: data.sessions,
     gate_closes: data.closes,
+    gate_reopens: data.reopens,
     audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
     kept_admin_codes: data.links,
     // Never which admins decided, nor which key made the fingerprint (plan 3.31, 2.4).

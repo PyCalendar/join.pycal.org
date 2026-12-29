@@ -13,6 +13,7 @@ import {
 import { KEPT } from "../lib/privacy";
 import { utcDateTime } from "../lib/time";
 import { BanCard, relevantBan } from "./BanCard";
+import { ReopenLine } from "./ReopenLine";
 
 /** How many of a person's own admin entries the page lists; the download has them all. */
 export const ADMIN_SHOWN = 100;
@@ -175,6 +176,19 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
               days: KEPT.closingDays,
             })}
           </p>
+        </>
+      )}
+      {data.reopens.length > 0 && (
+        <>
+          <h2>{t.reopensTitle}</h2>
+          <ul>
+            {data.reopens.map((op) => (
+              <li>
+                <ReopenLine op={op} />
+              </li>
+            ))}
+          </ul>
+          <p>{fillParts(t.reopensKept, { days: KEPT.closingDays })}</p>
         </>
       )}
       <h2>{t.logTitle}</h2>

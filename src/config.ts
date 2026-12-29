@@ -58,6 +58,7 @@ export const PATHS = {
   security: "/admin/security",
   people: "/admin/people",
   bans: "/admin/bans",
+  from: "/from",
   gateWebhook: "/webhooks/gate",
   login: "/login",
   logout: "/logout",
@@ -238,6 +239,15 @@ const ITEM_PATHS = {
 
 export function itemUrl(fullName: string, kind: Kind, number: number): string {
   return `${repoUrl(fullName)}/${ITEM_PATHS[kind]}/${number}`;
+}
+
+/**
+ * The link a gate comment gives to reopen an item once its author agrees (plan 3.32,
+ * 2.2). It names the repo by id, which survives renames, and its path passes NEXT_PATH,
+ * so it survives signing in.
+ */
+export function fromPath(repoId: number, kind: Kind, number: number): string {
+  return `${PATHS.from}/${repoId}/${kind}/${number}`;
 }
 
 export interface Bot {

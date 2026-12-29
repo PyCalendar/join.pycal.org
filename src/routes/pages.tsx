@@ -6,6 +6,7 @@ import {
   type Clause,
   COC_APPEALS,
   COC_ENFORCEMENT,
+  itemUrl,
   KINDS,
   type Kind,
   PATHS,
@@ -13,13 +14,16 @@ import {
   REQUIRED_DOCS,
   repoUrl,
 } from "../config";
-import { copy, fillParts } from "../copy";
-import { dueDocs, hasAgreed, type Standing, standingNow } from "../lib/agreement";
-import { banState } from "../lib/bans";
+import { copy, fillParts, fillText } from "../copy";
+import { dueDocs, hasAgreed, type Standing, standing, standingReads } from "../lib/agreement";
+import { banMacs, banState } from "../lib/bans";
+import { firstOf } from "../lib/d1";
 import { docParam, signedDocParam, versionPage } from "../lib/documents";
+import { SKIPPED } from "../lib/enforce";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { isRetired } from "../lib/plain-data";
 import { KEPT } from "../lib/privacy";
+import { latestReopenRead, type ReopenStatus } from "../lib/reopen";
 import { requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate, utcDateTime } from "../lib/time";
@@ -33,6 +37,7 @@ import {
   versionLine,
   withDots,
 } from "../views/Layout";
+import { ReopenLine } from "../views/ReopenLine";
 
 export const pages = new Hono<SignedIn>();
 
@@ -57,7 +62,13 @@ pages.get("/", (c) =>
  */
 export const PUBLIC_CACHE = "public, max-age=300";
 
-for (const path of [PATHS.rules, PATHS.contact, PATHS.projects, PATHS.thanks]) {
+for (const path of [
+  PATHS.rules,
+  PATHS.contact,
+  PATHS.projects,
+  PATHS.thanks,
+  `${PATHS.thanks}${PATHS.from}/*`,
+]) {
   pages.use(path, async (c, next) => {
     await next();
     // Only a page that rendered: an error or a 404 must not be kept.
@@ -177,6 +188,7 @@ pages.get(PATHS.projects, async (c) => {
           <section>
             <h2>{withDots(projectLinks(p))}</h2>
             <p>{p.outside ? t.outside : t.ours}</p>
+            {p.reopen_on_join === 1 && <p>{t.reopens}</p>}
             <ul>
               {KINDS.map((kind) => (
                 <li>
@@ -191,32 +203,69 @@ pages.get(PATHS.projects, async (c) => {
   );
 });
 
-// Where agreeing leads: public and cookie-free, like /projects (plan 3.26, 3.4).
-pages.get(PATHS.thanks, async (c) => {
+/** The thanks page, with a line about the reopen when `from` is a listed repo that reopens. */
+async function thanksPage(
+  db: D1Database,
+  from: { repo: number; kind: Kind; number: number } | null,
+) {
   const t = copy.thanks;
-  const projects = await readProjects(c.env.DB);
-  return c.html(
-    titledPage(
-      t.title,
-      <>
-        <p>{t.text}</p>
-        {projects.length > 0 && (
-          <>
-            <p>{t.guides}</p>
-            <ul>
-              {projects.map((p) => (
-                <li>{withDots(projectLinks(p))}</li>
-              ))}
-            </ul>
-          </>
-        )}
+  const projects = await readProjects(db);
+  const repo = from === null ? undefined : projects.find((p) => p.repo_id === from.repo);
+  return titledPage(
+    t.title,
+    <>
+      <p>{t.text}</p>
+      {from !== null && repo !== undefined && repo.reopen_on_join === 1 && (
         <p>
-          <a href={PATHS.status}>{copy.status.title}</a>
+          {fillParts(t.reopen, {
+            item: (
+              <a href={itemUrl(repo.full_name, from.kind, from.number)}>
+                {fillText(copy.status.itemName, {
+                  kind: copy.gateComment.items[from.kind],
+                  number: from.number,
+                  repo: repo.full_name,
+                })}
+              </a>
+            ),
+            status: <a href={PATHS.status}>{copy.status.title}</a>,
+          })}
         </p>
-      </>,
-    ),
+      )}
+      {projects.length > 0 && (
+        <>
+          <p>{t.guides}</p>
+          <ul>
+            {projects.map((p) => (
+              <li>{withDots(projectLinks(p))}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p>
+        <a href={PATHS.status}>{copy.status.title}</a>
+      </p>
+    </>,
   );
-});
+}
+
+// Where agreeing leads: public and cookie-free, like /projects (plan 3.26, 3.4).
+pages.get(PATHS.thanks, async (c) => c.html(await thanksPage(c.env.DB, null)));
+
+// After agreeing through a gate comment's link (plan 3.32, 2.5). Anyone can build this
+// URL, so the line about the reopen only says what happens if the item was theirs.
+pages.get(
+  `${PATHS.thanks}${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/:number{[1-9][0-9]{0,9}}`,
+  async (c) => {
+    const { repo, kind, number } = c.req.param();
+    return c.html(
+      await thanksPage(c.env.DB, {
+        repo: Number(repo),
+        kind: kind as Kind,
+        number: Number(number),
+      }),
+    );
+  },
+);
 
 /** The card for where a person stands (plan 3.20, 3.5). */
 function standingCard({ timing, versions }: Standing) {
@@ -276,10 +325,37 @@ function standingCard({ timing, versions }: Standing) {
   }
 }
 
+/** The line about the person's newest reopen, if any (plan 3.32, 2.5). */
+function reopenLine(op: ReopenStatus | undefined) {
+  if (op === undefined) return null;
+  const a = JSON.parse(op.payload) as { kind?: string; number?: number; full_name?: string };
+  const skipped = op.last_error?.startsWith(SKIPPED) ? op.last_error.slice(SKIPPED.length) : null;
+  return (
+    <p>
+      <ReopenLine
+        op={{
+          repo: op.full_name ?? a.full_name ?? "",
+          kind: a.kind ?? "issue",
+          number: a.number ?? 0,
+          status: op.status,
+          skipped,
+        }}
+      />
+    </p>
+  );
+}
+
 pages.get(PATHS.status, requireSession, async (c) => {
-  const s = await standingNow(c);
-  const t = copy.status;
+  const db = c.env.DB;
   const now = new Date().toISOString();
+  const macs = await banMacs(c.env, c.var.githubId);
+  const results = await db.batch([
+    ...standingReads(db, c.var.githubId, now, false, macs),
+    latestReopenRead(db, c.var.githubId),
+  ]);
+  const s = standing(results);
+  const reopen = firstOf<ReopenStatus>(results.at(-1));
+  const t = copy.status;
   const ban = relevantBan(s.bans, now);
   return c.html(
     titledPage(
@@ -287,6 +363,7 @@ pages.get(PATHS.status, requireSession, async (c) => {
       <>
         {ban === undefined || banState(ban, now) !== "active" ? standingCard(s) : null}
         {ban !== undefined && <BanCard ban={ban} now={now} />}
+        {reopenLine(reopen)}
         {s.signed.length > 0 && (
           <>
             <h2>{copy.status.signedTitle}</h2>

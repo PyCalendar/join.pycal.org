@@ -55,6 +55,9 @@ export const OUTCOMES = [
   "closed",
   "missed_caught",
   "skipped_transfer",
+  // Reopening once the author agrees (plan 3.32, 2.4).
+  "reopened_on_join",
+  "reopen_skipped",
 ] as const;
 
 export type Outcome = (typeof OUTCOMES)[number];
@@ -186,6 +189,8 @@ export function itemRef(item: Item): ItemRef {
 interface ModeRow {
   mode: Mode;
   enforce_since: string | null;
+  /** Whether the repo reopens items once their author agrees (plan 3.32, 2.1). */
+  reopen_on_join?: number;
 }
 
 /** Whether a repo's mode reaches an item: enforce only reaches items created since it began. */
@@ -269,7 +274,10 @@ function decisionReads(
   return [
     seenRead(db, d),
     db
-      .prepare("SELECT mode, enforce_since FROM gate_modes WHERE repo_id = ? AND kind = ?")
+      .prepare(
+        `SELECT m.mode, m.enforce_since, r.reopen_on_join FROM ${MODES_WITH_REPOS}
+         WHERE m.repo_id = ? AND m.kind = ?`,
+      )
       .bind(item.repo.id, item.kind),
     heldIn(db, "gate_items", [item]),
     heldIn(db, "gate_commented", [item]),
@@ -354,6 +362,7 @@ export function queueClose(
   ts: string,
   nextAt: string,
   banned = false,
+  reopen = false,
 ) {
   const comment: Variant | null = commented
     ? null
@@ -362,7 +371,7 @@ export function queueClose(
       : hasLapsed(author)
         ? "lapsed"
         : "first";
-  const action = gateAction(item, comment);
+  const action = gateAction(item, comment, reopen);
   const statements = [
     queueOp(db, "gate_action", action, ts, nextAt),
     ...(comment === null
@@ -426,7 +435,16 @@ export async function handleNew(
     const outcome = await judge(item, f.mode, f.author, banned, canWriteNow);
     const counted = [seeItem(db, item, outcome, d.ts), countItem(db, utcDay(d.ts), item, outcome)];
     if (outcome !== "closed") return { write: [...counted, ...record] };
-    const close = queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts), banned);
+    const close = queueClose(
+      db,
+      item,
+      f.commented,
+      f.author,
+      d.ts,
+      leaseEnd(d.ts),
+      banned,
+      f.mode?.reopen_on_join === 1,
+    );
     return closeWrite(close, [...counted, ...record]);
   });
 }
@@ -551,7 +569,7 @@ function closeWrite(close: ReturnType<typeof queueClose>, alongside: D1PreparedS
 export function countItem(
   db: D1Database,
   day: string,
-  item: Item,
+  item: { repo: Pick<Repo, "id">; kind: Kind },
   outcome: Outcome,
 ): D1PreparedStatement {
   return db
@@ -675,6 +693,8 @@ export interface StoredRepo {
    * check and for the website repos (plan 3.27, 2.2).
    */
   in_packages: number | null;
+  /** 1 when it reopens a gate-closed item once its author agrees (plan 3.32). */
+  reopen_on_join: number;
   /** 1 when any kind closes items on it. */
   enforcing: number;
 }
@@ -683,7 +703,7 @@ export interface StoredRepo {
 export function storedRepos(db: D1Database): D1PreparedStatement {
   return db.prepare(
     `SELECT repo_id, full_name, installation_id, status, public, guide_url, in_packages,
-       EXISTS (SELECT 1 FROM gate_modes m WHERE m.repo_id = gate_repos.repo_id
+       reopen_on_join, EXISTS (SELECT 1 FROM gate_modes m WHERE m.repo_id = gate_repos.repo_id
          AND m.mode = 'enforce') AS enforcing
      FROM gate_repos ORDER BY full_name`,
   );
@@ -1087,6 +1107,61 @@ export function refreshChanges(
 
 export type ModeOutcome = "saved" | "missing" | "private" | "no-write";
 
+export interface ReopenRequest {
+  repoId: number;
+  on: boolean;
+  githubId: number;
+  ts: string;
+}
+
+/** Reads what turning reopening on or off needs: the repo and the admin's pid. */
+export function reopenReads(db: D1Database, { repoId, githubId }: ReopenRequest) {
+  return [
+    db
+      .prepare(
+        "SELECT installation_id, status, public, reopen_on_join FROM gate_repos WHERE repo_id = ?",
+      )
+      .bind(repoId),
+    pidRead(db, githubId),
+  ];
+}
+
+/**
+ * Decides an admin turning reopen-on-join on or off (plan 3.32, 3). Turning it on needs an
+ * installed public repo PyCal Gate can write to; turning it off always works, and the op
+ * runner then cancels any reopen still queued.
+ */
+export async function decideReopen(
+  db: D1Database,
+  req: ReopenRequest,
+  [current, pidResult]: D1Result[],
+  canWrite: (installationId: number) => Promise<boolean>,
+): Promise<Decision<ModeOutcome>> {
+  const row = firstOf<{
+    installation_id: number;
+    status: InstallStatus;
+    public: number;
+    reopen_on_join: number;
+  }>(current);
+  if (row === undefined) return { result: "missing" };
+  const to = req.on ? 1 : 0;
+  if (row.reopen_on_join === to) return { result: "saved" };
+  if (req.on && (row.status !== "installed" || row.public === 0)) return { result: "private" };
+  if (req.on && !(await canWrite(row.installation_id))) return { result: "no-write" };
+  const { actor, statements } = await actingSubject(db, req.githubId, pidResult, req.ts);
+  statements.push(
+    db
+      .prepare("UPDATE gate_repos SET reopen_on_join = ?, updated_at = ? WHERE repo_id = ?")
+      .bind(to, req.ts, req.repoId),
+  );
+  const entry: AuditEntry = {
+    actor,
+    action: "gate.reopen_changed",
+    data: { repo_id: req.repoId, from: row.reopen_on_join, to },
+  };
+  return { result: "saved", change: { statements, entries: [entry] } };
+}
+
 export interface ModeRequest {
   repoId: number;
   kind: Kind;
@@ -1097,11 +1172,14 @@ export interface ModeRequest {
 
 /** A repo the public pages list, with its guide and its mode for each kind. */
 export interface ListedProject {
+  repo_id: number;
   full_name: string;
   guide_url: string | null;
   outside: number;
   /** Each kind's mode, as a JSON object. */
   modes: string;
+  /** Whether it reopens items once their author agrees (plan 3.32, 2.5). */
+  reopen_on_join: number;
 }
 
 /**
@@ -1110,7 +1188,7 @@ export interface ListedProject {
  */
 export function listedProjects(db: D1Database): D1PreparedStatement {
   return db.prepare(
-    `SELECT r.full_name, r.guide_url, r.outside,
+    `SELECT r.repo_id, r.full_name, r.guide_url, r.outside, r.reopen_on_join,
        (SELECT json_group_object(m.kind, m.mode) FROM gate_modes m WHERE m.repo_id = r.repo_id)
          AS modes
      FROM gate_repos r

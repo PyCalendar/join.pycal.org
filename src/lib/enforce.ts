@@ -1,4 +1,4 @@
-import { CONTACT_EMAIL, type Kind } from "../config";
+import { CONTACT_EMAIL, fromPath, type Kind } from "../config";
 import { copy, fillText } from "../copy";
 import type { Env } from "../env";
 import type { Decision } from "./audit";
@@ -51,9 +51,11 @@ export interface GateAction {
   login: string;
   author_id: number;
   comment: Variant | null;
+  /** Whether the comment links to reopening it once its author agrees (plan 3.32, 2.1). Missing reads as false. */
+  reopen?: boolean;
 }
 
-export function gateAction(item: Item, comment: Variant | null): GateAction {
+export function gateAction(item: Item, comment: Variant | null, reopen = false): GateAction {
   return {
     key: crypto.randomUUID(),
     installation_id: item.installationId,
@@ -63,16 +65,50 @@ export function gateAction(item: Item, comment: Variant | null): GateAction {
     login: item.author.login,
     author_id: item.author.id,
     comment,
+    reopen,
   };
 }
+
+/**
+ * One reopen for the outbox (plan 3.32, 2.3): the item, and nothing about the person.
+ * The op's `subject_id` names who asked, and deleting their data deletes the op.
+ */
+export interface ReopenAction {
+  key: string;
+  installation_id: number;
+  repo_id: number;
+  full_name: string;
+  kind: Kind;
+  number: number;
+}
+
+/** The key that finds a queued reopen of one item, so one request queues it once. */
+export function reopenKey(repoId: number, kind: Kind, number: number): string {
+  return `reopen:${repoId}:${kind}:${number}`;
+}
+
+/** Why a reopen was dropped instead of sent (plan 3.32, 2.4). */
+export const REOPEN_SKIPS = [
+  "reopen-off",
+  "not-gate-closed",
+  "not-agreed",
+  "not-author",
+  "not-closed",
+  "cannot-reopen",
+  "gone",
+] as const;
+export type ReopenSkip = (typeof REOPEN_SKIPS)[number];
+
+/** How `last_error` marks a reopen that was dropped, before its reason. */
+export const SKIPPED = "skipped:";
 
 /** When a lease taken at `ts` ends. */
 export function leaseEnd(ts: string): string {
   return shiftIso(ts, OP_LEASE_MS);
 }
 
-/** The outbox's kinds of op that are sent: closes, and alerts (plan 3.23). */
-export type OpKind = "gate_action" | "matrix_send";
+/** The outbox's kinds of op that are sent: closes, alerts (plan 3.23) and reopens (plan 3.32). */
+export type OpKind = "gate_action" | "matrix_send" | "reopen";
 
 /**
  * Queues an op of `kind` carrying `payload`, raised at `ts` and sent from `nextAt`. With
@@ -250,11 +286,21 @@ export function gateComment(action: GateAction, variant: Variant, origin: string
   const t = copy.gateComment;
   // No greeting and no explanation for a ban: the moderators tell the person in private.
   if (variant === "banned") return fillText(t.banned, { email: CONTACT_EMAIL });
-  const lead = fillText(variant === "first" ? t.first : t.lapsed, {
+  // A repo that reopens links to doing so once the author agrees (plan 3.32, 2.1).
+  const reopen = action.reopen === true;
+  const text = reopen
+    ? variant === "first"
+      ? t.firstReopen
+      : t.lapsedReopen
+    : variant === "first"
+      ? t.first
+      : t.lapsed;
+  const lead = fillText(text, {
     login: action.login,
     kind: t.kinds[action.kind],
-    link: origin,
+    link: reopen ? `${origin}${fromPath(action.repo_id, action.kind, action.number)}` : origin,
     new: t.new[action.kind],
+    item: t.items[action.kind],
   });
   return variant === "first" ? `${lead}\n\n${t.why}` : lead;
 }
@@ -272,8 +318,9 @@ export interface Sent {
 async function rest(token: string, method: string, path: string, body?: object) {
   return apiCall("gate", path, token, {
     method,
-    // GitHub wants a zero length on a PUT without parameters, such as a lock.
-    body: body === undefined ? "" : JSON.stringify(body),
+    // GitHub wants a zero length on a PUT without parameters, such as a lock. A GET can't
+    // carry a body at all.
+    ...(method === "GET" ? {} : { body: body === undefined ? "" : JSON.stringify(body) }),
   });
 }
 
@@ -363,6 +410,127 @@ export async function sendAction(
   }
 }
 
+/** What sending a reopen did: GitHub's answer, or why it was dropped. */
+export type Reopened = Sent & { skip?: ReopenSkip };
+
+/** `result_ref` once the item is reopened, so a retry only unlocks it. */
+const REOPENED = "reopened";
+
+/**
+ * Reopens and unlocks an item the gate closed, for the person whose GitHub id is
+ * `authorId` (plan 3.32, 2.4). It reads the item first: it must be theirs, of the
+ * expected kind, and still closed. A 422 from the reopen (a deleted branch, F120) and a
+ * 404 or 410 are final. Returns the skip reason, or GitHub's failure as a short code.
+ */
+export async function sendReopen(
+  env: Env,
+  action: ReopenAction,
+  authorId: number,
+  resultRef: string | null,
+  clock: Clock,
+): Promise<Reopened> {
+  const done = resultRef === REOPENED;
+  const skip = (reason: ReopenSkip): Reopened => ({
+    resultRef,
+    error: `${SKIPPED}${reason}`,
+    skip: reason,
+  });
+  try {
+    const token = await gateToken(
+      env,
+      action.installation_id,
+      itemScope([action.full_name], "write"),
+      clock,
+    );
+    const [owner, name] = action.full_name.split("/");
+    if (action.kind === "discussion") {
+      const read = await graphql<{
+        repository: {
+          discussion: {
+            id: string;
+            closed: boolean;
+            locked: boolean;
+            author: { databaseId?: number } | null;
+          } | null;
+        } | null;
+      }>(token, {
+        query: `query($owner: String!, $name: String!, $number: Int!) {
+          repository(owner: $owner, name: $name) { discussion(number: $number) {
+            id closed locked author { ... on User { databaseId } } } } }`,
+        variables: { owner, name, number: action.number },
+      });
+      // GitHub answers rate limits and outages as HTTP 200 with errors: retry those, and
+      // count the discussion gone only when GitHub says so or finds no such discussion.
+      if (read.error !== null && read.error !== "NOT_FOUND")
+        throw new GitHubError("gate", read.error);
+      const d = read.data?.repository?.discussion;
+      if (d === null || d === undefined) return skip("gone");
+      if (d.author?.databaseId !== authorId) return skip("not-author");
+      if (!d.closed && !done) return skip("not-closed");
+      const fields = [
+        ...(d.closed
+          ? ["r: reopenDiscussion(input: {discussionId: $id}) { discussion { id } }"]
+          : []),
+        ...(d.locked
+          ? ["u: unlockLockable(input: {lockableId: $id}) { unlockedRecord { locked } }"]
+          : []),
+      ];
+      if (fields.length > 0) {
+        const { data, error } = await graphql<{ r?: unknown }>(token, {
+          query: `mutation($id: ID!) { ${fields.join(" ")} }`,
+          variables: { id: d.id },
+        });
+        if (error !== null) {
+          // Mutation fields run in order (F96): when the reopen went through, a retry only
+          // unlocks.
+          if (d.closed && data?.r != null) return { resultRef: REOPENED, error };
+          throw new GitHubError("gate", error);
+        }
+      }
+      return { resultRef: REOPENED, error: null };
+    }
+    const item = `/repos/${action.full_name}/issues/${action.number}`;
+    const found = await (await rest(token, "GET", item)).json<{
+      user: { id: number } | null;
+      state: string;
+      locked: boolean;
+      pull_request?: unknown;
+    }>();
+    if ((found.pull_request !== undefined) !== (action.kind === "pr")) return skip("not-author");
+    if (found.user?.id !== authorId) return skip("not-author");
+    if (found.state !== "closed" && !done) return skip("not-closed");
+    let ref = resultRef;
+    if (found.state === "closed") {
+      try {
+        if (action.kind === "pr") {
+          await rest(token, "PATCH", `/repos/${action.full_name}/pulls/${action.number}`, {
+            state: "open",
+          });
+        } else {
+          await rest(token, "PATCH", item, { state: "open", state_reason: "reopened" });
+        }
+      } catch (err) {
+        if (err instanceof GitHubError && err.status === 422) return skip("cannot-reopen");
+        throw err;
+      }
+      ref = REOPENED;
+    }
+    if (found.locked) {
+      try {
+        await rest(token, "DELETE", `${item}/lock`);
+      } catch (err) {
+        if (err instanceof GitHubError) return { resultRef: ref, error: err.reason };
+        throw err;
+      }
+    }
+    return { resultRef: REOPENED, error: null };
+  } catch (err) {
+    if (!(err instanceof GitHubError)) throw err;
+    if (err.status === 404 || err.status === 410) return skip("gone");
+    return { resultRef, error: err.reason };
+  }
+}
+
 /**
  * Sends a close the webhook just queued, and records the result (plan 3.22, 2.2). Runs
  * after the response, under the op's lease; anything that fails is retried by the cron.
@@ -385,21 +553,24 @@ function opWhere(ref: OpRef, n: number): [string, number | string] {
  * ends, so neither another run nor a webhook sends it meanwhile. A webhook queues its op
  * already held.
  */
-export function claimDue(db: D1Database, kind: OpKind, now: string, limit: number) {
+export function claimDue(db: D1Database, kinds: OpKind | OpKind[], now: string, limit: number) {
   return db
     .prepare(
       `UPDATE github_ops SET next_at = ?1
        WHERE id IN (
-         SELECT id FROM github_ops WHERE kind = ?2 AND status = 'queued' AND next_at <= ?3
+         SELECT id FROM github_ops WHERE kind IN (SELECT value FROM json_each(?2))
+           AND status = 'queued' AND next_at <= ?3
          ORDER BY next_at LIMIT ?4)
-       RETURNING id, payload, attempts, result_ref`,
+       RETURNING id, kind, subject_id, payload, attempts, result_ref`,
     )
-    .bind(leaseEnd(now), kind, now, limit);
+    .bind(leaseEnd(now), JSON.stringify([kinds].flat()), now, limit);
 }
 
 /** An op the claim took, as it returns it. */
 export interface Claimed {
   id: number;
+  kind: OpKind;
+  subject_id: number | null;
   payload: string;
   attempts: number;
   result_ref: string | null;
@@ -458,7 +629,7 @@ export async function purgeGate(db: D1Database, now: string): Promise<void> {
     db.prepare("DELETE FROM gate_items WHERE seen_at < ?").bind(before(KEPT_DAYS.items)),
     db
       .prepare(
-        `DELETE FROM github_ops WHERE kind IN ('gate_action', 'matrix_send') AND (
+        `DELETE FROM github_ops WHERE kind IN ('gate_action', 'matrix_send', 'reopen') AND (
            (status = 'confirmed' AND confirmed_at < ?1) OR (status = 'failed' AND next_at < ?1)
            OR (kind = 'matrix_send' AND status = 'queued' AND created_at < ?2
                AND COALESCE(json_extract(payload, '$.template'), '')
