@@ -400,7 +400,7 @@ export type AgreeOutcome =
   | { kind: "agreed" }
   /** Agreed by this request. */
   /** `thanks` is where to go next: the reopen page when a reopen was queued (plan 3.32, 2.3). */
-  | { kind: "joined"; thanks?: string }
+  | { kind: "joined" }
   | {
       kind: "form";
       versions: CurrentVersion[];

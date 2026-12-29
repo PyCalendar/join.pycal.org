@@ -1,6 +1,6 @@
 // Reopening an item the gate closed, once its author agrees (plan 3.32).
 import { type Kind, PATHS } from "../config";
-import { type AgreeOutcome, hasAgreed, type Standing } from "./agreement";
+import { hasAgreed, type Standing } from "./agreement";
 import { type AuditEntry, type Decision, pidActor } from "./audit";
 import { activeBan } from "./bans";
 import { firstOf } from "./d1";
@@ -51,48 +51,11 @@ export function reopenTargetRead(db: D1Database, t: ReopenTarget): D1PreparedSta
     .bind(t.kind, t.number, t.repo);
 }
 
-interface TargetRow {
+export interface TargetRow {
   installation_id: number;
   full_name: string;
   reopen_on_join: number;
   outcome: string | null;
-}
-
-/**
- * Adds a reopen to an agreement that just made someone entitled (plan 3.32, 2.3): only for
- * a first agreement or one after lapsing, on a repo that reopens, for an item the gate
- * closed. The op names the person by their subject, never their GitHub id, so deleting
- * their data deletes it; each person queues it once, so someone else using the link can't
- * take the author's place. Anything else leaves the agreement
- * as it was, and the person goes to the plain thanks page.
- */
-export function withReopen(
-  db: D1Database,
-  githubId: number,
-  t: ReopenTarget,
-  target: D1Result | undefined,
-  decision: Decision<AgreeOutcome>,
-  ts: string,
-): Decision<AgreeOutcome> {
-  const change = decision.change;
-  const row = firstOf<TargetRow>(target);
-  const joined = change?.entries.at(-1);
-  if (
-    decision.result.kind !== "joined" ||
-    change === undefined ||
-    joined?.action !== "member.joined" ||
-    !reopenable(row)
-  ) {
-    return decision;
-  }
-  const queued = queueReopen(db, githubId, t, row, joined.actor, joined.subject ?? null, ts);
-  return {
-    result: { kind: "joined", thanks: thanksFromPath(t) },
-    change: {
-      statements: [...change.statements, ...queued.statements],
-      entries: [...change.entries, ...queued.entries],
-    },
-  };
 }
 
 /**
@@ -141,7 +104,7 @@ function queueReopen(
 }
 
 /** Whether the gate closed `t` on a repo that reopens, so a reopen of it may be queued. */
-function reopenable(row: TargetRow | undefined): row is TargetRow {
+export function reopenable(row: TargetRow | undefined): row is TargetRow {
   return row !== undefined && row.reopen_on_join === 1 && row.outcome === "closed";
 }
 

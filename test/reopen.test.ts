@@ -78,9 +78,15 @@ async function closedByGate(on = true, kind: Kind = "issue") {
 }
 
 /** AUTHOR agrees through the link for item 7 of `kind`. */
-async function agreeFrom(kind: Kind = "issue") {
-  const ids = await publishAll();
-  return post(PATHS.join, [...agreeForm(ids), ...fromFields(kind)], await signIn(AUTHOR.id));
+/** AUTHOR agrees through the link for item 7 of `kind`, then presses "Reopen it". */
+async function agreeFrom(kind: Kind = "issue", githubId = AUTHOR.id) {
+  const { results } = await env.DB.prepare("SELECT id FROM document_versions ORDER BY id").all<{
+    id: number;
+  }>();
+  const ids = results.length > 0 ? results.map((r) => r.id) : await publishAll();
+  const cookie = await signIn(githubId);
+  await post(PATHS.join, [...agreeForm(ids), ...fromFields(kind)], cookie);
+  return post(fromPath(REPO.id, kind, 7), [], cookie);
 }
 
 async function reopenOps() {
@@ -244,17 +250,28 @@ describe("the link", () => {
 });
 
 describe("agreeing through the link", () => {
-  it("queues one reopen for the person, audits it and thanks them with the item", async () => {
+  it("leads back to the item's button, queuing nothing until it's pressed", async () => {
     await closedByGate();
+    const ids = await publishAll();
+    const cookie = await signIn(AUTHOR.id);
+    const agreed = await post(PATHS.join, [...agreeForm(ids), ...fromFields("issue")], cookie);
+    const path = fromPath(REPO.id, "issue", 7);
+    expect(redirectOf(agreed)).toEqual([303, path]);
+    expect(await reopenOps()).toEqual([]);
+    const page = await getText(path, cookie);
+    expect(page).toContain(escaped(copy.join.reopenRules));
+    expect(page).toContain(escaped(copy.join.reopenButton));
+  });
+
+  it("queues one reopen when pressed, audits it and thanks them with the item", async () => {
+    await closedByGate();
+    const ids = await publishAll();
+    const cookie = await signIn(AUTHOR.id);
+    await post(PATHS.join, [...agreeForm(ids), ...fromFields("issue")], cookie);
     const { res, d1 } = await fetchCounted(
-      new Request(`${ORIGIN}${PATHS.join}`, {
+      new Request(`${ORIGIN}${fromPath(REPO.id, "issue", 7)}`, {
         method: "POST",
-        headers: {
-          cookie: await signIn(AUTHOR.id),
-          origin: ORIGIN,
-          "content-type": "application/x-www-form-urlencoded",
-        },
-        body: new URLSearchParams([...agreeForm(await publishAll()), ...fromFields("issue")]),
+        headers: { cookie, origin: ORIGIN },
         redirect: "manual",
       }),
     );
@@ -297,18 +314,24 @@ describe("agreeing through the link", () => {
         await env.DB.prepare("UPDATE gate_repos SET public = 0").run();
       },
     ],
-  ])("queues nothing and thanks them plainly when %s", async (_, setUp) => {
+  ])("offers no button and queues nothing when %s", async (_, setUp) => {
     await setUp();
-    expect(redirectOf(await agreeFrom())).toEqual([303, PATHS.thanks]);
+    const ids = await publishAll();
+    const cookie = await signIn(AUTHOR.id);
+    await post(PATHS.join, [...agreeForm(ids), ...fromFields("issue")], cookie);
+    const { res } = await fetchCounted(getRequest(fromPath(REPO.id, "issue", 7), cookie));
+    expect(redirectOf(res)).toEqual([303, PATHS.status]);
+    expect(redirectOf(await post(fromPath(REPO.id, "issue", 7), [], cookie))).toEqual([
+      303,
+      PATHS.status,
+    ]);
     expect(await reopenOps()).toEqual([]);
   });
 
   it("keeps the author's reopen when someone else used their link first", async () => {
     await closedByGate();
-    const ids = await publishAll();
-    const other = 9600;
-    await post(PATHS.join, [...agreeForm(ids), ...fromFields("issue")], await signIn(other));
-    await post(PATHS.join, [...agreeForm(ids), ...fromFields("issue")], await signIn(AUTHOR.id));
+    await agreeFrom("issue", 9600);
+    await agreeFrom();
     expect(await reopenOps()).toHaveLength(2);
   });
 

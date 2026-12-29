@@ -62,7 +62,7 @@ export const copy = {
     reposLink: "The projects page",
     closingTitle: "Once a repository closes new items",
     closing:
-      "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. Some repositories reopen them once their author agrees: the comment says so and has the link to use. Elsewhere they stay closed: after agreeing, open a new one. A maintainer who reopens one by hand also has to unlock it.",
+      "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. Some repositories reopen them once their author agrees: the comment says so and has the link to use. A reopened item is held to the rules like a new one. Elsewhere they stay closed: after agreeing, open a new one. A maintainer who reopens one by hand also has to unlock it.",
     comments: "Anyone can comment on existing issues, pull requests and discussions.",
     botsTitle: "Bots",
     bots: "These bots can open items without agreeing:",
@@ -109,9 +109,9 @@ export const copy = {
     banned: "This account can't currently contribute here. Questions or an appeal: {email}.",
     // For a repo that reopens items once their author agrees (plan 3.32, 2.1).
     firstReopen:
-      "Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, this {item} will be reopened.",
+      "Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, you can ask for this {item} to be reopened there, if it follows the rules.",
     lapsedReopen:
-      "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, this {item} will be reopened.",
+      "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, you can ask for this {item} to be reopened there, if it follows the rules.",
     items: { issue: "issue", pr: "pull request", discussion: "discussion" } satisfies Record<
       Kind,
       string
@@ -145,7 +145,9 @@ export const copy = {
     // For someone who has agreed already and follows a gate comment's link (plan 3.32).
     reopenTitle: "Reopen your item",
     reopenIntro:
-      "You've agreed to the rules already. If PyCal Gate closed the {item} you opened, numbered {number}, it can reopen it within the hour.",
+      "You've agreed to the rules. If PyCal Gate closed the {item} you opened, numbered {number}, it can reopen it within the hour.",
+    reopenRules:
+      "Ask only if it follows the rules you agreed to. A reopened item is held to them like a new one, and one that doesn't can be closed again and handled under our Code of Conduct.",
     reopenButton: "Reopen it",
     reopenNo: "Not now, go to your agreement",
     // One box per document (plan 3.26, 3.2).
@@ -166,7 +168,7 @@ export const copy = {
     text: "Thank you for agreeing to the PyCalendar rules. You can contribute to every PCE project.",
     guides: "Before you contribute to a project, read its contributing guide:",
     reopen:
-      "If you opened {item} and PyCal Gate closed it, it will reopen it within the hour. {status} shows when it has.",
+      "If you opened {item} and PyCal Gate closed it, it will reopen it within the hour. {status} shows when it has. Make sure it follows the rules you agreed to: a reopened item is held to them like a new one.",
   },
   status: {
     title: "Your agreement",

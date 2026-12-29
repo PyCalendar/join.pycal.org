@@ -14,7 +14,14 @@ import {
 } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
 import { activeBan, banMacs } from "../lib/bans";
-import { decideReopenRequest, reopenTargetRead, thanksFromPath, withReopen } from "../lib/reopen";
+import { firstOf } from "../lib/d1";
+import {
+  decideReopenRequest,
+  reopenable,
+  reopenTargetRead,
+  type TargetRow,
+  thanksFromPath,
+} from "../lib/reopen";
 import { prefixIds } from "../lib/sanitize";
 import { requireSession, type SignedIn } from "../lib/session";
 import {
@@ -158,7 +165,7 @@ async function respond(
     case "agreed":
       return c.redirect(PATHS.status, 303);
     case "joined":
-      return c.redirect(outcome.thanks ?? PATHS.thanks, 303);
+      return c.redirect(PATHS.thanks, 303);
     case "form": {
       if (!outcome.problem) {
         return c.html(await joinPage(outcome.versions, outcome.toSign, ticked, undefined, from));
@@ -190,6 +197,7 @@ function reopenPage(from: From) {
       <p>
         {fillText(t.reopenIntro, { item: copy.gateComment.items[from.kind], number: from.number })}
       </p>
+      <p>{t.reopenRules}</p>
       <form method="post" action={fromPath(from.repo, from.kind, from.number)}>
         <button type="submit">{t.reopenButton}</button>
       </form>
@@ -203,11 +211,20 @@ function reopenPage(from: From) {
 join.get(FROM_ROUTE, async (c) => {
   // fromOf takes the route's own parts, which the pattern already checked.
   const from = fromOf(c.req.param()) as From;
-  const outcome = agreePage(await standingNow(c, true));
-  // Someone who has agreed already asks with a button: a link loaded ahead of time by a
-  // browser mustn't queue anything.
-  if (outcome.kind === "agreed") return c.html(reopenPage(from));
-  return respond(c, outcome, new Set(), from);
+  const db = c.env.DB;
+  const now = new Date().toISOString();
+  const macs = await banMacs(c.env, c.var.githubId);
+  const results = await db.batch([
+    ...standingReads(db, c.var.githubId, now, true, macs),
+    reopenTargetRead(db, from),
+  ]);
+  const outcome = agreePage(standing(results));
+  if (outcome.kind !== "agreed") return respond(c, outcome, new Set(), from);
+  // Everyone asks with a button, confirming the item follows the rules; a link a browser
+  // loads ahead of time mustn't queue anything. An item that can't be reopened gets no
+  // button.
+  if (!reopenable(firstOf<TargetRow>(results.at(-1)))) return c.redirect(PATHS.status, 303);
+  return c.html(reopenPage(from));
 });
 
 // "Reopen it", from someone who has already agreed (plan 3.32).
@@ -249,19 +266,21 @@ join.post(PATHS.join, async (c) => {
   const form = { ticked, shown: [body.version ?? []].flat().filter((v) => typeof v === "string") };
   const macs = await banMacs(c.env, githubId);
   const from = fromOf(body);
-  const reads = standingReads(db, githubId, ts, true, macs);
   const outcome = await withAudit(
     db,
     ts,
-    from === null ? reads : [...reads, reopenTargetRead(db, from)],
+    standingReads(db, githubId, ts, true, macs),
     async (results) => {
       const s = standing(results);
       // A ban is checked by fingerprint, so deleting your data doesn't clear it (plan 3.31, 2.4).
       if (activeBan(s.bans, ts)) return { result: { kind: "banned" } as const };
-      const decision = await decideAgreement(db, githubId, form, s, ts);
-      if (from === null) return decision;
-      return withReopen(db, githubId, from, results.at(-1), decision, ts);
+      return decideAgreement(db, githubId, form, s, ts);
     },
   );
+  // Agreeing through a gate comment's link leads back to it, where the person asks for the
+  // reopen with a button, confirming the item follows the rules (plan 3.32).
+  if (from !== null && outcome.kind === "joined") {
+    return c.redirect(fromPath(from.repo, from.kind, from.number), 303);
+  }
   return respond(c, outcome, ticked, from);
 });
