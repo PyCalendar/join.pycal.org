@@ -2,7 +2,8 @@
 // after `wrangler deploy`, and tries again while the new version reaches every location.
 // Needs PUBLIC_ORIGIN and SIGN_IN_CLIENT_ID, the same variables the deploy passes.
 import { PATHS, PRIVACY_POLICY } from "../src/config.ts";
-import { copy } from "../src/copy.ts";
+// Straight from the build: Node needs the extension that src/copy.ts leaves out.
+import { copy } from "../src/generated/copy.ts";
 
 const ATTEMPTS = 5;
 const WAIT_MS = 10_000;
