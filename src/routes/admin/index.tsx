@@ -7,6 +7,7 @@ import { sessionOrNotFound } from "../../lib/session";
 import { HiddenEmailError } from "../../lib/snapshot";
 import { messagePage } from "../../views/Layout";
 import { agreements } from "./agreements";
+import { bans } from "./bans";
 import { gate } from "./gate";
 import { people } from "./people";
 import { security } from "./security";
@@ -19,6 +20,7 @@ const SECTIONS: AdminSection[] = [
   { home: PATHS.gate, title: copy.gate.title },
   { home: PATHS.security, title: copy.security.title },
   { home: PATHS.people, title: copy.people.title },
+  { home: PATHS.bans, title: copy.bans.title },
 ];
 
 // Only the admin sections: any other path stays a plain 404 with no D1 or GitHub call.
@@ -29,6 +31,7 @@ admin.route("/", agreements);
 admin.route("/", gate);
 admin.route("/", security);
 admin.route("/", people);
+admin.route("/", bans);
 
 function titleFor(path: string): string {
   return SECTIONS.find((s) => path.startsWith(s.home))?.title ?? copy.admin.title;

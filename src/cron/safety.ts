@@ -2,12 +2,12 @@ import { BOTS, isOrgRepo, type Kind } from "../config";
 import type { Env } from "../env";
 import { agreementReads, agreementsOf, hasAgreed } from "../lib/agreement";
 import { type AuditEntry, withAuditOrPlain } from "../lib/audit";
+import { type BanRow, banMacs, banState, bansRead } from "../lib/bans";
 import { rowsOf } from "../lib/d1";
 import { graphql, SAFETY_WINDOW_DAYS } from "../lib/enforce";
 import {
   allowedBot,
   countItem,
-  heldIn,
   type Item,
   type ItemRef,
   itemKey,
@@ -15,6 +15,7 @@ import {
   MODES_WITH_REPOS,
   queueClose,
   seeItem,
+  seenAndCommented,
   writeChecks,
 } from "../lib/gate";
 import { GitHubError } from "../lib/github";
@@ -154,19 +155,27 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
   const items = await newestItems(env, named, now, clock);
   if (items.length === 0) return 0;
   const canWriteNow = writeChecks(env, clock, LIVE_CHECKS);
+  const authors = [...new Set(items.map((i) => i.author.id))];
+  // Each author's ban fingerprints, to find who a ban in force is about (plan 3.31, 2.4).
+  const macsOf = new Map(
+    await Promise.all(authors.map(async (id) => [id, await banMacs(env, id)] as const)),
+  );
   const reads = [
-    heldIn(db, "gate_items", items),
-    heldIn(db, "gate_commented", items),
-    ...agreementReads(
-      db,
-      items.map((i) => i.author.id),
-      now,
-    ),
+    seenAndCommented(db, items),
+    bansRead(db, [...macsOf.values()].flat()),
+    ...agreementReads(db, authors, now),
   ];
   // Items let through need no audit row, so with no close they're written on their own.
-  return withAuditOrPlain(db, now, reads, async ([seen, commented, ...people]) => {
-    const known = new Set(rowsOf<ItemRef>(seen).map(itemKey));
-    const greeted = new Set(rowsOf<ItemRef>(commented).map(itemKey));
+  return withAuditOrPlain(db, now, reads, async ([held, bans, ...people]) => {
+    const rows = rowsOf<ItemRef & { t: string }>(held);
+    const known = new Set(rows.filter((r) => r.t === "gate_items").map(itemKey));
+    const greeted = new Set(rows.filter((r) => r.t === "gate_commented").map(itemKey));
+    const inForce = new Set(
+      rowsOf<BanRow>(bans)
+        .filter((b) => banState(b, now) === "active")
+        .map((b) => b.id_mac),
+    );
+    const isBanned = (id: number) => (macsOf.get(id) ?? []).some((m) => inForce.has(m));
     const agreementOf = agreementsOf(people);
     const statements: D1PreparedStatement[] = [];
     const entries: AuditEntry[] = [];
@@ -178,8 +187,10 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
       const key = itemKey(itemRef(item));
       if (known.has(key)) continue;
       const agreement = agreementOf(item.author.id);
-      let compliant = allowedBot(item.repo.full_name, item.author.id) || hasAgreed(agreement);
-      if (!compliant) {
+      const banned = isBanned(item.author.id);
+      let compliant =
+        !banned && (allowedBot(item.repo.full_name, item.author.id) || hasAgreed(agreement));
+      if (!compliant && !banned) {
         const check = canWriteNow(item.installationId, item.repo.full_name, item.author.login);
         // Past the run's budget of live checks, the next run judges it.
         if (check === undefined) continue;
@@ -190,7 +201,7 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
         room--;
         continue;
       }
-      const close = queueClose(db, item, greeted.has(key), agreement, now, now);
+      const close = queueClose(db, item, greeted.has(key), agreement, now, now, banned);
       const writes = [
         seeItem(db, item, "closed", now),
         ...close.statements,

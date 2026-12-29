@@ -34,6 +34,7 @@ export default defineConfig(async () => {
             GATE_WEBHOOK_SECRET: "test-gate-webhook-secret",
             GATE_APP_PRIVATE_KEY: gate.privateKey,
             TEST_GATE_APP_PUBLIC_KEY: gate.publicKey,
+            BAN_PEPPER: "test-ban-pepper-at-least-thirty-two-characters",
           },
         },
       }),

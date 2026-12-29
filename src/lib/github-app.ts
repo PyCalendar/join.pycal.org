@@ -234,6 +234,28 @@ async function askGitHub(app: AppInstallation, githubId: number, clock: Clock): 
   return membership?.state === "active" && membership.role === OWNER_ROLE;
 }
 
+/** A GitHub account as a lookup returns it: its id, login and kind (`User`, `Organization`, `Bot`). */
+export interface FoundAccount {
+  id: number;
+  login: string;
+  type: string;
+}
+
+/**
+ * Looks up an account by login with PyCal Join's token (plan 3.31, 2.2; GitHub lists
+ * `GET /users/{username}` for installation tokens, F221). Null when GitHub has no such
+ * account; throws GitHubError when it can't answer.
+ */
+export async function findAccount(
+  app: AppInstallation,
+  login: string,
+  clock: Clock,
+): Promise<FoundAccount | null> {
+  const token = await installationToken(app, MEMBERSHIP_READS, clock);
+  const user = await getOrNull<FoundAccount>("owner", `/users/${encodeURIComponent(login)}`, token);
+  return user === null ? null : { id: user.id, login: user.login, type: user.type };
+}
+
 /**
  * Whether GitHub says `githubId` is an active owner of ORG. A yes is asked live every
  * time, so a demotion counts at once; a no is reused for NOT_OWNER_MS, so people who

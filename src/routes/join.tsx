@@ -13,6 +13,7 @@ import {
   standingReads,
 } from "../lib/agreement";
 import { withAudit } from "../lib/audit";
+import { activeBan, banMacs } from "../lib/bans";
 import { prefixIds } from "../lib/sanitize";
 import { requireSession, type SignedIn } from "../lib/session";
 import {
@@ -121,6 +122,11 @@ async function respond(
   switch (outcome.kind) {
     case "not-open":
       return c.html(messagePage(copy.join.title, copy.join.notOpen), 503);
+    case "banned":
+      return c.html(
+        messagePage(copy.join.title, fillParts(copy.join.banned, { email: emailLink })),
+        403,
+      );
     case "agreed":
       return c.redirect(PATHS.status, 303);
     case "joined":
@@ -155,8 +161,17 @@ join.post(PATHS.join, async (c) => {
       .map((field) => field.slice(AGREE_PREFIX.length)),
   );
   const form = { ticked, shown: [body.version ?? []].flat().filter((v) => typeof v === "string") };
-  const outcome = await withAudit(db, ts, standingReads(db, githubId, ts, true), (results) =>
-    decideAgreement(db, githubId, form, standing(results), ts),
+  const macs = await banMacs(c.env, githubId);
+  const outcome = await withAudit(
+    db,
+    ts,
+    standingReads(db, githubId, ts, true, macs),
+    (results) => {
+      const s = standing(results);
+      // A ban is checked by fingerprint, so deleting your data doesn't clear it (plan 3.31, 2.4).
+      if (activeBan(s.bans, ts)) return { result: { kind: "banned" } as const };
+      return decideAgreement(db, githubId, form, s, ts);
+    },
   );
   return respond(c, outcome, ticked);
 });

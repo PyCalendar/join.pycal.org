@@ -12,6 +12,7 @@ import {
 } from "../lib/plain-data";
 import { KEPT } from "../lib/privacy";
 import { utcDateTime } from "../lib/time";
+import { BanCard, relevantBan } from "./BanCard";
 
 /** How many of a person's own admin entries the page lists; the download has them all. */
 export const ADMIN_SHOWN = 100;
@@ -76,6 +77,8 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
   const about = newest.filter((r) => isAboutThem(r, pids));
   const asAdmin = newest.filter((r) => !isAboutThem(r, pids));
   const current = signedInAt?.toISOString();
+  const now = new Date().toISOString();
+  const ban = relevantBan(data.bans, now);
   return (
     <>
       <p>{t.intro}</p>
@@ -99,6 +102,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
       )}
       <h2>{t.agreementTitle}</h2>
       {agreementLine(data.agreement)}
+      {ban !== undefined && <BanCard ban={ban} now={now} />}
       {data.signatures.length > 0 && (
         <>
           <h2>{t.signedTitle}</h2>

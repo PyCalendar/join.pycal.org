@@ -1,5 +1,6 @@
 import { escapeToBuffer } from "hono/utils/html";
 import {
+  BANS,
   isKind,
   isOrgRepo,
   itemUrl,
@@ -33,6 +34,9 @@ type Template =
   | "owners_changed"
   | "write_access_changed"
   | "invitations_changed"
+  | "ban_proposed"
+  | "ban_confirmed"
+  | "ban_changed"
   | "test";
 
 /** The alerts that ping everyone in the room. */
@@ -42,6 +46,8 @@ const URGENT = new Set<Template>([
   "repo_lost",
   "owners_changed",
   "write_access_changed",
+  // A second admin has to confirm it in time (plan 3.31, 2.8).
+  "ban_proposed",
 ]);
 
 /** Whether `a` pings the room: an urgent template, or invitations that would make an owner. */
@@ -132,6 +138,11 @@ export const DIGEST_COUNTS = [
   "failed",
   "queued",
   "honeypot",
+  // Suspensions and bans (plan 3.31, 2.8): waiting for a second admin, appeals waiting
+  // for a decision, and suspensions ending within a week.
+  "ban_proposals",
+  "ban_appeals",
+  "ban_ending",
 ] as const;
 export type DigestCounts = Record<(typeof DIGEST_COUNTS)[number], number>;
 
@@ -151,6 +162,10 @@ const ARGS: Record<Template, Record<string, Check>> = {
   owners_changed: { unexpected: count, missing: count },
   write_access_changed: { repo: orgRepo, before: count, after: count },
   invitations_changed: { owners: count, others: count },
+  // Never an account, a fingerprint, a case or a rule: those stay on the admin page.
+  ban_proposed: {},
+  ban_confirmed: {},
+  ban_changed: { outcome: (v) => v === "reduced" || v === "lifted" },
   test: {},
 };
 
@@ -316,6 +331,25 @@ function alertBlocks(a: Alert, origin: string): Block[] {
       return checked(t.writeAccessChanged, { ...counts, repo: repoLink(x.repo as string) });
     case "invitations_changed":
       return checked(t.invitationsChanged, counts);
+    case "ban_proposed":
+      return [
+        p(
+          ...fillParts<Piece>(t.banProposed, {
+            days: BANS.confirmDays,
+            link: link(`${origin}${PATHS.bans}`),
+          }),
+        ),
+      ];
+    case "ban_confirmed":
+      return [p(...fillParts<Piece>(t.banConfirmed, { link: link(`${origin}${PATHS.bans}`) }))];
+    case "ban_changed":
+      return [
+        p(
+          ...fillParts<Piece>(x.outcome === "lifted" ? t.banLifted : t.banReduced, {
+            link: link(`${origin}${PATHS.bans}`),
+          }),
+        ),
+      ];
     case "test":
       return [p(t.test)];
   }
@@ -357,6 +391,14 @@ function digestBlocks(x: Record<string, unknown>, admin: Link): Block[] {
     blocks.push(p(fillText(t.ops, { failed: n("failed"), queued: n("queued") })));
   }
   if (n("honeypot") > 0) blocks.push(p(fillText(t.honeypot, { hits: n("honeypot") })));
+  // A digest queued before bans existed has no ban counts, so they read as nothing.
+  const ban = (k: string) => n(k) || 0;
+  const bans = {
+    proposals: ban("ban_proposals"),
+    appeals: ban("ban_appeals"),
+    ending: ban("ban_ending"),
+  };
+  if (Object.values(bans).some((v) => v > 0)) blocks.push(p(fillText(t.bans, bans)));
   blocks.push(p(admin));
   return blocks;
 }

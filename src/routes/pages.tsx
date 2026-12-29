@@ -4,6 +4,7 @@ import {
   BOTS,
   CLAUSE_STARTS,
   type Clause,
+  COC_APPEALS,
   COC_ENFORCEMENT,
   KINDS,
   type Kind,
@@ -14,12 +15,15 @@ import {
 } from "../config";
 import { copy, fillParts } from "../copy";
 import { dueDocs, hasAgreed, type Standing, standingNow } from "../lib/agreement";
+import { banState } from "../lib/bans";
 import { docParam, signedDocParam, versionPage } from "../lib/documents";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { isRetired } from "../lib/plain-data";
+import { KEPT } from "../lib/privacy";
 import { requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate, utcDateTime } from "../lib/time";
+import { BanCard, relevantBan } from "../views/BanCard";
 import {
   agreeLink,
   docLink,
@@ -115,7 +119,14 @@ pages.get(PATHS.rules, async (c) => {
             </li>
           ))}
         </ul>
-        <p>{fillParts(t.appeal, { email: emailLink })}</p>
+        <p>
+          {fillParts(t.appeal, {
+            days: KEPT.banAppealDays,
+            email: emailLink,
+            appeals: <a href={COC_APPEALS}>{t.appealsLink}</a>,
+          })}
+        </p>
+        <p>{t.bans}</p>
         <h2>{t.keepTitle}</h2>
         <p>{fillParts(t.keep, { privacy: <a href={PATHS.privacy}>{t.privacyLink}</a> })}</p>
       </>,
@@ -268,11 +279,14 @@ function standingCard({ timing, versions }: Standing) {
 pages.get(PATHS.status, requireSession, async (c) => {
   const s = await standingNow(c);
   const t = copy.status;
+  const now = new Date().toISOString();
+  const ban = relevantBan(s.bans, now);
   return c.html(
     titledPage(
       copy.status.title,
       <>
-        {standingCard(s)}
+        {ban === undefined || banState(ban, now) !== "active" ? standingCard(s) : null}
+        {ban !== undefined && <BanCard ban={ban} now={now} />}
         {s.signed.length > 0 && (
           <>
             <h2>{copy.status.signedTitle}</h2>

@@ -1,7 +1,7 @@
 import type { Env } from "../env";
 import { purgeGate } from "../lib/enforce";
 import { clockAt } from "../lib/github-app";
-import { purgeAdminLinks } from "../lib/personal-data";
+import { purgeKept } from "../lib/personal-data";
 import { purgeSessions } from "../lib/session";
 import { runAlerts } from "./alerts";
 import { runChecks } from "./checks";
@@ -25,7 +25,7 @@ export async function scheduled(_controller: ScheduledController, env: Env): Pro
   const clock = clockAt(date);
   const jobs = [
     () => purgeSessions(env.DB, now),
-    () => purgeAdminLinks(env.DB, now),
+    () => purgeKept(env.DB, now),
     () => purgeGate(env.DB, now),
     () => runSafety(env, clock),
     () => runTimers(env.DB, now),

@@ -15,6 +15,7 @@ import {
   GITHUB_ACTOR,
   withAuditOrPlain,
 } from "./audit";
+import { activeBan, banMacs } from "./bans";
 import { firstOf, hasRows, rowsOf } from "./d1";
 import {
   cancelQueued,
@@ -244,8 +245,27 @@ export function heldIn(
     .bind(JSON.stringify(items.map((i) => [i.repo.id, i.kind, i.number])));
 }
 
-/** The reads every item decision starts with, for one batch. */
-function decisionReads(db: D1Database, d: Delivery, item: Item): D1PreparedStatement[] {
+/**
+ * Which of `items` the gate already saw and already commented on, in one read: rows of
+ * repo_id, kind, number and the table they're from (plan 3.31, 2.4).
+ */
+export function seenAndCommented(db: D1Database, items: Item[]): D1PreparedStatement {
+  const sql = (table: string) =>
+    `SELECT '${table}' AS t, x.repo_id, x.kind, x.number FROM ${table} x JOIN json_each(?1) j
+       ON x.repo_id = json_extract(j.value, '$[0]') AND x.kind = json_extract(j.value, '$[1]')
+         AND x.number = json_extract(j.value, '$[2]')`;
+  return db
+    .prepare(`${sql("gate_items")} UNION ALL ${sql("gate_commented")}`)
+    .bind(JSON.stringify(items.map((i) => [i.repo.id, i.kind, i.number])));
+}
+
+/** The reads every item decision starts with, for one batch; `macs` are the author's ban fingerprints. */
+function decisionReads(
+  db: D1Database,
+  d: Delivery,
+  item: Item,
+  macs: string[],
+): D1PreparedStatement[] {
   return [
     seenRead(db, d),
     db
@@ -253,7 +273,7 @@ function decisionReads(db: D1Database, d: Delivery, item: Item): D1PreparedState
       .bind(item.repo.id, item.kind),
     heldIn(db, "gate_items", [item]),
     heldIn(db, "gate_commented", [item]),
-    ...standingReads(db, item.author.id, d.ts),
+    ...standingReads(db, item.author.id, d.ts, false, macs),
   ];
 }
 
@@ -333,8 +353,15 @@ export function queueClose(
   author: Agreement,
   ts: string,
   nextAt: string,
+  banned = false,
 ) {
-  const comment: Variant | null = commented ? null : hasLapsed(author) ? "lapsed" : "first";
+  const comment: Variant | null = commented
+    ? null
+    : banned
+      ? "banned"
+      : hasLapsed(author)
+        ? "lapsed"
+        : "first";
   const action = gateAction(item, comment);
   const statements = [
     queueOp(db, "gate_action", action, ts, nextAt),
@@ -389,29 +416,35 @@ export async function handleNew(
     return nothingToSend();
   }
   const canWriteNow = writeChecks(env, clock);
-  return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
+  const macs = await banMacs(env, item.author.id);
+  return decideAndWrite(db, d, decisionReads(db, d, item, macs), async (results) => {
     const f = found(results);
     // An item already decided is decided once: a redelivery, or one the safety pass caught
     // first. A redelivery of anything else fails on its GUID when it's written.
     if (f.outcome !== undefined || !reaches(f.mode, item.createdAt)) return { write: record };
-    const outcome = await judge(item, f.mode, f.author, canWriteNow);
+    const banned = activeBan(f.author.bans, d.ts) !== undefined;
+    const outcome = await judge(item, f.mode, f.author, banned, canWriteNow);
     const counted = [seeItem(db, item, outcome, d.ts), countItem(db, utcDay(d.ts), item, outcome)];
     if (outcome !== "closed") return { write: [...counted, ...record] };
-    return closeWrite(queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts)), [
-      ...counted,
-      ...record,
-    ]);
+    const close = queueClose(db, item, f.commented, f.author, d.ts, leaseEnd(d.ts), banned);
+    return closeWrite(close, [...counted, ...record]);
   });
 }
 
-/** Steps 0a (transfers) to 4 for a new item `mode` reaches. */
+/**
+ * Steps 0a (transfers) to 4 for a new item `mode` reaches. Step 0c, a ban under the Code
+ * of Conduct, comes before bots, agreement and write access, and closes only where the
+ * kind enforces, since observe promises to close nothing (plan 3.31, decision 4).
+ */
 async function judge(
   item: NewItem,
   mode: ModeRow,
   author: Standing,
+  banned: boolean,
   canWriteNow: WriteCheck,
 ): Promise<"compliant" | "observed" | "closed" | "skipped_transfer"> {
   if (item.transferred) return "skipped_transfer";
+  if (banned) return mode.mode === "enforce" ? "closed" : "observed";
   if (allowedBot(item.repo.full_name, item.author.id) || hasAgreed(author)) return "compliant";
   if (await canWriteNow(item.installationId, item.repo.full_name, item.author.login)) {
     return "compliant";
@@ -426,7 +459,7 @@ async function judge(
  * agreed by now keeps it open. Anyone else gets it closed and locked again, without a
  * second comment.
  */
-export function handleReopened(
+export async function handleReopened(
   env: Env,
   item: Item,
   sender: Account,
@@ -436,7 +469,8 @@ export function handleReopened(
   const db = env.DB;
   const record = deliveryStatements(db, d);
   const canWriteNow = writeChecks(env, clock);
-  return decideAndWrite(db, d, decisionReads(db, d, item), async (results) => {
+  const macs = await banMacs(env, item.author.id);
+  return decideAndWrite(db, d, decisionReads(db, d, item, macs), async (results) => {
     const f = found(results);
     // Like observe, a repo the gate doesn't enforce on (step 0a) leaves nothing to record.
     if (f.seen || f.mode?.mode !== "enforce") return { write: [] };
@@ -458,7 +492,10 @@ export function handleReopened(
         },
       };
     }
-    if (hasAgreed(f.author)) return { write: [decideAgain(db, item, "compliant"), ...record] };
+    const banned = activeBan(f.author.bans, d.ts) !== undefined;
+    if (!banned && hasAgreed(f.author)) {
+      return { write: [decideAgain(db, item, "compliant"), ...record] };
+    }
     return closeWrite(queueClose(db, item, true, f.author, d.ts, leaseEnd(d.ts)), [
       countItem(db, utcDay(d.ts), item, "closed"),
       ...record,

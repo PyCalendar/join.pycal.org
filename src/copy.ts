@@ -1,4 +1,4 @@
-import type { Clause, Kind, SignedDocId } from "./config";
+import type { BanClause, Clause, Kind, SignedDocId } from "./config";
 import type { CancelReason } from "./lib/enforce";
 import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 import type { RoomFlag } from "./lib/matrix";
@@ -79,7 +79,11 @@ export const copy = {
       "ai-policy.*": "The AI Policy",
     } satisfies Record<Clause, string>,
     clause: "{rule}: from {date}",
-    appeal: "If you think a decision about you is wrong, write to {email}.",
+    // Plan 3.31: the Code of Conduct gains its appeals section first.
+    appeal:
+      "You can appeal a decision about you under the Code of Conduct within {days} days, by writing to {email}, as its {appeals} section says.",
+    appealsLink: "Appeals",
+    bans: "If the Code of Conduct's moderators suspend or ban an account, PyCal Gate closes new issues, pull requests and discussions from it in repositories that close new items, and it can't agree to the rules until the suspension ends. A suspension or ban takes effect here only once two admins have recorded it.",
     keepTitle: "What we keep",
     keep: "The {privacy} says what we keep, why, and for how long.",
     privacyLink: "privacy policy",
@@ -100,6 +104,8 @@ export const copy = {
     first:
       "Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, you're welcome to {new}.",
     why: "GitHub has not provided adequate tools to protect open source software contributors from automated bots and AI slop. The PyCalendar Team has taken steps to remedy that problem with this attestation process. Together we'll maintain a safe and welcoming community, free of bot and AI slop, to learn, develop, and grow.",
+    // For an account suspended or banned under the Code of Conduct (plan 3.2, 3.31).
+    banned: "This account can't currently contribute here. Questions or an appeal: {email}.",
     lapsed:
       "Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, you're welcome to {new}.",
     kinds: { issue: "issues", pr: "pull requests", discussion: "discussions" } satisfies Record<
@@ -135,6 +141,8 @@ export const copy = {
     changed: "These documents changed while you were reading. Please read the new versions.",
     notOpen: "Agreeing isn't open yet. Please check back soon.",
     refused: "We couldn't complete this. If you think that's wrong, write to {email}.",
+    banned:
+      "This account can't agree to the rules at the moment, because of a decision under the Code of Conduct. Questions or an appeal: {email}.",
   },
   // After agreeing (plan 3.26, 3.4).
   thanks: {
@@ -164,6 +172,22 @@ export const copy = {
     erase: "Delete my data",
     withdraw: "Withdraw my agreement",
     signOut: "Sign out",
+    // A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
+    banTitle: "Your suspension or ban",
+    suspended:
+      "This account is suspended under the Code of Conduct until {date}. Until then it can't agree to the rules, and repositories that close new items close new ones from it.",
+    banned:
+      "This account is banned under the Code of Conduct. It can't agree to the rules, and repositories that close new items close new ones from it. It can be appealed at any time, once per calendar quarter.",
+    proposed:
+      "An admin has proposed a suspension or ban of this account under the Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then nothing changes.",
+    banEnded: "A suspension or ban of this account under the Code of Conduct is over.",
+    banRule: "The rule: {rule}. The conduct was on {date}. Reference: {case}.",
+    banAppeal:
+      "You can appeal until {date} by writing to {email}. Admins who weren't part of the decision review it.",
+    banAppealReceived: "Your appeal was received on {date} and is waiting for a decision.",
+    banAppealDecided: "Your appeal was decided: {outcome}.",
+    banEvidence:
+      "join.pycal.org doesn't keep what happened. The moderators tell you about that in private.",
   },
   // Withdrawing an agreement, and deleting your data (plan 3.28).
   withdraw: {
@@ -176,6 +200,8 @@ export const copy = {
     title: "Delete my data",
     intro:
       "This deletes your GitHub account's ID number, what you agreed to and your sign-ins from join.pycal.org. The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send for items you opened are kept for their own short time. Backups keep deleted data for up to {days} days. You can agree to the rules again later, as a new person.",
+    banNote:
+      "If this account is suspended or banned under the Code of Conduct, deleting your data doesn't end that. We keep a keyed fingerprint of your GitHub account's ID number until it ends.",
     confirmLabel: "I understand that this can't be undone.",
     confirm: "Delete my data",
     unconfirmed: "Tick the box to confirm.",
@@ -245,6 +271,14 @@ export const copy = {
     invitationsChanged:
       "Pending invitations to the PyCalendar org changed: {owners} would make an owner, {others} other. {link}",
     test: "A test notice from join.pycal.org.",
+    banProposed:
+      "A suspension or ban was proposed. A second admin needs to confirm it within {days} days, or it lapses. {link}",
+    banConfirmed:
+      "A suspension or ban was confirmed. An owner may block the account on GitHub, by hand, for the same time. {link}",
+    banReduced:
+      "A suspension or ban was reduced. Change the account's block on GitHub by hand, if it has one. {link}",
+    banLifted:
+      "A suspension or ban was lifted. Lift the account's block on GitHub by hand, if it has one. {link}",
     actions: {
       created: "installed",
       added: "installed",
@@ -263,6 +297,7 @@ export const copy = {
         "Agreements to renew: {resign} in their window, {grace} in grace. Lapsed in the last day: {lapsed}.",
       ops: "Closes that failed in the last day: {failed}. Waiting to be sent: {queued}.",
       honeypot: "Bot traps on the agree form yesterday: {hits}.",
+      bans: "Suspensions and bans: {proposals} waiting for a second admin, {appeals} appeals waiting, {ending} ending within a week.",
     },
     unset: "Matrix isn't set up, so alerts aren't sent.",
     broken:
@@ -470,6 +505,19 @@ export const copy = {
     baselineAccepted: "You accepted who can write to {repo} as expected: {writers} accounts.",
     roomFixed: "You marked the alert room's settings as fixed.",
     claimedByYou: "You said that the code {pid} was yours, from before you deleted your data.",
+    removedConduct:
+      "Your agreement ended because of a suspension or ban under the Code of Conduct.",
+    removedRevoked: "An admin ended your agreement.",
+    banProposedAbout:
+      "An admin proposed a {level} under the rule on {rule}, about conduct on {date}. It needed a second admin to confirm it within {days} days.",
+    banProposedByYou: "You proposed a {level} under the rule on {rule}, in case {case}.",
+    banConfirmedAbout: "A second admin confirmed it. {ends} You could appeal until {date}.",
+    banConfirmedByYou: "You confirmed the suspension or ban in case {case}.",
+    banEnds: "It ends on {date}.",
+    banNoEnd: "It has no end date.",
+    appealReceivedByYou: "You recorded an appeal in case {case}.",
+    appealDecidedByYou: "You decided the appeal in case {case}: {outcome}.",
+    rekeyedByYou: "You moved the record in case {case} to a new key.",
     unknownDoc: "a document ({doc})",
     unknownRepo: "a repository that's no longer registered",
     unknownAbout:
@@ -549,6 +597,21 @@ export const copy = {
       "kept_admin_codes.pid": "The code.",
       "kept_admin_codes.last_admin_at": "The last thing you did on the admin pages with it.",
       "kept_admin_codes.keep_until": "When we delete the link.",
+      bans: "Suspensions and bans of your account under the Code of Conduct, proposed ones too.",
+      "bans.id_mac":
+        "The keyed fingerprint of your GitHub account's ID number the record is kept under.",
+      "bans.basis": "Which document the rule is in. See codes.basis.",
+      "bans.clause": "The rule, by its short name in our records.",
+      "bans.level": "What was decided. See codes.level.",
+      "bans.case_ref": "The moderators' reference for the case.",
+      "bans.conduct_date": "When the conduct happened.",
+      "bans.proposed_at": "When an admin proposed it.",
+      "bans.confirmed_at": "When a second admin confirmed it, if they have.",
+      "bans.ends": "When a suspension ends. Empty for a permanent ban.",
+      "bans.appeal_until": "The last day to appeal.",
+      "bans.appeal_received_at": "When your appeal was received, if it was.",
+      "bans.appeal_outcome": "How your appeal was decided. See codes.appeal_outcome.",
+      "bans.state": "Where it stands now. See codes.ban_state.",
     },
     codes: {
       state: {
@@ -560,7 +623,11 @@ export const copy = {
         removed: "Your agreement ended. removed_reason says why.",
         left: "You withdrew your agreement.",
       },
-      removed_reason: { lapsed: "You didn't agree to the new versions in time." },
+      removed_reason: {
+        lapsed: "You didn't agree to the new versions in time.",
+        conduct: "A suspension or ban under the Code of Conduct.",
+        revoked: "An admin ended it.",
+      },
       retiredNote: "No longer part of the rules.",
       method: {
         "clickwrap-v1":
@@ -591,6 +658,11 @@ export const copy = {
         "security.baseline_accepted": "An admin accepted who can write to a repository.",
         "security.room_drift_fixed": "An admin marked the alert room's settings as fixed.",
         "admin.code_claimed": "An admin said that an old code of theirs was theirs.",
+        "ban.proposed": "An admin proposed a suspension or ban under the Code of Conduct.",
+        "ban.confirmed": "A second admin confirmed a suspension or ban.",
+        "ban.appeal_received": "An admin recorded that an appeal was received.",
+        "ban.appeal_decided": "An admin recorded how an appeal was decided.",
+        "ban.rekeyed": "An admin moved a suspension or ban to a new key.",
       },
       status: {
         queued: "PyCal Gate will try to close it soon.",
@@ -599,6 +671,108 @@ export const copy = {
       kind: { issue: "An issue.", pr: "A pull request.", discussion: "A discussion." },
       by: { self: "You did it yourself.", admin: "An admin did it, for a request by email." },
       form: { page: "A page to read. No form means this file." },
+      basis: { coc: "The Code of Conduct.", ai_policy: "The AI policy." },
+      level: { "3": "A suspension, for a set time.", "4": "A permanent ban." },
+      appeal_outcome: {
+        upheld: "The decision stays.",
+        reduced: "It was reduced.",
+        lifted: "It was lifted.",
+      },
+      ban_state: {
+        proposed: "Proposed, waiting for a second admin. It changes nothing until then.",
+        active: "In force.",
+        ended: "Over, kept until the time to appeal has passed.",
+      },
+    },
+  },
+  // The rules a suspension or ban can be under, as admins and the person see them (plan 3.31, 2.3).
+  banClauses: {
+    "coc.restricted.1-harassment": "harassment, in the Code of Conduct",
+    "coc.restricted.2-character-attacks": "character attacks, in the Code of Conduct",
+    "coc.restricted.3-stereotyping": "stereotyping or discrimination, in the Code of Conduct",
+    "coc.restricted.4-sexualization": "sexualization, in the Code of Conduct",
+    "coc.restricted.5-confidentiality": "violating confidentiality, in the Code of Conduct",
+    "coc.restricted.6-endangerment": "endangerment, in the Code of Conduct",
+    "coc.restricted.7-well-being": "threatening the community's well-being, in the Code of Conduct",
+    "coc.other.1-misleading-identity": "misleading identity, in the Code of Conduct",
+    "coc.other.2-attribution": "failing to credit sources, in the Code of Conduct",
+    "coc.other.3-promotion": "promotional materials, in the Code of Conduct",
+    "coc.other.4-communication": "irresponsible communication, in the Code of Conduct",
+    "coc.other.5-ai-policy": "breaking the AI policy, in the Code of Conduct",
+    "ai-policy.read-only": "read-only use, in the AI policy",
+    "ai-policy.not-allowed": "what you may not use GenAI for, in the AI policy",
+    "ai-policy.no-agent-accounts": "accounts run by an AI agent, in the AI policy",
+    "ai-policy.disclosure": "disclosure, in the AI policy",
+    "ai-policy.responsibility": "your responsibility, in the AI policy",
+  } satisfies Record<BanClause, string>,
+  banLevels: { 3: "suspension", 4: "permanent ban" },
+  // Admin-only: suspensions and bans under the Code of Conduct (plan 3.31, 2.2).
+  bans: {
+    title: "Suspensions and bans",
+    intro:
+      "Record a suspension or ban the Community Moderators decided under the Code of Conduct. One admin proposes it, and it takes effect only once a second admin confirms it. Nobody acts on their own case. What happened stays with the moderators: only the case reference goes here.",
+    pepperUnset:
+      "BAN_PEPPER isn't set, or is too short, so bans can't be recorded and none is applied.",
+    pending: "Waiting for a second admin: {count}.",
+    oldKey: "Kept under an old key, to move to the new one: {count}.",
+    none: "No suspensions or bans are recorded.",
+    row: "{case}: a {level} under the rule on {rule}, for conduct on {date}.",
+    proposedBy:
+      "Proposed by {who} on {date}. It lapses on {lapses} unless a second admin confirms it.",
+    activeUntil: "Confirmed by {who} on {date}. In force until {end}.",
+    activePermanent: "Confirmed by {who} on {date}. Permanent, until an appeal changes it.",
+    appealAnyTime: "A permanent ban can be appealed at any time, once per calendar quarter.",
+    ended: "Over. It's kept until the appeal window closes on {date}.",
+    appealOpen: "Appeals are open until {date}.",
+    appealReceived: "An appeal was received on {date} and waits for a decision.",
+    appealDecided: "The appeal was decided: {outcome}.",
+    you: "you",
+    another: "another admin",
+    accountLabel: "The account: a GitHub login, or its ID number",
+    propose: "Propose a suspension or ban",
+    confirm: "Confirm",
+    check: "Check the account",
+    isThisIt: "Is this the account? {login}, ID number {id}.",
+    idOnly: "The account with ID number {id}.",
+    clauseLabel: "The rule",
+    levelLabel: "What was decided",
+    daysLabel: "For a suspension, how many days",
+    conductLabel: "When the conduct happened",
+    caseLabel: "Case reference, like CASE-YYYY-NNN",
+    attest: "I didn't report this, and it isn't about me.",
+    fallback: "Not enough admins are left who weren't part of the decision.",
+    appealReceive: "Record that an appeal was received",
+    decideLabel: "The appeal's outcome",
+    decide: "Record the decision",
+    outcomes: {
+      upheld: "the decision stays",
+      reduced: "reduced",
+      lifted: "lifted",
+    },
+    rekey: "Move to the new key",
+    unverified:
+      "I can't check this against the old key, and I've confirmed the account from the case file.",
+    done: "Recorded.",
+    refused: {
+      noAccount: "GitHub has no such account. Check the login, or use its ID number.",
+      notUser: "Only a person's account can be suspended or banned.",
+      own: "Nobody acts on their own case.",
+      clause: "Choose one of the rules.",
+      conductDate:
+        "The conduct date has to be a real day, not in the future, and on or after the day the rule started.",
+      days: "A suspension needs a number of days, at most {max}.",
+      caseRef: "The case reference has to look like CASE-YYYY-NNN.",
+      attest: "Tick the box to confirm you didn't report this and it isn't about you.",
+      taken: "This account already has a suspension, a ban or a proposal.",
+      gone: "That proposal or ban isn't there any more.",
+      wrongAccount: "That isn't the account this proposal is about.",
+      proposer: "The admin who proposed it can't confirm it.",
+      lapsed: "This proposal lapsed: nobody confirmed it in time.",
+      involved:
+        "An admin who proposed or confirmed it can't decide on it, unless not enough others are left.",
+      longer: "A reduction can't make it last longer.",
+      oldKey: "That account doesn't match under the old key.",
+      pepper: "BAN_PEPPER isn't set, or is too short.",
     },
   },
   // Admin-only: data requests that come by email (plan 3.28, 2.4.7).

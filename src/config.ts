@@ -57,6 +57,7 @@ export const PATHS = {
   gate: "/admin/gate",
   security: "/admin/security",
   people: "/admin/people",
+  bans: "/admin/bans",
   gateWebhook: "/webhooks/gate",
   login: "/login",
   logout: "/logout",
@@ -129,6 +130,9 @@ export function isSiteRepo(fullName: string): boolean {
 /** The Code of Conduct's section on how reports are handled and what can follow. */
 export const COC_ENFORCEMENT = `${DOCS.coc.link}#addressing-and-repairing-harm`;
 
+/** The Code of Conduct's appeals section (plan 3.31, Section 6). */
+export const COC_APPEALS = `${DOCS.coc.link}#appeals`;
+
 /**
  * PyCalendar's privacy policy, at its section on this site and PyCal Gate. It's the only
  * copy, so /privacy sends people there.
@@ -146,6 +150,56 @@ export const CLAUSE_STARTS = {
 } as const;
 
 export type Clause = keyof typeof CLAUSE_STARTS;
+
+/**
+ * The rules a suspension or ban can be under (plan 3.31, 2.3), from the Code of Conduct's
+ * restricted behaviors and other restrictions, and the AI policy. Each starts on the
+ * date of the longest CLAUSE_STARTS key that matches it.
+ */
+export const BAN_CLAUSES = [
+  "coc.restricted.1-harassment",
+  "coc.restricted.2-character-attacks",
+  "coc.restricted.3-stereotyping",
+  "coc.restricted.4-sexualization",
+  "coc.restricted.5-confidentiality",
+  "coc.restricted.6-endangerment",
+  "coc.restricted.7-well-being",
+  "coc.other.1-misleading-identity",
+  "coc.other.2-attribution",
+  "coc.other.3-promotion",
+  "coc.other.4-communication",
+  "coc.other.5-ai-policy",
+  "ai-policy.read-only",
+  "ai-policy.not-allowed",
+  "ai-policy.no-agent-accounts",
+  "ai-policy.disclosure",
+  "ai-policy.responsibility",
+] as const;
+
+export type BanClause = (typeof BAN_CLAUSES)[number];
+
+export function isBanClause(value: unknown): value is BanClause {
+  return (BAN_CLAUSES as readonly unknown[]).includes(value);
+}
+
+/** The day a clause started to apply: conduct before it can't be the reason for a ban. */
+export function clauseStart(clause: BanClause): string {
+  const keys = Object.keys(CLAUSE_STARTS) as Clause[];
+  const matching = keys.filter((k) =>
+    k.endsWith(".*") ? clause.startsWith(k.slice(0, -1)) : clause === k,
+  );
+  const longest = matching.sort((a, b) => b.length - a.length)[0];
+  if (longest === undefined) throw new Error(`no start date for ${clause}`);
+  return CLAUSE_STARTS[longest];
+}
+
+/** How the Code of Conduct process runs here (plan 3.31). */
+export const BANS = {
+  /** A proposal lapses unless a second admin confirms it within this many days. */
+  confirmDays: 7,
+  /** The longest suspension, in days. */
+  maxSuspensionDays: 730,
+} as const;
 
 /** What the gate watches. The schema CHECKs repeat this list. */
 export const KINDS = ["issue", "pr", "discussion"] as const;

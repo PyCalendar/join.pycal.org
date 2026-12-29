@@ -1,4 +1,4 @@
-import type { Kind } from "../config";
+import { CONTACT_EMAIL, type Kind } from "../config";
 import { copy, fillText } from "../copy";
 import type { Env } from "../env";
 import type { Decision } from "./audit";
@@ -21,7 +21,7 @@ export function isLastTry(attemptsBefore: number, backoffHours: readonly number[
 }
 
 /** Ops the cron sends per run, keeping a run within the free plan's limits (plan 3.22, 2.3). */
-export const OPS_PER_RUN = 5;
+export const OPS_PER_RUN = 4;
 
 /**
  * How far back the hourly safety pass looks (plan 3.22, 2.7). Well inside how long items
@@ -33,7 +33,7 @@ export const SAFETY_WINDOW_DAYS = 30;
 export const KEPT_DAYS = { deliveries: 14, items: 90, ops: 14 } as const;
 
 /** Which comment an item gets: for people who never agreed, or for people who lapsed. */
-export type Variant = "first" | "lapsed";
+export type Variant = "first" | "lapsed" | "banned";
 
 /**
  * One close for the outbox. `key` finds the op again after the write that queued it.
@@ -248,6 +248,8 @@ export async function decideRetry(
 /** The text PyCal Gate writes on an item it closes (plan 3.22, 2.5). */
 export function gateComment(action: GateAction, variant: Variant, origin: string): string {
   const t = copy.gateComment;
+  // No greeting and no explanation for a ban: the moderators tell the person in private.
+  if (variant === "banned") return fillText(t.banned, { email: CONTACT_EMAIL });
   const lead = fillText(variant === "first" ? t.first : t.lapsed, {
     login: action.login,
     kind: t.kinds[action.kind],

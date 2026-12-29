@@ -248,14 +248,34 @@ describe("schema", () => {
     await expect(addCommented("issue").run()).rejects.toThrow(/UNIQUE/);
   });
 
+  it("keeps a ban's confirmation, case reference and key id in shape (plan 3.31)", async () => {
+    const insert = (
+      caseRef: string,
+      confirmedBy: string | null,
+      confirmedAt: string | null,
+      pepper: string | null,
+    ) =>
+      env.DB.prepare(
+        `INSERT INTO bans (id_mac, basis, clause, ladder_level, case_ref, conduct_date, created_at,
+           created_by_pid, confirmed_by_pid, confirmed_at, appeal_until, pepper_id)
+         VALUES ('n', 'coc', 'coc.x', 4, ?, ?, ?, 'p1', ?, ?, ?, ?)`,
+      )
+        .bind(caseRef, NOW, NOW, confirmedBy, confirmedAt, NOW, pepper)
+        .run();
+    await expect(insert("someone's name", null, null, "k")).rejects.toThrow(/bans:/);
+    await expect(insert("CASE-2026-001", "p2", null, "k")).rejects.toThrow(/bans:/);
+    await expect(insert("CASE-2026-001", null, null, null)).rejects.toThrow(/bans:/);
+    await insert("CASE-2026-001", null, null, "k");
+  });
+
   it("does not allow a ban to be confirmed by the admin who proposed it", async () => {
     await expect(
       env.DB.prepare(
         `INSERT INTO bans (id_mac, basis, clause, ladder_level, case_ref, conduct_date, created_at,
-           created_by_pid, confirmed_by_pid, appeal_until)
-         VALUES ('m', 'coc', 'coc.x', 4, 'CASE-1', ?, ?, 'p1', 'p1', ?)`,
+           created_by_pid, confirmed_by_pid, confirmed_at, appeal_until, pepper_id)
+         VALUES ('m', 'coc', 'coc.x', 4, 'CASE-2026-001', ?, ?, 'p1', 'p1', ?, ?, 'k')`,
       )
-        .bind(NOW, NOW, NOW)
+        .bind(NOW, NOW, NOW, NOW)
         .run(),
     ).rejects.toThrow(/CHECK/);
   });

@@ -44,6 +44,15 @@ export interface Secrets {
    * again, and the owner and invitation checks alert once if anything is pending there.
    */
   CHECKS_HASH_KEY: string;
+  /**
+   * Keys the fingerprints suspensions and bans are kept under, in place of GitHub ids
+   * (plan 3.31, 2.6). At least thirty-two random characters; keep a copy in the owners'
+   * password manager, because Cloudflare can't show it again. Bans can't be proposed, and
+   * none applies, while it's unset.
+   */
+  BAN_PEPPER: string;
+  /** The previous BAN_PEPPER while bans are moved to a new one; unset otherwise. */
+  BAN_PEPPER_PREVIOUS?: string;
 }
 
 export interface Env extends Vars, Secrets {

@@ -8,6 +8,7 @@ import {
 import { copy, fillText } from "../copy";
 import { derivedStates } from "./agreement";
 import { type AuditEntry, type PlainDecision, pidActor } from "./audit";
+import { type BanRow, banState, bansRead, purgeBansStatement } from "./bans";
 import { firstOf, rowsOf } from "./d1";
 import { describe, isRetired, type LogRow, sentenceText } from "./plain-data";
 import { KEPT } from "./privacy";
@@ -93,6 +94,7 @@ export function personalReads(
   who: Who,
   now: string,
   guard: Guard,
+  macs: string[] = [],
 ): D1PreparedStatement[] {
   const [where, value] = subjectWhere(who);
   const subject = `(SELECT id FROM subjects WHERE ${where})`;
@@ -168,6 +170,8 @@ export function personalReads(
       .bind(value, githubValue, ...recentBinds, ...(guard === "none" ? [] : [value])),
     db.prepare("SELECT repo_id, full_name FROM gate_repos"),
     linksRead(db, who),
+    // Suspensions and bans under the person's fingerprints (plan 3.31, 2.4).
+    bansRead(db, macs),
   ];
   if (guard !== "view") return reads;
   // Batch statements run in order, so the check above saw the count before this view.
@@ -222,6 +226,8 @@ export interface PersonalData {
   repos: Map<number, string>;
   /** Old codes kept as an admin's after a deletion (plan 3.30, 2.6). */
   links: AdminLink[];
+  /** Suspensions and bans of the person's account, proposed ones too (plan 3.31). */
+  bans: BanRow[];
 }
 
 /** An old code kept as an admin's after their data was deleted. */
@@ -232,7 +238,7 @@ export interface AdminLink {
 }
 
 export function personalData(results: D1Result[]): PersonalData {
-  const [, , agreement, signatures, sessions, closes, audit, repos, links] = results;
+  const [, , agreement, signatures, sessions, closes, audit, repos, links, bans] = results;
   return {
     person: subjectOf(results),
     heldBack: heldBack(results),
@@ -248,6 +254,7 @@ export function personalData(results: D1Result[]): PersonalData {
       rowsOf<{ repo_id: number; full_name: string }>(repos).map((r) => [r.repo_id, r.full_name]),
     ),
     links: rowsOf<AdminLink>(links),
+    bans: rowsOf<BanRow>(bans),
   };
 }
 
@@ -305,6 +312,22 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     gate_closes: data.closes,
     audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
     kept_admin_codes: data.links,
+    // Never which admins decided, nor which key made the fingerprint (plan 3.31, 2.4).
+    bans: data.bans.map((b) => ({
+      id_mac: b.id_mac,
+      basis: b.basis,
+      clause: b.clause,
+      level: b.ladder_level,
+      case_ref: b.case_ref,
+      conduct_date: b.conduct_date,
+      proposed_at: b.created_at,
+      confirmed_at: b.confirmed_at,
+      ends: b.expires_at,
+      appeal_until: b.appeal_until,
+      appeal_received_at: b.appeal_received_at,
+      appeal_outcome: b.appeal_outcome,
+      state: banState(b, generatedAt),
+    })),
     // Last, so the person's own data comes first.
     about: aboutFile(),
   };
@@ -443,7 +466,19 @@ export function keptLink(result: D1Result | undefined, now: string): KeptLink | 
 
 /** Deletes the admin links whose time is up (plan 3.30, 2.4). */
 export function purgeAdminLinks(db: D1Database, now: string): Promise<D1Result> {
-  return db.prepare("DELETE FROM admin_links WHERE keep_until <= ?").bind(now).run();
+  return adminLinksPurge(db, now).run();
+}
+
+function adminLinksPurge(db: D1Database, now: string): D1PreparedStatement {
+  return db.prepare("DELETE FROM admin_links WHERE keep_until <= ?").bind(now);
+}
+
+/**
+ * The cron's purge of what's kept past a deletion: admin links whose time is up, and
+ * bans that are over or were never confirmed (plan 3.31, 2.9), in one round trip.
+ */
+export function purgeKept(db: D1Database, now: string): Promise<D1Result[]> {
+  return db.batch([adminLinksPurge(db, now), purgeBansStatement(db, now)]);
 }
 
 /**

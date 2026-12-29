@@ -4,6 +4,7 @@ import { PATHS } from "../config";
 import { copy, fillParts } from "../copy";
 import { decideWithdraw, standing, standingReads } from "../lib/agreement";
 import { pidActor, withAudit, withAuditOrPlain } from "../lib/audit";
+import { banMacs } from "../lib/bans";
 import {
   adminLastRead,
   decideOwnErase,
@@ -91,8 +92,9 @@ const WAIT = "wait";
 selfService.get(PATHS.data, async (c) => {
   const db = c.env.DB;
   const ts = new Date().toISOString();
+  const macs = await banMacs(c.env, c.var.githubId);
   const data = personalData(
-    await db.batch(personalReads(db, { githubId: c.var.githubId }, ts, "view")),
+    await db.batch(personalReads(db, { githubId: c.var.githubId }, ts, "view", macs)),
   );
   return c.html(
     titledPage(
@@ -142,10 +144,11 @@ selfService.post(PATHS.withdraw, async (c) => {
 selfService.post(PATHS.exportData, async (c) => {
   const db = c.env.DB;
   const ts = new Date().toISOString();
+  const macs = await banMacs(c.env, c.var.githubId);
   const outcome = await withAudit(
     db,
     ts,
-    personalReads(db, { githubId: c.var.githubId }, ts, "export"),
+    personalReads(db, { githubId: c.var.githubId }, ts, "export", macs),
     (results) => {
       const data = personalData(results);
       const person = data.person;
@@ -178,6 +181,7 @@ function erasePage(unconfirmed = false) {
     <>
       {unconfirmed && <Problem message={t.unconfirmed} field={CONFIRM_ERASE} />}
       <p>{fillParts(t.intro, { days: KEPT.backupDays })}</p>
+      <p>{t.banNote}</p>
       <form method="post" action={PATHS.erase}>
         <p>
           <input type="checkbox" id={CONFIRM_ERASE} name={CONFIRM_ERASE} value="yes" required />{" "}

@@ -3,6 +3,7 @@ import { CLAIMS_BEFORE, PATHS } from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { pidActor, withAudit } from "../../lib/audit";
+import { banMacs } from "../../lib/bans";
 import {
   type AdminLink,
   adminLastRead,
@@ -182,7 +183,17 @@ function adminDownload(form: ExportForm) {
     const data = await withAudit(
       db,
       ts,
-      [pidRead(db, adminId), ...personalReads(db, who, ts, "none")],
+      [
+        pidRead(db, adminId),
+        // A pid lookup can't make fingerprints: those need the GitHub id (plan 3.31, deferrals).
+        ...personalReads(
+          db,
+          who,
+          ts,
+          "none",
+          "githubId" in who ? await banMacs(c.env, who.githubId) : [],
+        ),
+      ],
       async ([adminPid, ...results]) => {
         const found = personalData(results);
         // Someone whose data is deleted can still have old admin codes kept (plan 3.30, 2.6).

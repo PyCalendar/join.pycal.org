@@ -1,6 +1,8 @@
 import type { Child } from "hono/jsx";
 import {
   agreementPath,
+  BANS,
+  isBanClause,
   isKind,
   isSignedDocId,
   itemUrl,
@@ -10,7 +12,7 @@ import {
 } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import { pidActor } from "./audit";
-import { utcDateTime } from "./time";
+import { utcDate, utcDateTime } from "./time";
 
 /** A value in a sentence: words or a number, or a link. */
 type Piece = string | number | { text: string; href: string };
@@ -65,6 +67,11 @@ export const DESCRIBED_ACTIONS = [
   "security.baseline_accepted",
   "security.room_drift_fixed",
   "admin.code_claimed",
+  "ban.proposed",
+  "ban.confirmed",
+  "ban.appeal_received",
+  "ban.appeal_decided",
+  "ban.rekeyed",
 ] as const;
 
 /** Actions whose actor is a system and whose subject is nobody, so no person's log has them. */
@@ -111,6 +118,16 @@ function pieceText(piece: Piece): string {
   return typeof piece === "object" ? piece.text : String(piece);
 }
 
+function banLevel(value: unknown): string {
+  return value === 3 || value === 4 ? copy.banLevels[value] : String(value ?? "");
+}
+
+function outcomeText(value: unknown): string {
+  return typeof value === "string" && value in copy.bans.outcomes
+    ? copy.bans.outcomes[value as keyof typeof copy.bans.outcomes]
+    : String(value ?? "");
+}
+
 function dateOf(value: unknown): string {
   return typeof value === "string" ? utcDateTime(value) : "";
 }
@@ -148,12 +165,50 @@ export function describe(row: LogRow, ctx: Context): Sentence {
     case "member.grace":
       return s(t.grace, { date: dateOf(d.lapse_at) });
     case "member.removed":
-      return s(d.reason === "lapsed" ? t.removedLapsed : t.removedOther);
+      return s(
+        d.reason === "lapsed"
+          ? t.removedLapsed
+          : d.reason === "conduct"
+            ? t.removedConduct
+            : d.reason === "revoked"
+              ? t.removedRevoked
+              : t.removedOther,
+      );
     case "subject.exported":
       if (!you) return s(t.exportedByYou);
       return s(ctx.pids.some((p) => row.actor === pidActor(p)) ? t.exportedSelf : t.exportedForYou);
     case "subject.erased":
       return s(t.erasedByYou);
+    case "ban.proposed": {
+      const rule = isBanClause(d.clause) ? copy.banClauses[d.clause] : String(d.clause ?? "");
+      const level = banLevel(d.level);
+      if (you) {
+        return s(t.banProposedAbout, {
+          level,
+          rule,
+          date: typeof d.conduct_date === "string" ? utcDate(d.conduct_date) : "",
+          days: BANS.confirmDays,
+        });
+      }
+      return s(t.banProposedByYou, { level, rule, case: String(d.case_ref ?? "") });
+    }
+    case "ban.confirmed": {
+      if (!you) return s(t.banConfirmedByYou, { case: String(d.case_ref ?? "") });
+      const ends =
+        typeof d.ends === "string"
+          ? fillText(t.banEnds, { date: utcDateTime(d.ends) })
+          : t.banNoEnd;
+      return s(t.banConfirmedAbout, { ends, date: dateOf(d.appeal_until) });
+    }
+    case "ban.appeal_received":
+      return s(t.appealReceivedByYou, { case: String(d.case_ref ?? "") });
+    case "ban.appeal_decided":
+      return s(t.appealDecidedByYou, {
+        case: String(d.case_ref ?? ""),
+        outcome: outcomeText(d.outcome),
+      });
+    case "ban.rekeyed":
+      return s(t.rekeyedByYou, { case: String(d.case_ref ?? "") });
     case "admin.code_claimed":
       return s(t.claimedByYou, { pid: row.subject ?? "" });
     case "doc.published": {

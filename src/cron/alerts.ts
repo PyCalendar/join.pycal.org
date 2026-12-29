@@ -78,9 +78,14 @@ function digestRead(db: D1Database, now: string): D1PreparedStatement {
          (SELECT COUNT(*) FROM github_ops
           WHERE ${GATE_OPS} AND ${FAILED_ON_GITHUB} AND next_at >= ?4) AS failed,
          (SELECT COUNT(*) FROM github_ops WHERE ${QUEUED_CLOSES}) AS queued,
-         (SELECT COALESCE(SUM(hits), 0) FROM honeypot_daily WHERE day = ?2) AS honeypot`,
+         (SELECT COALESCE(SUM(hits), 0) FROM honeypot_daily WHERE day = ?2) AS honeypot,
+         (SELECT COUNT(*) FROM bans WHERE confirmed_at IS NULL) AS ban_proposals,
+         (SELECT COUNT(*) FROM bans
+          WHERE appeal_received_at IS NOT NULL AND appeal_outcome IS NULL) AS ban_appeals,
+         (SELECT COUNT(*) FROM bans WHERE confirmed_at IS NOT NULL
+          AND expires_at > ?1 AND expires_at <= ?5) AS ban_ending`,
     )
-    .bind(now, yesterday, today, dayAgo);
+    .bind(now, yesterday, today, dayAgo, shiftIso(now, 7 * DAY_MS));
 }
 
 /**

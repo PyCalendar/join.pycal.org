@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { type DocId, REQUIRED_DOCS } from "../config";
 import { type AuditEntry, type Decision, pidActor, TIMERS_ACTOR } from "./audit";
+import { activeBan, type BanRow, banMacs, bansRead } from "./bans";
 import { firstOf, rowsOf } from "./d1";
 import { IS_NEWEST } from "./documents";
 import type { SignedIn } from "./session";
@@ -76,6 +77,8 @@ export interface Standing {
   pid: string | null;
   /** The stored state and the derived one, or null for a person with no membership. */
   timing: Timing | null;
+  /** Suspensions and bans kept under the person's fingerprints, proposed ones too (plan 3.31). */
+  bans: BanRow[];
 }
 
 /** Derived states that let a person contribute. */
@@ -180,12 +183,16 @@ function currentVersions(result: D1Result | undefined): CurrentVersion[] | null 
   return ordered.every((v) => v !== undefined) ? ordered : null;
 }
 
-/** The reads `standing` needs at `now`, for one batch; `withText` adds the versions' text. */
+/**
+ * The reads `standing` needs at `now`, for one batch; `withText` adds the versions' text.
+ * `macs` are the person's ban fingerprints, from `banMacs` (plan 3.31, 2.4).
+ */
 export function standingReads(
   db: D1Database,
   githubId: number,
   now: string,
   withText = false,
+  macs: string[] = [],
 ): D1PreparedStatement[] {
   return [
     versionsRead(db, withText),
@@ -202,10 +209,11 @@ export function standingReads(
          JOIN signatures s ON s.doc_version_id = d.id AND s.subject_id = n.subject_id`,
       )
       .bind(now, githubId),
+    bansRead(db, macs),
   ];
 }
 
-export function standing([versions, person, signed]: D1Result[]): Standing {
+export function standing([versions, person, signed, bans]: D1Result[]): Standing {
   const current = currentVersions(versions);
   const newest = rowsOf<SignedVersion & { id: number }>(signed);
   // A current version is the newest of its document, so it's signed exactly when it's
@@ -222,10 +230,11 @@ export function standing([versions, person, signed]: D1Result[]): Standing {
     ),
     pid: who?.pid ?? null,
     timing: who?.state && who.derived ? (who as Timing) : null,
+    bans: rowsOf<BanRow>(bans),
   };
 }
 
-/** Reads where a person stands at `now`, in one round trip. */
+/** Reads where a person stands at `now`, in one round trip, without their bans. */
 export async function readStanding(
   db: D1Database,
   githubId: number,
@@ -236,8 +245,12 @@ export async function readStanding(
 }
 
 /** The signed-in person's standing now, with the current versions' text when `withText`. */
-export function standingNow(c: Context<SignedIn>, withText = false): Promise<Standing> {
-  return readStanding(c.env.DB, c.var.githubId, new Date().toISOString(), withText);
+export async function standingNow(c: Context<SignedIn>, withText = false): Promise<Standing> {
+  const macs = await banMacs(c.env, c.var.githubId);
+  const now = new Date().toISOString();
+  return standing(
+    await c.env.DB.batch(standingReads(c.env.DB, c.var.githubId, now, withText, macs)),
+  );
 }
 
 /** What deciding whether someone has agreed, or lapsed, needs. */
@@ -358,6 +371,8 @@ export type AgreeProblem = { kind: "changed" } | { kind: "unticked"; doc: DocId 
 
 export type AgreeOutcome =
   | { kind: "not-open" }
+  /** Suspended or banned under the Code of Conduct, so they can't agree (plan 3.31, 2.4). */
+  | { kind: "banned" }
   /** Agreed already, before this request. */
   | { kind: "agreed" }
   /** Agreed by this request. */
@@ -375,7 +390,8 @@ export type AgreeOutcome =
     };
 
 /** What the agree page shows before anything is posted. */
-export function agreePage(s: Standing): AgreeOutcome {
+export function agreePage(s: Standing, now = new Date().toISOString()): AgreeOutcome {
+  if (activeBan(s.bans, now)) return { kind: "banned" };
   if (s.versions === null) return { kind: "not-open" };
   if (s.timing?.derived === "active") return { kind: "agreed" };
   const toSign = hasAgreed(s) ? s.unsigned : s.versions;
