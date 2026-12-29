@@ -1,0 +1,43 @@
+name: Preview
+
+# Screenshots and checks of every page, for pull requests that can change how one looks
+# (plan 3.33, D). It runs the site with made-up data and needs no secret.
+on:
+  pull_request:
+    paths:
+      - content/**
+      - public/**
+      - src/**
+      - scripts/**
+      - package-lock.json
+      - .github/workflows/preview.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run preview
+      # Also when a page has a problem: that's when the screenshots help most.
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: preview
+          path: preview
+          retention-days: 14

@@ -1,0 +1,9 @@
+# Who is asked to review a pull request. The last line that matches a file wins.
+/content/ @stevepiercy
+# What PyCal Gate says in public, what people are told about their data, and the rules
+# the wording is checked against.
+/content/github/ @stevepiercy @SashankBhamidi
+/content/data-file.yml @stevepiercy @SashankBhamidi
+/content/log.yml @stevepiercy @SashankBhamidi
+/content/checks.yml @stevepiercy @SashankBhamidi
+/content/contract.json @stevepiercy @SashankBhamidi

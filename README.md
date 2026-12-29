@@ -23,6 +23,8 @@ npm run dev          # local server with a local database
 
 The `wrangler d1 migrations apply` line sets up the local database. Run it again after pulling a new migration.
 
+`npm run preview` takes a screenshot of every page in every state, at a phone's and a desktop's width, and checks each for accessibility, valid HTML, and anything too wide for the screen. It runs the built site with a made-up database and a made-up GitHub (`scripts/preview/`), so it needs no settings and touches nothing real. Open `preview/index.html` to see the result, and add part of a page's name to look at fewer: `npm run preview -- status`. It needs Playwright's browser once: `npx playwright install --only-shell chromium`. Pull requests that change a page or its wording run it too, and keep the screenshots as an artifact. A new page or state goes in `scripts/preview/states.mjs`.
+
 Every sentence the site shows lives in YAML under `content/`. `scripts/build.mjs` checks it and builds it into `src/generated/`, which git ignores, before `wrangler dev`, `wrangler deploy`, the tests and `npm run typecheck`. [content/README.md](content/README.md) explains how to change wording; `npm run check:content` checks it on its own. When the code fills in a different set of `{placeholders}` for a text, update `content/contract.json` with `npm run content:contract`.
 
 Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-in) GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `SIGN_IN_CLIENT_ID`, a client secret as `SIGN_IN_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.

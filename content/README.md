@@ -60,4 +60,6 @@ Open a pull request. The CI check reads every file and, if something's wrong, ma
 
 > content/pages/status.yml, line 6: `status.resign` no longer has `{date}`. The page fills it in here, so put it back somewhere in the sentence.
 
+To see your change, open the pull request's **Checks** tab, choose **Preview**, and download the `preview` artifact at the bottom. Unzip it and open `index.html`: it shows every page at a phone's and a desktop's width.
+
 To check on your own computer first, run `npm run check:content`. It takes a second and needs nothing else running.
