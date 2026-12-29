@@ -7,6 +7,7 @@ import {
   type Clause,
   CONTACT_EMAIL,
   KINDS,
+  PACKAGES_LIST,
   PATHS,
   PRIVACY_POLICY,
   REQUIRED_DOCS,
@@ -43,7 +44,7 @@ import {
 } from "./helpers";
 
 describe("home", () => {
-  it("is public, sets no cookie and ignores a session", async () => {
+  it("is public, sets no cookie, and lets someone signed in sign out", async () => {
     const plain = await get("/");
     expect(plain.status).toBe(200);
     expect(plain.headers.getSetCookie()).toEqual([]);
@@ -51,7 +52,8 @@ describe("home", () => {
     expect(body).toMatch(/^<!DOCTYPE html><html lang="en">/);
     expect(body).toContain(escaped(copy.home.headline));
     expect(body).toContain(`href="${PATHS.join}"`);
-    expect(await getText("/", await signIn(1))).toBe(body);
+    expect(body).not.toContain(`action="${PATHS.logout}"`);
+    expect(await getText("/", await signIn(1))).toContain(`action="${PATHS.logout}"`);
   });
 });
 
@@ -73,12 +75,14 @@ describe("status", () => {
     );
     const body = await getText(PATHS.status, cookie);
     for (const doc of REQUIRED_DOCS) {
-      const line = fillText(copy.status.signed, {
-        doc: copy.docNames[doc],
-        version: 1,
-        date: utcDateTime(signedAt ?? ""),
-      });
-      expect(body).toContain(`<a href="${agreementPath(doc, 1)}">${escaped(line)}</a>`);
+      const tile = body.match(
+        new RegExp(`<a class="package" href="${agreementPath(doc, 1)}">.*?</a>`),
+      );
+      expect(tile?.[0]).toContain(copy.docNames[doc]);
+      expect(tile?.[0]).toContain(fillText(copy.status.versionBadge, { version: 1 }));
+      expect(tile?.[0]).toContain(
+        fillText(copy.status.signedOn, { date: utcDateTime(signedAt ?? "") }),
+      );
     }
   });
 
@@ -101,7 +105,7 @@ describe("status", () => {
 });
 
 describe("public pages about the rules", () => {
-  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.contact, PATHS.thanks];
+  const PUBLIC = [PATHS.rules, PATHS.projects, PATHS.thanks];
 
   it.each(PUBLIC)(
     "%s is public, cacheable, one read at most, and asks GitHub nothing",
@@ -111,7 +115,7 @@ describe("public pages about the rules", () => {
       expect(res.status).toBe(200);
       expect(res.headers.getSetCookie()).toEqual([]);
       expect(res.headers.get("cache-control")).toBe(PUBLIC_CACHE);
-      expect(d1.roundTrips).toBeLessThanOrEqual(path === PATHS.contact ? 0 : 1);
+      expect(d1.roundTrips).toBeLessThanOrEqual(1);
       expect(github).not.toHaveBeenCalled();
       expect(await getText(path, await signIn(PERSON_ID))).toBe(await res.text());
     },
@@ -133,7 +137,7 @@ describe("public pages about the rules", () => {
   it("lists the documents, the bots and the dates the rules apply from", async () => {
     const body = await getText(PATHS.rules);
     for (const doc of REQUIRED_DOCS) expect(body).toContain(`href="${agreementPath(doc)}"`);
-    for (const bot of BOTS.default) expect(body).toContain(`<li>${bot.login}</li>`);
+    for (const bot of BOTS.default) expect(body).toContain(bot.login);
     expect(body).toContain(escaped(copy.rules.otherBots));
     for (const clause of Object.keys(CLAUSE_STARTS) as Clause[]) {
       const line = fillText(copy.rules.clause, {
@@ -152,26 +156,16 @@ describe("public pages about the rules", () => {
     const repo = REPO.full_name;
     BOTS.perRepo[repo] = [{ id: 1, login: "example-app[bot]" }];
     try {
-      const line = `${fillText(copy.rules.botsRepo, { repo })} example-app[bot]`;
+      const line = fillText(copy.rules.botsRepo, { repo, bots: "example-app[bot]" });
       expect(await getText(PATHS.rules)).toContain(`<p>${escaped(line)}</p>`);
     } finally {
       delete BOTS.perRepo[repo];
     }
   });
 
-  /** REPO observing issues, with a guide, and OTHER_REPO with none. */
-  async function listed() {
-    await addGateRepo(REPO, INSTALLATION, { issue: "observe" });
+  it("lists the installed public repos by name, with what each does with new items", async () => {
+    await addGateRepo(REPO, INSTALLATION, { issue: "enforce" });
     await addGateRepo(OTHER_REPO, INSTALLATION);
-    await env.DB.prepare("UPDATE gate_repos SET guide_url = ? WHERE repo_id = ?")
-      .bind(GUIDE, REPO.id)
-      .run();
-  }
-  const GUIDE = "https://icalendar.readthedocs.io/en/latest/contribute/";
-  const guideLink = `<a href="${GUIDE}" target="_blank" rel="noopener">${copy.projectsPage.guide}</a>`;
-
-  it("lists the installed public repos by name, with their guides and each kind's mode", async () => {
-    await listed();
     const hidden = { id: 104, full_name: "PyCalendar/hidden" };
     const gone = { id: 105, full_name: "PyCalendar/gone" };
     await addGateRepo(hidden, INSTALLATION);
@@ -181,33 +175,32 @@ describe("public pages about the rules", () => {
       env.DB.prepare("UPDATE gate_repos SET status = 'removed' WHERE repo_id = ?").bind(gone.id),
     ]);
     const body = await getText(PATHS.projects);
-    const heads = [...body.matchAll(/<section class="card"><h2>(.*?)<\/h2>/g)].map((m) => m[1]);
-    expect(heads).toEqual([
-      `<a href="${repoUrl(OTHER_REPO.full_name)}">${OTHER_REPO.full_name}</a>`,
-      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a>`,
+    const tiles = [...body.matchAll(/<a class="package" href="(.*?)">(.*?)<\/a>/g)];
+    expect(tiles.map((m) => m[1])).toEqual([
+      repoUrl(OTHER_REPO.full_name),
+      repoUrl(REPO.full_name),
     ]);
-    expect(body.split(guideLink)).toHaveLength(2);
-    expect(body).toContain(`<p>${copy.projectsPage.ours}</p>`);
-    const kinds = KINDS.map((k) => copy.kinds[k]).join("|");
-    const labels = [...body.matchAll(new RegExp(`<dt>(?:${kinds})</dt><dd>(.*?)</dd>`, "g"))].map(
-      (m) => m[1],
-    );
-    expect(labels).toHaveLength(2 * KINDS.length);
-    expect(labels.filter((l) => l !== escaped(copy.modes.off))).toEqual([
-      escaped(copy.modes.observe),
-    ]);
+    const [open, gated] = tiles.map((m) => m[2]);
+    // The same for every kind: said once.
+    expect(open).toContain(`>${copy.projectsPage.open}<`);
+    expect(open?.split(copy.modes.off)).toHaveLength(2);
+    // Different for each kind: said for each.
+    expect(gated).toContain(`>${copy.projectsPage.gated}<`);
+    for (const kind of KINDS) {
+      const mode = copy.modes[kind === "issue" ? "enforce" : "off"];
+      const line = fillText(copy.projectsPage.kindMode, { kind: copy.kinds[kind], mode });
+      expect(gated).toContain(escaped(line));
+    }
+    expect(body).toContain(`href="${PACKAGES_LIST}"`);
   });
 
-  it("thanks people and lists each repo's guide, then links their agreement", async () => {
-    await listed();
+  it("thanks people, then sends them to the packages and their agreement", async () => {
     const { res, d1 } = await fetchCounted(getRequest(PATHS.thanks));
-    expect(d1.roundTrips).toBe(1);
+    expect(d1.roundTrips).toBe(0);
     const body = await res.text();
     expect(body).toContain(escaped(copy.thanks.text));
-    expect(body).toContain(escaped(copy.thanks.guides));
-    expect(body.split('target="_blank"')).toHaveLength(2);
-    expect(body).toContain(guideLink);
-    expect(body).toContain(`<a href="${PATHS.status}">${copy.status.title}</a>`);
+    expect(body).toContain(`href="${PACKAGES_LIST}"`);
+    expect(body).toContain(`href="${PATHS.status}"`);
   });
 
   it("sends /privacy to the one privacy policy, on pycal.org, without reading anything", async () => {
@@ -234,21 +227,26 @@ describe("public pages about the rules", () => {
     expect(body).toContain(`<a href="${PATHS.privacy}">${copy.rules.privacyLink}</a>`);
   });
 
-  it("gives the address to write to", async () => {
-    const body = await getText(PATHS.contact);
-    expect(body).toContain(rendered(copy.contact.text, { email: EMAIL_HTML }));
+  it("says where to write, on the rules, where /contact leads", async () => {
+    const res = await get(PATHS.contact);
+    expect([res.status, res.headers.get("location")]).toEqual([302, `${PATHS.rules}#contact`]);
+    const body = await getText(PATHS.rules);
+    expect(body).toContain('id="contact"');
+    const privacy = `<a href="${PATHS.privacy}">${copy.rules.privacyLink}</a>`;
+    expect(body).toContain(rendered(copy.rules.contact, { email: EMAIL_HTML, privacy }));
   });
 
-  it.each(["/", PATHS.rules, PATHS.projects, PATHS.contact, agreementPath("coc", 1)])(
-    "%s links the rules, the projects, the contact and the privacy page in its footer",
+  it.each(["/", PATHS.rules, PATHS.projects, agreementPath("coc", 1)])(
+    "%s has the menu, and the privacy policy and address in its footer",
     async (path) => {
       await publishVersion("coc");
       const body = await getText(path);
-      const footer = body.match(/<footer>[\s\S]*<\/footer>/)?.[0] ?? "";
-      const pages = [PATHS.rules, PATHS.projects, PATHS.contact, PRIVACY_POLICY];
-      for (const href of [...pages, `mailto:${CONTACT_EMAIL}`]) {
-        expect(footer).toContain(`href="${href}"`);
+      for (const page of [PATHS.rules, PATHS.projects, PATHS.status]) {
+        expect(body).toContain(`href="${page}"`);
       }
+      const footer = body.match(/<footer>[\s\S]*<\/footer>/)?.[0] ?? "";
+      expect(footer).toContain(`href="${PRIVACY_POLICY}"`);
+      expect(footer).toContain(`href="mailto:${CONTACT_EMAIL}"`);
     },
   );
 });

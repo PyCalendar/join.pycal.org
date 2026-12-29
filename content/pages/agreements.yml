@@ -3,5 +3,4 @@
 
 version: Version {version}, published {date}
 agreement:
-  eyebrow: Agreement
   current: Read the current version on pycal.org

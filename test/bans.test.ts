@@ -274,7 +274,7 @@ describe("what a ban does", () => {
     const { cookie } = await agree(PERSON_ID);
     await banned(PERSON_ID, 3);
     const page = await getText(PATHS.status, cookie);
-    expect(page).toContain(escaped(copyLead(copy.status.tags.suspended)));
+    expect(page).toContain(escaped(copyLead(copy.status.heads.suspended)));
     expect(page).toContain("CASE-2026-002");
     const file = (await (await post(PATHS.exportData, [], cookie)).json()) as Record<
       string,

@@ -24,7 +24,7 @@ import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
 import { addUtcYears, utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, messagePage, type ProblemProps, page } from "../../views/Layout";
-import { Actions, Card, Field, Submit, Tick } from "../../views/Parts";
+import { Actions, Field, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
@@ -67,14 +67,12 @@ const CLAIM = `${WHO}-claim`;
 function claimForm() {
   const t = copy.people;
   return (
-    <Card>
-      <form method="post" action={`${PATHS.people}/claim`} class="inline-form">
-        <Field id={CLAIM} label={t.claimLabel}>
-          <input type="text" id={CLAIM} name={WHO} required />
-        </Field>
-        <Submit>{t.claim}</Submit>
-      </form>
-    </Card>
+    <form method="post" action={`${PATHS.people}/claim`} class="inline-form">
+      <Field id={CLAIM} label={t.claimLabel}>
+        <input type="text" id={CLAIM} name={WHO} required />
+      </Field>
+      <Submit>{t.claim}</Submit>
+    </form>
   );
 }
 
@@ -130,13 +128,11 @@ people.get(PATHS.people, async (c) => {
       <p>{fillParts(t.found, { state: person.state ?? t.noState })}</p>
       {keptLine(links)}
       {downloadForms(who)}
-      <Card danger>
-        <form method="post" action={`${PATHS.people}/erase`}>
-          <input type="hidden" name={WHO} value={whoValue(who)} />
-          <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
-          <Submit>{t.erase}</Submit>
-        </form>
-      </Card>
+      <form method="post" action={`${PATHS.people}/erase`} class="agree">
+        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
+        <Submit>{t.erase}</Submit>
+      </form>
     </>,
   );
 });
@@ -224,7 +220,6 @@ function adminDownload(form: ExportForm) {
         githubId={data.person?.github_id ?? 0}
         origin={origin}
         signedInAt={null}
-        forms={false}
       />,
     );
   };

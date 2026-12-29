@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import type { Child } from "hono/jsx";
 import { type DocId, fromPath, isKind, type Kind, PATHS } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import {
@@ -25,24 +26,8 @@ import {
 import { prefixIds } from "../lib/sanitize";
 import { requireSession, type SignedIn, sessionGuard, toLogin, toSignIn } from "../lib/session";
 import { type Viewer, viewerOf } from "../lib/viewer";
-import {
-  emailLink,
-  heroPage,
-  messagePage,
-  type ProblemProps,
-  page,
-  versionLine,
-} from "../views/Layout";
-import {
-  Actions,
-  ButtonLink,
-  Contents,
-  DocText,
-  type Section,
-  Sections,
-  Submit,
-  Tick,
-} from "../views/Parts";
+import { emailLink, messagePage, type ProblemProps, page, versionLine } from "../views/Layout";
+import { Actions, Band, ButtonLink, DocText, Heading, Submit, Tick } from "../views/Parts";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
 export const HONEYPOT = "website_url";
@@ -67,43 +52,63 @@ function problemOf(problem: AgreeProblem): { status: 400 | 409; props: ProblemPr
   };
 }
 
+/** Where a document starts on /join, which the page's first line links to. */
+const readId = (doc: DocId) => `read-${doc}`;
+
+/** `html` with its headings one level down, since the document's own name is above them. */
+function nested(html: string): string {
+  return html.replace(/<(\/?)h([23])\b/g, (_, end, level) => `<${end}h${Number(level) + 1}`);
+}
+
 /**
  * One document on /join: an unsigned version's stored text inline, with its ids
  * prefixed so documents can't clash, then its own box, so reaching the box means
  * scrolling past the text. A signed one only says so (plan 3.26, 3.2).
  */
-async function docSection(
-  v: CurrentVersion,
-  signed: boolean,
-  ticked: ReadonlySet<string>,
-  problem: ProblemProps | undefined,
-): Promise<Section> {
+async function DocBand({
+  v,
+  signed,
+  ticked,
+  problem,
+  alt,
+  children,
+}: {
+  v: CurrentVersion;
+  signed: boolean;
+  ticked: ReadonlySet<string>;
+  problem: ProblemProps | undefined;
+  alt: boolean;
+  children?: Child;
+}) {
   const name = copy.docNames[v.doc_id];
-  const id = `read-${v.doc_id}`;
-  if (signed) {
-    const line = fillParts(copy.join.alreadyAgreed, { doc: name, version: v.version });
-    return { id, title: name, body: <p>{line}</p> };
-  }
   const field = agreeField(v.doc_id);
-  return {
-    id,
-    title: name,
-    body: (
-      <>
-        <p class="meta">{versionLine(v)}</p>
-        <DocText html={await prefixIds(v.html ?? "", `${v.doc_id}-`)} />
-        <div class="agree">
-          <Tick
-            id={field}
-            label={fillParts(copy.join.agreeDoc, { doc: name })}
-            required
-            checked={ticked.has(v.doc_id)}
-            error={problem?.field === field ? problem.message : undefined}
-          />
-        </div>
-      </>
-    ),
-  };
+  return (
+    <Band alt={alt}>
+      <Heading id={readId(v.doc_id)}>{name}</Heading>
+      {signed ? (
+        <p class="section-desc">
+          {fillParts(copy.join.alreadyAgreed, { doc: name, version: v.version })}
+        </p>
+      ) : (
+        <>
+          <p class="section-desc">{versionLine(v)}</p>
+          <div class="prose">
+            <DocText html={nested(await prefixIds(v.html ?? "", `${v.doc_id}-`))} />
+          </div>
+          <div class="agree">
+            <Tick
+              id={field}
+              label={fillParts(copy.join.agreeDoc, { doc: name })}
+              required
+              checked={ticked.has(v.doc_id)}
+              error={problem?.field === field ? problem.message : undefined}
+            />
+          </div>
+        </>
+      )}
+      {children}
+    </Band>
+  );
 }
 
 /** The item a person came to reopen, from a gate comment's link (plan 3.32, 2.2). */
@@ -132,36 +137,53 @@ async function joinPage(
   from: From | null = null,
   viewer?: Viewer,
 ) {
-  const sections = await Promise.all(
-    versions.map((v) => docSection(v, !toSign.some((u) => u.id === v.id), ticked, problem)),
-  );
+  const links = versions.map((v) => <a href={`#${readId(v.doc_id)}`}>{copy.docNames[v.doc_id]}</a>);
   return page(
     copy.join.title,
-    <>
-      <Contents title={copy.join.contents} sections={sections} />
-      <form method="post" action={PATHS.join} novalidate>
-        {versions.map((v) => (
-          <input type="hidden" name="version" value={String(v.id)} />
-        ))}
-        {from !== null && (
-          <>
-            <input type="hidden" name="from_repo" value={String(from.repo)} />
-            <input type="hidden" name="from_kind" value={from.kind} />
-            <input type="hidden" name="from_number" value={String(from.number)} />
-          </>
-        )}
-        <div class="visually-gone" aria-hidden="true">
-          <label for={HONEYPOT}>{copy.join.honeypotLabel}</label>
-          <input type="text" id={HONEYPOT} name={HONEYPOT} autocomplete="off" tabindex={-1} />
-        </div>
-        <Sections sections={sections} />
-        <Actions>
-          <Submit primary>{copy.join.submit}</Submit>
-        </Actions>
-      </form>
-    </>,
-    { ...(viewer && { viewer }), lead: copy.join.intro, problem },
+    <form method="post" action={PATHS.join} novalidate>
+      {versions.map((v) => (
+        <input type="hidden" name="version" value={String(v.id)} />
+      ))}
+      {from !== null && (
+        <>
+          <input type="hidden" name="from_repo" value={String(from.repo)} />
+          <input type="hidden" name="from_kind" value={from.kind} />
+          <input type="hidden" name="from_number" value={String(from.number)} />
+        </>
+      )}
+      <div class="visually-gone" aria-hidden="true">
+        <label for={HONEYPOT}>{copy.join.honeypotLabel}</label>
+        <input type="text" id={HONEYPOT} name={HONEYPOT} autocomplete="off" tabindex={-1} />
+      </div>
+      {versions.map((v, i) => (
+        <DocBand
+          v={v}
+          signed={!toSign.some((u) => u.id === v.id)}
+          ticked={ticked}
+          problem={problem}
+          alt={i % 2 === 1}
+        >
+          {i === versions.length - 1 && (
+            <Actions>
+              <Submit primary>{copy.join.submit}</Submit>
+            </Actions>
+          )}
+        </DocBand>
+      ))}
+    </form>,
+    {
+      ...(viewer && { viewer }),
+      bands: true,
+      lead: fillParts(copy.join.intro, { documents: inSentence(links) }),
+      problem,
+    },
   );
+}
+
+/** `items` as a sentence lists them: "a and b". */
+function inSentence(items: Child[]): Child[] {
+  const parts = new Intl.ListFormat("en").formatToParts(items.map((_, i) => String(i)));
+  return parts.map((p) => (p.type === "element" ? items[Number(p.value)] : p.value));
 }
 
 /** What a suspended or banned account gets instead of the form, with a way to its details. */
@@ -220,20 +242,18 @@ const FROM_ROUTE = `${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/
 /** What a gate comment's link opens for someone who isn't signed in: why, and what to do (plan 3.33). */
 function landingPage(from: From) {
   const t = copy.join;
-  return heroPage(
-    t.fromTitle,
-    <>
-      <ButtonLink href={toLogin(fromPath(from.repo, from.kind, from.number))} primary>
-        {t.fromSignIn}
-      </ButtonLink>
-      <ButtonLink href={PATHS.rules}>{t.fromRules}</ButtonLink>
-    </>,
-    {
-      eyebrow: t.fromEyebrow,
-      lead: fillText(t.fromIntro, { item: copy.gateComment.items[from.kind] }),
-    },
-    <p>{t.fromGitHub}</p>,
-  );
+  return page(t.fromTitle, null, {
+    eyebrow: t.fromEyebrow,
+    lead: fillText(t.fromIntro, { item: copy.gateComment.items[from.kind] }),
+    actions: (
+      <>
+        <ButtonLink href={toLogin(fromPath(from.repo, from.kind, from.number))} primary>
+          {t.fromSignIn}
+        </ButtonLink>
+        <ButtonLink href={PATHS.rules}>{copy.home.rules}</ButtonLink>
+      </>
+    ),
+  });
 }
 
 // fromOf takes the route's own parts, which the pattern already checked. Someone signed out
@@ -248,22 +268,20 @@ join.use(
 /** The page that offers someone who has already agreed to reopen the item (plan 3.32). */
 function reopenPage(from: From, viewer: Viewer) {
   const t = copy.join;
-  return page(
-    t.reopenTitle,
-    <>
-      <p>
-        {fillText(t.reopenIntro, { item: copy.gateComment.items[from.kind], number: from.number })}
-      </p>
-      <p>{t.reopenRules}</p>
-      <form method="post" action={fromPath(from.repo, from.kind, from.number)}>
-        <Actions>
+  const item = copy.gateComment.items[from.kind];
+  return page(t.reopenTitle, null, {
+    viewer,
+    heading: fillText(t.reopenHeading, { item, number: from.number }),
+    lead: fillText(t.reopenIntro, { item }),
+    actions: (
+      <>
+        <form method="post" action={fromPath(from.repo, from.kind, from.number)}>
           <Submit primary>{t.reopenButton}</Submit>
-          <ButtonLink href={PATHS.status}>{t.reopenNo}</ButtonLink>
-        </Actions>
-      </form>
-    </>,
-    { viewer },
-  );
+        </form>
+        <ButtonLink href={PATHS.status}>{t.reopenNo}</ButtonLink>
+      </>
+    ),
+  });
 }
 
 join.get(FROM_ROUTE, async (c) => {

@@ -3,22 +3,18 @@
 
 join:
   title: Agree to the rules
-  intro: New issues, pull requests and discussions in PCE repositories are open to people who have agreed to these rules. Read each document, then tick the box below it to sign the version shown.
-  # Above the links to each document.
-  contents: Documents to read
+  intro: Read the {documents}, and tick the box at the end of each.
   # On the button a banned account gets.
   bannedDetails: See the details
   # A gate comment's link, for someone who isn't signed in yet.
   fromEyebrow: PyCal Gate
   fromTitle: Agree to the rules to contribute
-  fromIntro: PyCal Gate closed your {item} because you haven't agreed to the PyCalendar rules yet. Read them and agree, and you can ask for it to be reopened, if it follows the rules.
+  fromIntro: PyCal Gate closed your {item} because you haven't agreed to the PyCalendar rules yet. Once you have, you can ask for it to be reopened, if it follows them. GitHub tells us only your account's public details.
   fromSignIn: Sign in with GitHub
-  fromGitHub: GitHub tells us only your account's public details. We get no access to your repositories.
-  fromRules: Read the rules first
   # For someone who has agreed already and follows a gate comment's link (plan 3.32).
-  reopenTitle: Reopen your item
-  reopenIntro: You've agreed to the rules. If PyCal Gate closed the {item} you opened, numbered {number}, it can reopen it within the hour.
-  reopenRules: Ask only if it follows the rules you agreed to. A reopened item is held to them like a new one, and one that doesn't can be closed again and handled under our Code of Conduct.
+  reopenTitle: Reopen an item
+  reopenHeading: Reopen {item} {number}?
+  reopenIntro: "If you opened this {item} and PyCal Gate closed it, it can reopen it within the hour. Ask only if it follows the rules you agreed to: one that doesn't can be closed again and handled under our Code of Conduct."
   reopenButton: Reopen it
   reopenNo: Not now
   # One box per document (plan 3.26, 3.2).

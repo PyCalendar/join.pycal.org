@@ -193,7 +193,7 @@ describe("agreeing", () => {
     expect(csp).toContain("script-src 'none'");
   });
 
-  it("prefixes the inline texts' heading ids and their links with the document", async () => {
+  it("nests the inline texts' headings, and prefixes their ids and links with the document", async () => {
     const html = '<h2 id="scope">Scope</h2><p><a href="#scope">up</a></p>';
     for (const doc of REQUIRED_DOCS) {
       await env.DB.prepare(
@@ -207,7 +207,7 @@ describe("agreeing", () => {
     const cookie = await signIn(PERSON_ID);
     const body = await getText(PATHS.join, cookie);
     for (const doc of REQUIRED_DOCS) {
-      expect(body).toContain(`<h2 id="${doc}-scope">Scope</h2><p><a href="#${doc}-scope">up</a>`);
+      expect(body).toContain(`<h3 id="${doc}-scope">Scope</h3><p><a href="#${doc}-scope">up</a>`);
     }
     // The agreement pages still serve the bytes as stored.
     expect(await getText(agreementPath("coc"))).toContain('<h2 id="scope">');

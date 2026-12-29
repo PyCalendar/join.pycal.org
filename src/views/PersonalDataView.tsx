@@ -1,4 +1,4 @@
-import { agreementPath, isSignedDocId, PATHS } from "../config";
+import { agreementPath, isSignedDocId } from "../config";
 import { copy, fillParts } from "../copy";
 import { type PersonalData, personPids } from "../lib/personal-data";
 import {
@@ -12,47 +12,29 @@ import {
 } from "../lib/plain-data";
 import { KEPT } from "../lib/privacy";
 import { utcDateTime } from "../lib/time";
-import { BanCard, relevantBan } from "./BanCard";
-import { Actions, ButtonLink, Contents, type Section, Sections, Submit } from "./Parts";
+import { BanDetails, relevantBan } from "./BanDetails";
+import { type Section, Sections, Table } from "./Parts";
 import { ReopenLine } from "./ReopenLine";
+import { standingText } from "./standing";
 
 /** How many of a person's own admin entries the page lists; the download has them all. */
 export const ADMIN_SHOWN = 100;
 
 const t = copy.data;
 
-/** The line about where the person stands, from their derived state. */
-function agreementLine(a: Record<string, unknown> | null) {
-  const s = copy.status;
-  const date = (v: unknown) => utcDateTime(String(v ?? ""));
-  switch (a?.derived) {
-    case undefined:
-      return <p>{s.notAgreed}</p>;
-    case "active":
-      return (
-        <p>
-          {s.agreed} {a.state === "active" && fillParts(t.since, { date: date(a.state_since) })}
-        </p>
-      );
-    case "resign_required":
-      return <p>{fillParts(s.resign, { date: date(a.deadline) })}</p>;
-    case "grace":
-      return <p>{fillParts(s.grace, { date: date(a.lapse_at) })}</p>;
-    case "left":
-      return <p>{fillParts(s.left, { date: date(a.state_since) })}</p>;
-    default:
-      return <p>{s.lapsed}</p>;
-  }
-}
-
-function logLine(row: LogRow, ctx: Context) {
+/** `rows` of the log, newest first, as a table people can scan by date. */
+function LogTable({ name, rows, ctx }: { name: string; rows: LogRow[]; ctx: Context }) {
   return (
-    <li>
-      {fillParts(t.logEntry, {
-        date: utcDateTime(row.ts),
-        says: <>{sentenceHtml(describe(row, ctx))}</>,
-      })}
-    </li>
+    <Table name={name} head={[t.logWhen, t.logWhat]}>
+      {rows.map((row) => (
+        <tr>
+          <td>
+            <time datetime={row.ts}>{utcDateTime(row.ts)}</time>
+          </td>
+          <td>{sentenceHtml(describe(row, ctx))}</td>
+        </tr>
+      ))}
+    </Table>
   );
 }
 
@@ -63,15 +45,13 @@ export interface DataViewProps {
   origin: string;
   /** When the person viewing signed in, to mark their current sign-in; null for a file. */
   signedInAt: Date | null;
-  /** Whether the download and delete forms show: on the person's own page only. */
-  forms: boolean;
 }
 
 /**
  * A person's data in plain words (plan 3.29, 2.3): their account, agreement, signatures,
  * sign-ins, gate closes and log. Admin entries come last, folded away.
  */
-export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: DataViewProps) {
+export function PersonalDataView({ data, githubId, origin, signedInAt }: DataViewProps) {
   const pid = data.person?.pid ?? null;
   const pids = personPids(data);
   const ctx: Context = { pids, repos: data.repos, origin };
@@ -81,6 +61,8 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
   const current = signedInAt?.toISOString();
   const now = new Date().toISOString();
   const ban = relevantBan(data.bans, now);
+  const { head, text } = standingText(data.agreement);
+  const since = data.agreement?.derived === "active" && data.agreement.state === "active";
   const sections: Section[] = [
     {
       id: "account",
@@ -98,10 +80,12 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
       id: "agreement",
       title: t.agreementTitle,
       body: (
-        <>
-          {agreementLine(data.agreement)}
-          {ban !== undefined && <BanCard ban={ban} now={now} />}
-        </>
+        <p>
+          <strong>{head}.</strong> {text}
+          {since && (
+            <> {fillParts(t.since, { date: utcDateTime(String(data.agreement?.state_since)) })}</>
+          )}
+        </p>
       ),
     },
     {
@@ -140,7 +124,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
       title: t.signedTitle,
       body: (
         <>
-          <ul class="links">
+          <ul>
             {data.signatures.map((g) => {
               const name = isSignedDocId(g.doc_id) ? copy.docNames[g.doc_id] : g.doc_id;
               return (
@@ -244,7 +228,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
         ) : about.length === 0 ? (
           <p>{t.noLog}</p>
         ) : (
-          <ul>{about.map((r) => logLine(r, ctx))}</ul>
+          <LogTable name={t.logTitle} rows={about} ctx={ctx} />
         )}
         {asAdmin.length > 0 && (
           <details>
@@ -252,7 +236,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
             <p>
               {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
             </p>
-            <ul>{asAdmin.slice(0, ADMIN_SHOWN).map((r) => logLine(r, ctx))}</ul>
+            <LogTable name={t.adminTitle} rows={asAdmin.slice(0, ADMIN_SHOWN)} ctx={ctx} />
             {asAdmin.length > ADMIN_SHOWN && (
               <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>
             )}
@@ -261,24 +245,13 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
       </>
     ),
   });
-  if (forms) {
-    sections.push({
-      id: "download",
-      title: t.downloadTitle,
-      body: (
-        <form method="post" action={PATHS.exportData}>
-          <Actions>
-            <Submit primary>{copy.status.exportData}</Submit>
-            <ButtonLink href={PATHS.erase}>{copy.status.erase}</ButtonLink>
-          </Actions>
-        </form>
-      ),
-    });
-  }
+  // A ban belongs right after where the person stands.
+  const stands = sections.findIndex((s) => s.id === "agreement") + 1;
   return (
     <>
-      {forms && <Contents title={copy.contents} sections={sections} />}
-      <Sections sections={sections} />
+      <Sections sections={sections.slice(0, stands)} />
+      {ban !== undefined && <BanDetails ban={ban} now={now} />}
+      <Sections sections={sections.slice(stands)} />
     </>
   );
 }

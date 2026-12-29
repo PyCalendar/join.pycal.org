@@ -22,7 +22,7 @@ import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidOf, pidRead } from "../../lib/subjects";
 import { utcDate, utcDateTime, utcDay } from "../../lib/time";
 import { adminPage, page } from "../../views/Layout";
-import { Card, Field, Notice, Submit, Tick } from "../../views/Parts";
+import { Badge, Field, Notice, Row, Rows, Submit, Tick } from "../../views/Parts";
 
 /** Suspensions and bans under the Code of Conduct (plan 3.31, 2.2). */
 export const bans = new Hono<Admin>();
@@ -92,7 +92,7 @@ function AccountField({ forWhat, fields }: { forWhat: CheckFor; fields: Record<s
 
 function ProposeForm() {
   return (
-    <Card>
+    <>
       <h2>{t.propose}</h2>
       <form method="post" action={`${PATHS.bans}/check`}>
         <input type="hidden" name="for" value="propose" />
@@ -121,7 +121,7 @@ function ProposeForm() {
         </Field>
         <Submit primary>{t.check}</Submit>
       </form>
-    </Card>
+    </>
   );
 }
 
@@ -150,10 +150,9 @@ function BanEntry({
   const rule = isBanClause(ban.clause) ? copy.banClauses[ban.clause] : ban.clause;
   const mac = { mac: ban.id_mac };
   return (
-    <Card tag={t.states[state]}>
+    <Row name={ban.case_ref} badge={<Badge>{t.states[state]}</Badge>}>
       <p>
         {fillParts(t.row, {
-          case: ban.case_ref,
           level: copy.banLevels[ban.ladder_level],
           rule,
           date: utcDate(ban.conduct_date),
@@ -188,7 +187,7 @@ function BanEntry({
       {state === "ended" && <p>{fillParts(t.ended, { date: utcDateTime(ban.appeal_until) })}</p>}
       {state !== "proposed" && <AppealPart ban={ban} now={now} />}
       {oldKey && <AccountField forWhat="rekey" fields={mac} />}
-    </Card>
+    </Row>
   );
 }
 
@@ -278,7 +277,11 @@ bans.get(PATHS.bans, async (c) => {
         {rows.length === 0 ? (
           <p>{t.none}</p>
         ) : (
-          rows.map((b) => <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />)
+          <Rows>
+            {rows.map((b) => (
+              <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />
+            ))}
+          </Rows>
         )}
         {ready && <ProposeForm />}
       </>,

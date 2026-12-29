@@ -78,7 +78,7 @@ describe("every page", () => {
     }
   });
 
-  it("shows the admin menu on admin pages only", async () => {
+  it("shows the admin sections' menu in those sections only", async () => {
     for (const { title, body } of await allPages()) {
       const admin = / aria-current="true">Admin pages</.test(body);
       expect(body.includes("join-nav--admin"), title).toBe(admin);

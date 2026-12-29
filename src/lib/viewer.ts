@@ -1,4 +1,5 @@
 import type { Context } from "hono";
+import type { Env } from "../env";
 import { expectedOwners } from "./security";
 import type { SignedIn } from "./session";
 
@@ -13,6 +14,11 @@ export interface Viewer {
  * costs no GitHub call; the admin pages still ask GitHub every time (plan 3.16).
  */
 export function viewerOf<E extends SignedIn>(c: Context<E>): Viewer {
-  const owners = expectedOwners(c.env);
-  return { owner: owners instanceof Set && owners.has(c.var.githubId) };
+  return viewerFor(c.env, c.var.githubId);
+}
+
+/** The viewer signed in as `githubId`. */
+export function viewerFor(env: Env, githubId: number): Viewer {
+  const owners = expectedOwners(env);
+  return { owner: owners instanceof Set && owners.has(githubId) };
 }

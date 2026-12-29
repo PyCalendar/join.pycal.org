@@ -1170,11 +1170,10 @@ export interface ModeRequest {
   ts: string;
 }
 
-/** A repo the public pages list, with its guide and its mode for each kind. */
+/** A repo the public pages list, with its mode for each kind. */
 export interface ListedProject {
   repo_id: number;
   full_name: string;
-  guide_url: string | null;
   outside: number;
   /** Each kind's mode, as a JSON object. */
   modes: string;
@@ -1188,7 +1187,7 @@ export interface ListedProject {
  */
 export function listedProjects(db: D1Database): D1PreparedStatement {
   return db.prepare(
-    `SELECT r.repo_id, r.full_name, r.guide_url, r.outside, r.reopen_on_join,
+    `SELECT r.repo_id, r.full_name, r.outside, r.reopen_on_join,
        (SELECT json_group_object(m.kind, m.mode) FROM gate_modes m WHERE m.repo_id = r.repo_id)
          AS modes
      FROM gate_repos r

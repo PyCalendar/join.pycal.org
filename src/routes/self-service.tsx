@@ -18,8 +18,8 @@ import { KEPT } from "../lib/privacy";
 import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../lib/session";
 import { MINUTE_MS } from "../lib/time";
 import { viewerOf } from "../lib/viewer";
-import { page } from "../views/Layout";
-import { Actions, ButtonLink, Card, Notice, Submit, Tick } from "../views/Parts";
+import { emailLink, page } from "../views/Layout";
+import { Actions, ButtonLink, Notice, Submit, Tick } from "../views/Parts";
 import { PersonalDataView } from "../views/PersonalDataView";
 
 /** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
@@ -109,10 +109,21 @@ selfService.get(PATHS.data, async (c) => {
           githubId={c.var.githubId}
           origin={c.env.PUBLIC_ORIGIN}
           signedInAt={c.var.signedInAt}
-          forms
         />
       </>,
-      { viewer: viewerOf(c), at: "status", lead: copy.data.intro },
+      {
+        viewer: viewerOf(c),
+        at: "status",
+        lead: copy.data.intro,
+        actions: (
+          <>
+            <form method="post" action={PATHS.exportData}>
+              <Submit primary>{copy.status.exportData}</Submit>
+            </form>
+            <ButtonLink href={PATHS.erase}>{copy.status.erase}</ButtonLink>
+          </>
+        ),
+      },
     ),
   );
 });
@@ -120,19 +131,19 @@ selfService.get(PATHS.data, async (c) => {
 selfService.get(PATHS.withdraw, (c) => {
   const t = copy.withdraw;
   return c.html(
-    page(
-      t.title,
-      <>
-        <p>{t.intro}</p>
-        <form method="post" action={PATHS.withdraw}>
-          <Actions>
+    page(t.title, null, {
+      viewer: viewerOf(c),
+      at: "status",
+      lead: t.intro,
+      actions: (
+        <>
+          <form method="post" action={PATHS.withdraw}>
             <Submit primary>{t.confirm}</Submit>
-            <ButtonLink href={PATHS.status}>{t.cancel}</ButtonLink>
-          </Actions>
-        </form>
-      </>,
-      { viewer: viewerOf(c), at: "status" },
-    ),
+          </form>
+          <ButtonLink href={PATHS.status}>{t.cancel}</ButtonLink>
+        </>
+      ),
+    }),
   );
 });
 
@@ -185,17 +196,16 @@ function erasePage(c: Context<SignedIn>, unconfirmed = false) {
   return page(
     t.title,
     <>
-      <p>{fillParts(t.intro, { days: KEPT.backupDays })}</p>
-      <Notice>{t.banNote}</Notice>
-      <Card danger>
-        <form method="post" action={PATHS.erase} novalidate>
-          <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />
-          <Actions>
-            <Submit primary>{t.confirm}</Submit>
-            <ButtonLink href={PATHS.status}>{copy.withdraw.cancel}</ButtonLink>
-          </Actions>
-        </form>
-      </Card>
+      <p>{t.goes}</p>
+      <p>{fillParts(t.stays, { days: KEPT.backupDays })}</p>
+      <p>{t.banNote}</p>
+      <form method="post" action={PATHS.erase} novalidate>
+        <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />
+        <Actions>
+          <Submit primary>{t.confirm}</Submit>
+          <ButtonLink href={PATHS.status}>{copy.withdraw.cancel}</ButtonLink>
+        </Actions>
+      </form>
     </>,
     {
       viewer: viewerOf(c),
@@ -232,14 +242,16 @@ selfService.post(PATHS.erase, async (c) => {
 // Public and cookie-free: the person has just been signed out.
 selfService.get(PATHS.erased, (c) => {
   const t = copy.erase;
-  if (c.req.query(KEPT_PARAM) !== "1") return c.html(page(t.doneTitle, <p>{t.done}</p>));
+  const kept = c.req.query(KEPT_PARAM) === "1";
   return c.html(
-    page(
-      t.doneTitle,
-      <>
-        <p>{t.done}</p>
-        <p>{fillParts(t.doneKept, { years: KEPT.adminLinkYears })}</p>
-      </>,
-    ),
+    page(t.doneTitle, null, {
+      lead: (
+        <>
+          {t.done}
+          {kept && <> {fillParts(t.doneKept, { years: KEPT.adminLinkYears, email: emailLink })}</>}
+        </>
+      ),
+      actions: <ButtonLink href="/">{copy.errors.home}</ButtonLink>,
+    }),
   );
 });

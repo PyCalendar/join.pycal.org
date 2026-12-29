@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { agreementPath, PATHS, REQUIRED_DOCS } from "../src/config";
+import { PATHS, REQUIRED_DOCS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { runTimers, TIMERS_PER_RUN } from "../src/cron/timers";
 import { countActive, dueDocs, hasAgreed, readStanding } from "../src/lib/agreement";
@@ -316,7 +316,7 @@ describe("agreeing again", () => {
     expect(status).toContain(
       escaped(fillText(copy.status.resign, { date: utcDateTime(iso(deadline)) })),
     );
-    expect(status).toContain(`href="${agreementPath("coc", 2)}"`);
+    expect(status).toContain(`href="${PATHS.join}"`);
     expect((await get(PATHS.join, cookie)).status).toBe(200);
     expect((await post(PATHS.join, form, cookie)).status).toBe(303);
     const m = await membership();

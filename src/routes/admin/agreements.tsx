@@ -15,7 +15,7 @@ import {
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, page, versionLine } from "../../views/Layout";
-import { Actions, ButtonLink, Card, DocText, Submit } from "../../views/Parts";
+import { ButtonLink, DocText, Row, Rows, Submit } from "../../views/Parts";
 
 export const agreements = new Hono<Admin>();
 
@@ -100,20 +100,17 @@ agreements.get(PATHS.admin, async (c) => {
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.admin.intro}</p>
-        <div class="repos">
+        <Rows>
           {REQUIRED_DOCS.map((doc) => {
             const v = newest.find((n) => n.doc_id === doc);
             return (
-              <Card>
-                <h2>{copy.docNames[doc]}</h2>
+              <Row name={copy.docNames[doc]}>
                 <p>{v ? versionLine(v) : copy.admin.notPublished}</p>
-                <Actions>
-                  <ButtonLink href={`${PATHS.admin}/${doc}/check`}>{copy.admin.check}</ButtonLink>
-                </Actions>
-              </Card>
+                <ButtonLink href={`${PATHS.admin}/${doc}/check`}>{copy.admin.check}</ButtonLink>
+              </Row>
             );
           })}
-        </div>
+        </Rows>
       </>,
       adminPage("admin"),
     ),

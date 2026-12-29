@@ -45,7 +45,6 @@ export async function renderedPages(): Promise<Rendered[]> {
     await get(agreementPath("coc", 1)),
     await get(PATHS.rules),
     await get(PATHS.projects),
-    await get(PATHS.contact),
     await get(PATHS.withdraw, cookie),
     await get(PATHS.erase, cookie),
     await post(PATHS.erase, [], cookie),
@@ -117,7 +116,14 @@ export async function renderedPages(): Promise<Rendered[]> {
     "SELECT MAX(id) AS id FROM document_versions GROUP BY doc_id",
   ).all<{ id: number }>();
   await post(PATHS.join, agreeForm(results.map((v) => v.id)), owner);
-  for (const path of [PATHS.admin, PATHS.gate, PATHS.security, PATHS.people, PATHS.bans]) {
+  for (const path of [
+    PATHS.adminHome,
+    PATHS.admin,
+    PATHS.gate,
+    PATHS.security,
+    PATHS.people,
+    PATHS.bans,
+  ]) {
     responses.push(await get(path, owner));
   }
   responses.push(await get(`${PATHS.people}?who=1`, owner), await get(PATHS.status, owner));

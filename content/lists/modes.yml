@@ -3,6 +3,6 @@
 
 # What a repo does with new items of a kind, for everyone to read (plan 3.21).
 modes:
-  off: Open to everyone
-  observe: Open to everyone. PyCal Gate is watching, but closes nothing.
-  enforce: Only from people who have agreed to the rules
+  off: Anyone can open new items.
+  observe: Anyone can open new items. PyCal Gate is watching, but closes nothing.
+  enforce: New items only from people who have agreed to the rules.

@@ -1,7 +1,15 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
-import { CONTACT_EMAIL, DOCS, PATHS, PRIVACY_POLICY, PYCAL_PAGES, SITE_URL } from "../config";
-import { copy, fillText } from "../copy";
+import {
+  COMMUNITY_PAGES,
+  CONTACT_EMAIL,
+  DOCS,
+  PATHS,
+  PRIVACY_POLICY,
+  PYCAL_PAGES,
+  SITE_URL,
+} from "../config";
+import { copy, fillParts, fillText } from "../copy";
 import { assets } from "../generated/assets";
 import type { Viewer } from "../lib/viewer";
 
@@ -20,6 +28,25 @@ const ADMIN_PAGES = {
 } as const;
 
 type Page = keyof typeof PATHS;
+
+/** The footer's columns: each label's page, in the order the wording lists them. */
+const FOOTER = [
+  { title: copy.footer.projectTitle, links: linksTo(copy.footer.project, PYCAL_PAGES) },
+  { title: copy.footer.communityTitle, links: linksTo(copy.footer.community, COMMUNITY_PAGES) },
+  {
+    title: copy.footer.legalTitle,
+    links: linksTo(copy.footer.legal, {
+      aiPolicy: DOCS["ai-policy"].link,
+      coc: DOCS.coc.link,
+      privacy: PRIVACY_POLICY,
+    }),
+  },
+];
+
+/** Each label with the address its key has in `pages`. */
+function linksTo<K extends string>(labels: Record<K, string>, pages: Record<K, string>) {
+  return entries(labels).map(([key, label]): [string, string] => [pages[key], label]);
+}
 
 export interface ShellOptions {
   /** Whose page it is. Without one it's a public page, which never reads a cookie. */
@@ -43,11 +70,13 @@ function MenuLink({ page, label, at }: { page: Page; label: string; at: Page | u
   );
 }
 
-const entries = <K extends string>(labels: Record<K, string>) =>
-  Object.entries(labels) as [K, string][];
+function entries<K extends string>(labels: Record<K, string>) {
+  return Object.entries(labels) as [K, string][];
+}
 
 /** The site's menu. Signed-in pages add signing out, and for owners the admin pages. */
 function Menu({ viewer, at }: { viewer: Viewer | undefined; at: Page | undefined }) {
+  // The page the admin link leads to lists the sections itself, so it has no menu of them.
   const inAdmin = at !== undefined && at in ADMIN_PAGES;
   return (
     <>
@@ -62,7 +91,10 @@ function Menu({ viewer, at }: { viewer: Viewer | undefined; at: Page | undefined
             ))}
             {viewer?.owner && (
               <li>
-                <a href={PATHS.admin} aria-current={inAdmin ? "true" : undefined}>
+                <a
+                  href={PATHS.adminHome}
+                  aria-current={at === "adminHome" ? "page" : inAdmin ? "true" : undefined}
+                >
                   {copy.menu.admin}
                 </a>
               </li>
@@ -94,28 +126,9 @@ function Menu({ viewer, at }: { viewer: Viewer | undefined; at: Page | undefined
   );
 }
 
-function FooterColumn({ title, links }: { title: string; links: [string, string][] }) {
-  return (
-    <div class="footer-col">
-      <h2>{title}</h2>
-      <ul>
-        {links.map(([href, label]) => (
-          <li>
-            <a href={href}>{label}</a>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
+/** pycal.org's own footer, so both sites end the same way, with the address to write to. */
 function Footer() {
   const t = copy.footer;
-  const legal = {
-    coc: DOCS.coc.link,
-    aiPolicy: DOCS["ai-policy"].link,
-    privacy: PRIVACY_POLICY,
-  };
   return (
     <footer>
       <div class="container">
@@ -126,22 +139,24 @@ function Footer() {
             </a>
             <p>{t.about}</p>
           </div>
-          <FooterColumn
-            title={t.siteTitle}
-            links={entries(copy.menu.pages).map(([page, label]) => [PATHS[page], label])}
-          />
-          <FooterColumn
-            title={t.pycalTitle}
-            links={entries(t.pycal).map(([page, label]) => [PYCAL_PAGES[page], label])}
-          />
-          <FooterColumn
-            title={t.legalTitle}
-            links={entries(t.legal).map(([page, label]) => [legal[page], label])}
-          />
+          {FOOTER.map(({ title, links }) => (
+            <div class="footer-col">
+              <h2>{title}</h2>
+              <ul>
+                {links.map(([href, label]) => (
+                  <li>
+                    <a href={href}>{label}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
         <div class="footer-bottom">
           <p>
-            <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+            {fillParts(t.questions, {
+              email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>,
+            })}
           </p>
         </div>
       </div>

@@ -266,7 +266,9 @@ describe("agreeing through the link", () => {
     expect(redirectOf(agreed)).toEqual([303, path]);
     expect(await reopenOps()).toEqual([]);
     const page = await getText(path, cookie);
-    expect(page).toContain(escaped(copy.join.reopenRules));
+    expect(page).toContain(
+      escaped(fillText(copy.join.reopenIntro, { item: copy.gateComment.items.issue })),
+    );
     expect(page).toContain(escaped(copy.join.reopenButton));
   });
 

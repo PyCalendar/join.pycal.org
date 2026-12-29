@@ -58,7 +58,7 @@ main:focus {
 }
 
 .join-nav--admin {
-  background: var(--stone-100);
+  background: var(--stone-50);
 }
 
 .join-nav--admin .join-nav-inner {
@@ -78,7 +78,7 @@ main:focus {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0 1.5rem;
+  gap: 0 2rem;
 }
 
 .join-nav-links a,
@@ -106,18 +106,14 @@ main:focus {
 
 /* Page */
 
-.join .page-body {
-  max-width: 48rem;
-  padding-block: 3rem 4rem;
+.join main {
+  display: flex;
+  flex-direction: column;
   overflow-wrap: anywhere;
 }
 
-.join .page-body--wide {
-  max-width: var(--max-width);
-}
-
-.join .page-body > :first-child {
-  margin-top: 0;
+.join main > .container {
+  width: 100%;
 }
 
 .join .eyebrow,
@@ -129,10 +125,26 @@ main:focus {
   margin-bottom: 0;
 }
 
-.join .prose section + section,
-.join .prose .contents + section,
-.join .prose form + section {
+.join .hero-sub a,
+.join .footer-bottom a,
+.join .meta a {
+  color: var(--stone-900);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* pycal.org's own sections sit between bands; these are parts of one text. */
+.join .prose section + section {
   margin-top: 2.5rem;
+}
+
+.join .prose h2:first-child {
+  margin-top: 0;
+}
+
+.join .section-desc {
+  margin-bottom: 1.5rem;
+  color: var(--stone-600);
 }
 
 .join .footer-col h2 {
@@ -141,11 +153,11 @@ main:focus {
   text-transform: uppercase;
   letter-spacing: 0.12em;
   color: var(--stone-600);
-  margin-bottom: 0.7rem;
+  margin-bottom: 0.8rem;
 }
 
 .join .footer-col ul {
-  gap: 0;
+  gap: 0.1rem;
 }
 
 .join .footer-col ul a,
@@ -154,23 +166,11 @@ main:focus {
   padding-block: 0.25rem;
 }
 
-/* A list whose items are links keeps them far enough apart to tap. */
-.join .links {
-  list-style: none;
-  padding-left: 0;
-}
-
-.join .links a {
-  display: inline-block;
-  padding-block: 0.15rem;
-}
-
 /* Buttons */
 
 .join .btn {
-  min-height: 2.75rem;
   font-family: inherit;
-  line-height: 1.4;
+  line-height: inherit;
   text-decoration: none;
 }
 
@@ -180,7 +180,6 @@ main:focus {
 
 .join .btn-secondary {
   color: var(--stone-800);
-  border-color: var(--stone-600);
 }
 
 .actions {
@@ -188,74 +187,92 @@ main:focus {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.75rem;
-  margin-block: 1.5rem;
+  margin-top: 1.5rem;
 }
 
-/* Boxes */
+/* Grids and rows: pycal.org's, with no grey where the last row isn't full. */
 
-.card,
-.contents,
-.notice,
-.problem {
-  margin-block: 1.5rem;
-  padding: 1.25rem 1.5rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+.join .package-grid {
   background: var(--white);
 }
 
-.join .card > :last-child,
-.join .contents > :last-child,
-.join .notice > :last-child,
-.join .problem > :last-child,
-.join .card > form:last-child > :last-child {
-  margin-bottom: 0;
+.join .package-grid > .package {
+  box-shadow: 0 0 0 1px var(--stone-200);
+  transform: none;
 }
 
-.join .prose .card > h2 {
-  margin-top: 0;
+.join .prose .package {
+  text-decoration: none;
 }
 
-.card--danger {
-  border: 2px solid var(--ink);
+.join .package:focus-visible {
+  outline-offset: -3px;
 }
 
-.tag {
-  display: inline-block;
-  padding: 0.2rem 0.6rem;
-  border: 1px solid var(--stone-600);
-  border-radius: 3px;
-  font-size: 0.8rem;
+.doc-name {
+  font-size: 0.9375rem;
   font-weight: 600;
-  color: var(--stone-800);
-  background: var(--stone-100);
+  color: var(--ink);
 }
 
-.contents,
-.notice {
-  background: var(--stone-50);
+.tile-text {
+  font-size: 0.875rem;
+  line-height: 1.65;
+  color: var(--stone-600);
 }
 
-.notice {
-  border-left: 4px solid var(--accent);
+.row {
+  padding: 1.6rem;
+  background: var(--white);
 }
 
-.join .prose .contents h2,
-.join .prose .problem h2 {
-  margin: 0 0 0.5rem;
+.join .prose .row {
+  margin: 0;
+}
+
+.join .prose .row h2 {
+  margin: 0;
   font-family: var(--font-sans);
   font-size: 1rem;
 }
 
-.contents a {
-  display: inline-block;
-  padding-block: 0.1rem;
+.row > .package-top {
+  margin-bottom: 0.75rem;
+}
+
+.join .prose .row > :last-child {
+  margin-bottom: 0;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem 3rem;
+}
+
+/* Messages */
+
+.notice,
+.problem {
+  margin-block: 0 1.5rem;
+  padding: 1rem 1.25rem;
+  background: var(--stone-50);
+  border: 1px solid var(--stone-200);
+  border-radius: var(--radius);
+}
+
+.join .notice p {
+  margin: 0;
 }
 
 .problem {
-  background: var(--stone-100);
+  margin-block: 2rem 0;
+  background: var(--white);
   border: 2px solid var(--ink);
-  border-left-width: 8px;
+}
+
+.problem h2 {
+  font-size: 1rem;
 }
 
 .join .problem p,
@@ -263,6 +280,10 @@ main:focus {
 .join .field-error {
   color: var(--ink);
   font-weight: 600;
+}
+
+.problem a {
+  text-decoration: underline;
 }
 
 /* Forms */
@@ -275,7 +296,7 @@ main:focus {
 .join fieldset legend {
   display: block;
   margin-bottom: 0.35rem;
-  font-size: 0.9375rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--stone-800);
 }
@@ -287,6 +308,7 @@ main:focus {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   font: inherit;
+  font-size: 0.9375rem;
   color: var(--ink);
   background: var(--white);
   border: 1px solid var(--stone-600);
@@ -298,9 +320,13 @@ main:focus {
   margin-block: 1rem;
 }
 
+.tick {
+  margin-block: 1rem;
+}
+
 .tick-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.75rem;
 }
 
@@ -312,22 +338,18 @@ main:focus {
 }
 
 .tick-row label {
+  padding-block: 0.6rem;
   font-size: 0.9375rem;
   font-weight: 500;
   color: var(--ink);
   cursor: pointer;
 }
 
-.tick {
-  margin-block: 0.75rem;
-}
-
-.tick--box .tick,
-.agree .tick {
-  padding: 1rem 1.25rem;
-  background: var(--stone-50);
-  border: 2px solid var(--stone-600);
-  border-radius: var(--radius);
+/* Where a document ends and its box begins. */
+.agree {
+  margin-top: 2rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-strong);
 }
 
 .inline-form {
@@ -335,30 +357,11 @@ main:focus {
   flex-wrap: wrap;
   align-items: end;
   gap: 0.75rem;
+  margin-bottom: 1.1rem;
 }
 
 .inline-form .field {
   margin-bottom: 0;
-}
-
-/* Documents */
-
-.agree {
-  padding-top: 2rem;
-  border-top: 1px solid var(--border-strong);
-}
-
-.join .meta {
-  font-size: 0.85rem;
-}
-
-.join .doc-text {
-  margin-bottom: 1.5rem;
-}
-
-.join .doc-text h2 {
-  font-family: var(--font-sans);
-  font-size: 1.15rem;
 }
 
 .join pre {
@@ -374,36 +377,7 @@ main:focus {
   border: 0;
 }
 
-/* Lists of repositories, and tables, which scroll on their own on a phone */
-
-.repos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
-  gap: 1rem;
-  margin-block: 1.5rem;
-}
-
-.join .prose .repos .card {
-  margin: 0;
-}
-
-.join .repos h2,
-.join .repos h3 {
-  margin: 0 0 0.5rem;
-  font: 600 0.95rem / 1.4 var(--font-mono);
-}
-
-.join .prose dt {
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--stone-800);
-}
-
-.join .prose dd {
-  margin-bottom: 0.5rem;
-  font-size: 0.875rem;
-  color: var(--stone-600);
-}
+/* Tables scroll on their own on a phone. */
 
 .table-wrap {
   overflow-x: auto;
@@ -411,7 +385,6 @@ main:focus {
 
 .data-table {
   width: 100%;
-  margin-block: 1rem;
   border-collapse: collapse;
   font-size: 0.875rem;
   color: var(--stone-600);
@@ -424,13 +397,24 @@ main:focus {
 
 .data-table th,
 .data-table td {
-  padding: 0.4rem 0.5rem;
+  padding: 0.6rem 1rem 0.6rem 0;
   text-align: left;
-  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  border-bottom: 1px solid var(--stone-200);
   overflow-wrap: break-word;
 }
 
-.data-table thead th {
+.data-table th {
+  font-weight: 600;
   color: var(--stone-800);
-  background: var(--stone-50);
+}
+
+.data-table time {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .data-table time {
+    white-space: normal;
+  }
 }

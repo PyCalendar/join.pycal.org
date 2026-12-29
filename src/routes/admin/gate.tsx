@@ -4,6 +4,7 @@ import {
   isSiteRepo,
   itemUrl,
   KINDS,
+  type Kind,
   PACKAGES_SOURCE_PATH,
   PACKAGES_SOURCE_URL,
   PATHS,
@@ -35,7 +36,7 @@ import { packageStub } from "../../lib/packages";
 import { writeAs } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
-import { Actions, Card, Field, Notice, Submit, Table } from "../../views/Parts";
+import { Actions, Badge, Field, Notice, Row, Rows, Submit, Table } from "../../views/Parts";
 
 export const gate = new Hono<Admin>();
 
@@ -131,9 +132,33 @@ function PackageLine({
     );
   }
   return (
-    <p>
-      {repo.guide === null ? copy.gate.noGuide : <a href={repo.guide}>{copy.projectsPage.guide}</a>}
-    </p>
+    <p>{repo.guide === null ? copy.gate.noGuide : <a href={repo.guide}>{copy.gate.guide}</a>}</p>
+  );
+}
+
+/** The form that sets what the gate does with one kind of a repo's new items. */
+function ModeForm({ repoId, kind, row }: { repoId: number; kind: Kind; row: ModeRow | undefined }) {
+  const id = `mode-${repoId}-${kind}`;
+  return (
+    <>
+      <form method="post" action={`${PATHS.gate}/mode`} class="inline-form">
+        <input type="hidden" name="repo_id" value={repoId} />
+        <input type="hidden" name="kind" value={kind} />
+        <Field id={id} label={fillText(copy.gate.modeFor, { kind: copy.kinds[kind] })}>
+          <select id={id} name="mode">
+            {MODES.map((m) => (
+              <option value={m} selected={m === row?.mode}>
+                {copy.gate.modes[m]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Submit>{copy.gate.save}</Submit>
+      </form>
+      {row?.mode === "enforce" && row.enforce_since !== null && (
+        <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
+      )}
+    </>
   );
 }
 
@@ -175,83 +200,69 @@ gate.get(PATHS.gate, async (c) => {
           <Notice role="status">{copy.gate.failedRecently}</Notice>
         )}
         {repos.length === 0 && <p>{copy.gate.none}</p>}
-        {repos.map((repo) => (
-          <Card tag={copy.gate.status[repo.status]}>
-            <h2>{repo.name}</h2>
-            {repo.hidden && <p>{copy.gate.private}</p>}
-            {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
-            {KINDS.map((kind) => {
-              const id = `mode-${repo.id}-${kind}`;
-              const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
-              return (
-                <div class="field">
-                  <form method="post" action={`${PATHS.gate}/mode`} class="inline-form">
-                    <input type="hidden" name="repo_id" value={repo.id} />
-                    <input type="hidden" name="kind" value={kind} />
-                    <Field id={id} label={fillText(copy.gate.modeFor, { kind: copy.kinds[kind] })}>
-                      <select id={id} name="mode">
-                        {MODES.map((m) => (
-                          <option value={m} selected={m === row?.mode}>
-                            {copy.gate.modes[m]}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    <Submit>{copy.gate.save}</Submit>
-                  </form>
-                  {row?.mode === "enforce" && row.enforce_since !== null && (
-                    <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
-                  )}
+        {repos.length > 0 && (
+          <Rows>
+            {repos.map((repo) => (
+              <Row name={repo.name} badge={<Badge>{copy.gate.status[repo.status]}</Badge>}>
+                {repo.hidden && <p>{copy.gate.private}</p>}
+                {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
+                <div class="split">
+                  <div>
+                    {KINDS.map((kind) => (
+                      <ModeForm
+                        repoId={repo.id}
+                        kind={kind}
+                        row={rows.find((r) => r.repo_id === repo.id && r.kind === kind)}
+                      />
+                    ))}
+                    {repo.status === "installed" && !repo.hidden && (
+                      <form method="post" action={`${PATHS.gate}/reopen`}>
+                        <input type="hidden" name="repo_id" value={repo.id} />
+                        <input type="hidden" name="on" value={repo.reopen ? "0" : "1"} />
+                        <p>{repo.reopen ? copy.gate.reopenOn : copy.gate.reopenOff}</p>
+                        <Submit>
+                          {repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}
+                        </Submit>
+                      </form>
+                    )}
+                  </div>
+                  <Table
+                    name={repo.name}
+                    head={[copy.gate.countHead, ...KINDS.map((kind) => copy.kinds[kind])]}
+                    caption={fillParts(copy.gate.countCaption, { days: WEEK_DAYS })}
+                  >
+                    {OUTCOMES.map((outcome) => (
+                      <tr>
+                        <th scope="row">{copy.gate.outcomes[outcome]}</th>
+                        {KINDS.map((kind) => {
+                          const n = tally.find(
+                            (t) =>
+                              t.repo_id === repo.id && t.kind === kind && t.outcome === outcome,
+                          );
+                          return (
+                            <td>
+                              {fillParts(copy.gate.count, {
+                                today: n?.today ?? 0,
+                                week: n?.week ?? 0,
+                              })}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                    <tr>
+                      <th scope="row">{copy.gate.overridden}</th>
+                      {KINDS.map((kind) => {
+                        const o = overridden.find((x) => x.repo_id === repo.id && x.kind === kind);
+                        return <td>{o?.count ?? 0}</td>;
+                      })}
+                    </tr>
+                  </Table>
                 </div>
-              );
-            })}
-            {repo.status === "installed" && !repo.hidden && (
-              <form method="post" action={`${PATHS.gate}/reopen`}>
-                <input type="hidden" name="repo_id" value={repo.id} />
-                <input type="hidden" name="on" value={repo.reopen ? "0" : "1"} />
-                <p>{repo.reopen ? copy.gate.reopenOn : copy.gate.reopenOff}</p>
-                <Submit>{repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}</Submit>
-              </form>
-            )}
-            <Table
-              name={repo.name}
-              caption={fillParts(copy.gate.countCaption, { days: WEEK_DAYS })}
-            >
-              <thead>
-                <tr>
-                  <th scope="col">{copy.gate.countHead}</th>
-                  {KINDS.map((kind) => (
-                    <th scope="col">{copy.kinds[kind]}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {OUTCOMES.map((outcome) => (
-                  <tr>
-                    <th scope="row">{copy.gate.outcomes[outcome]}</th>
-                    {KINDS.map((kind) => {
-                      const n = tally.find(
-                        (t) => t.repo_id === repo.id && t.kind === kind && t.outcome === outcome,
-                      );
-                      return (
-                        <td>
-                          {fillParts(copy.gate.count, { today: n?.today ?? 0, week: n?.week ?? 0 })}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-                <tr>
-                  <th scope="row">{copy.gate.overridden}</th>
-                  {KINDS.map((kind) => {
-                    const o = overridden.find((x) => x.repo_id === repo.id && x.kind === kind);
-                    return <td>{o?.count ?? 0}</td>;
-                  })}
-                </tr>
-              </tbody>
-            </Table>
-          </Card>
-        ))}
+              </Row>
+            ))}
+          </Rows>
+        )}
         <h2>{copy.gate.opsTitle}</h2>
         <p>
           {waiting.oldest === null

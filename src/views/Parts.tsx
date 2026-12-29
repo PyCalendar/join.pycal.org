@@ -33,25 +33,80 @@ export function Actions({ children }: { children?: Child }) {
   return <div class="actions">{children}</div>;
 }
 
-/** A box around one thing, with its state in words as a tag. */
-export function Card({
-  tag,
-  danger = false,
+/** A band across the page, as pycal.org's sections are; `alt` shades it. */
+export function Band({ alt = false, children }: { alt?: boolean; children?: Child }) {
+  return (
+    <section class={alt ? "section section-alt" : "section"}>
+      <div class="container">{children}</div>
+    </section>
+  );
+}
+
+/** A heading people can link to. The mark before it is for the mouse: the keyboard and screen readers skip it. */
+export function Heading({ id, children }: { id: string; children?: Child }) {
+  return (
+    <h2 id={id} class="section-title">
+      {/* biome-ignore lint/a11y/noAriaHiddenOnFocusable: tabindex -1 keeps it out of the tab order */}
+      {/* biome-ignore lint/a11y/useAnchorContent: the heading itself is what's read out */}
+      <a href={`#${id}`} class="heading-anchor" aria-hidden="true" tabindex={-1}>
+        #
+      </a>
+      {children}
+    </h2>
+  );
+}
+
+/** A word or two about the thing beside it. `tone` picks one of pycal.org's badges. */
+export function Badge({ tone, children }: { tone?: "stable" | "planned"; children?: Child }) {
+  return <span class={tone ? `badge badge--${tone}` : "badge"}>{children}</span>;
+}
+
+/** Things side by side in one frame, as pycal.org shows its packages. */
+export function Grid({ two = false, children }: { two?: boolean; children?: Child }) {
+  return <div class={two ? "package-grid package-grid--two" : "package-grid"}>{children}</div>;
+}
+
+/** One thing in a grid, all of it a link: its name, a badge, and a sentence. */
+export function Tile({
+  href,
+  name,
+  doc = false,
+  badge,
   children,
 }: {
-  tag?: Child;
-  danger?: boolean;
+  href: string;
+  name: Child;
+  /** Whether it's a document, whose name isn't code as a package's is. */
+  doc?: boolean;
+  badge?: Child;
   children?: Child;
 }) {
   return (
-    <div class={danger ? "card card--danger" : "card"}>
-      {tag !== undefined && (
-        <p>
-          <strong class="tag">{tag}</strong>
-        </p>
-      )}
+    <a class="package" href={href}>
+      <span class="package-top">
+        <span class={doc ? "doc-name" : "pkg-name"}>{name}</span>
+        {badge}
+      </span>
+      <span class="tile-text">{children}</span>
+    </a>
+  );
+}
+
+/** Things one below the other in one frame, as pycal.org shows its team. */
+export function Rows({ children }: { children?: Child }) {
+  return <div class="team-list">{children}</div>;
+}
+
+/** One thing in a list of rows: its name, a badge, and what's known or can be done. */
+export function Row({ name, badge, children }: { name: Child; badge?: Child; children?: Child }) {
+  return (
+    <section class="row">
+      <div class="package-top">
+        <h2>{name}</h2>
+        {badge}
+      </div>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -74,22 +129,33 @@ export function Field({ id, label, children }: { id: string; label: string; chil
   );
 }
 
-/** A table under its caption, with a `name` no other table on the page has. It scrolls sideways when the screen is
- *  too narrow for it, which the keyboard can do because it takes focus. */
+/**
+ * A table, with a `name` no other table on the page has. It scrolls sideways when the
+ * screen is too narrow for it, which the keyboard can do because it takes focus.
+ */
 export function Table({
   name,
+  head,
   caption,
   children,
 }: {
   name: string;
-  caption: Child;
+  head: Child[];
+  caption?: Child;
   children?: Child;
 }) {
   return (
     <section class="table-wrap" aria-label={name} tabindex={0}>
       <table class="data-table">
-        <caption>{caption}</caption>
-        {children}
+        {caption && <caption>{caption}</caption>}
+        <thead>
+          <tr>
+            {head.map((cell) => (
+              <th scope="col">{cell}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>{children}</tbody>
       </table>
     </section>
   );
@@ -139,27 +205,11 @@ export function Tick({
   );
 }
 
-/** One part of a long page, which its contents list links to. */
+/** One part of a long page, which other pages can link to. */
 export interface Section {
   id: string;
   title: Child;
   body: Child;
-}
-
-/** A list of links to the parts of a page. */
-export function Contents({ title, sections }: { title: string; sections: Section[] }) {
-  return (
-    <nav class="contents" aria-label={title}>
-      <h2>{title}</h2>
-      <ol>
-        {sections.map((s) => (
-          <li>
-            <a href={`#${s.id}`}>{s.title}</a>
-          </li>
-        ))}
-      </ol>
-    </nav>
-  );
 }
 
 /** The parts of a long page, each under its heading. */
@@ -168,7 +218,7 @@ export function Sections({ sections }: { sections: Section[] }) {
     <>
       {sections.map((s) => (
         <section>
-          <h2 id={s.id}>{s.title}</h2>
+          <Heading id={s.id}>{s.title}</Heading>
           {s.body}
         </section>
       ))}

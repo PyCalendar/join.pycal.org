@@ -4,7 +4,7 @@ import { copy, fillParts } from "../copy";
 import type { AlertsTrouble } from "../lib/matrix";
 import type { SecurityTrouble } from "../lib/security";
 import { utcDateTime, utcDay } from "../lib/time";
-import { Actions, ButtonLink, Notice } from "./Parts";
+import { Band, ButtonLink, Notice } from "./Parts";
 import { type ShellOptions, shell } from "./Shell";
 
 /** `items` on one line, with a dot between each. */
@@ -18,90 +18,87 @@ export const emailLink = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
 export interface PageOptions extends Pick<ShellOptions, "viewer" | "at"> {
   /** The page's heading, when it isn't its title. */
   heading?: Child;
-  /** A few words above the heading. */
-  eyebrow?: string;
-  /** A sentence below the heading. */
+  /** A few words above the heading; the ecosystem's name unless said otherwise. */
+  eyebrow?: Child;
+  /** What the page is about or says, below the heading. */
   lead?: Child;
+  /** The buttons for what to do here, below the lead. */
+  actions?: Child;
   /** What went wrong, at the top of the page. */
   problem?: ProblemProps | undefined;
-  /** Uses the width of the site, for pages with tables. */
-  wide?: boolean;
+  /** Whether `body` is a page's own bands, rather than text to put in one. */
+  bands?: boolean;
 }
 
-/** A page: its title band, then `body`. */
-export function page(title: string, body: Child, options: PageOptions = {}) {
-  const { viewer, at, heading = title, eyebrow, lead, problem, wide = false } = options;
+/**
+ * A page the way pycal.org lays them out: a band with the heading, what the page says and
+ * its buttons, then `body` across the site's width. Without a body the band fills the
+ * screen, for pages that say one thing.
+ */
+export function page(title: string, body: Child | null, options: PageOptions = {}) {
+  const { viewer, at, heading = title, eyebrow = copy.ecosystem, lead, actions } = options;
+  const { problem, bands = false } = options;
   return shell(title, {
     ...(viewer && { viewer }),
     ...(at && { at }),
     error: problem !== undefined,
     header: (
-      <header class="header--slim">
+      <header class={body === null ? "header--fill" : "header--slim"}>
         <div class="container">
-          {eyebrow && <p class="eyebrow">{eyebrow}</p>}
+          <p class="eyebrow">{eyebrow}</p>
           <h1>{heading}</h1>
           {lead && <p class="hero-sub">{lead}</p>}
+          {actions && <div class="hero-actions">{actions}</div>}
         </div>
       </header>
     ),
-    body: (
-      <div class={`container page-body prose${wide ? " page-body--wide" : ""}`}>
-        {problem && <Problem {...problem} />}
-        {body}
-      </div>
+    body: body !== null && (
+      <>
+        {problem && (
+          <div class="container">
+            <Problem {...problem} />
+          </div>
+        )}
+        {bands ? (
+          body
+        ) : (
+          <Band>
+            <div class="prose">{body}</div>
+          </Band>
+        )}
+      </>
     ),
-  });
-}
-
-/** A page that is one heading, one sentence and what to do next, filling the screen. */
-export function heroPage(
-  title: string,
-  actions: Child,
-  { viewer, at, heading = title, eyebrow, lead }: Omit<PageOptions, "problem" | "wide">,
-  body?: Child,
-) {
-  return shell(title, {
-    ...(viewer && { viewer }),
-    ...(at && { at }),
-    header: (
-      <header class={body === undefined ? "header--fill" : "header--slim"}>
-        <div class="container">
-          {eyebrow && <p class="eyebrow">{eyebrow}</p>}
-          <h1>{heading}</h1>
-          {lead && <p class="hero-sub">{lead}</p>}
-          <div class="hero-actions">{actions}</div>
-        </div>
-      </header>
-    ),
-    body: body !== undefined && <div class="container page-body prose">{body}</div>,
   });
 }
 
 /** What every path without a page answers, admin pages included (plan 3.26, 2). */
 export function notFoundPage() {
   const t = copy.errors;
-  return heroPage(
-    t.notFoundTitle,
-    <>
-      <ButtonLink href="/" primary>
-        {t.home}
-      </ButtonLink>
-      <ButtonLink href={PATHS.rules}>{copy.home.rules}</ButtonLink>
-    </>,
-    { lead: t.notFoundText },
-  );
+  return page(t.notFoundTitle, null, {
+    eyebrow: t.notFoundEyebrow,
+    lead: t.notFoundText,
+    actions: (
+      <>
+        <ButtonLink href="/" primary>
+          {t.home}
+        </ButtonLink>
+        <ButtonLink href={PATHS.rules}>{copy.home.rules}</ButtonLink>
+      </>
+    ),
+  });
 }
 
 /** What a page that broke answers. */
 export function serverErrorPage() {
   const t = copy.errors;
-  return heroPage(
-    t.serverTitle,
-    <ButtonLink href="/" primary>
-      {t.home}
-    </ButtonLink>,
-    { lead: fillParts(t.serverText, { email: emailLink }) },
-  );
+  return page(t.serverTitle, null, {
+    lead: fillParts(t.serverText, { email: emailLink }),
+    actions: (
+      <ButtonLink href="/" primary>
+        {t.home}
+      </ButtonLink>
+    ),
+  });
 }
 
 /** A link to `doc`, or to its `version`, named for it unless `text` says otherwise. */
@@ -121,15 +118,8 @@ export function problemPage(title: string, home: string, message: string, option
 }
 
 /** A page that says only `message`, under `title`, then what to do next, if anything. */
-export function messagePage(title: string, message: Child, options?: PageOptions, action?: Child) {
-  return page(
-    title,
-    <>
-      <Notice>{message}</Notice>
-      {action && <Actions>{action}</Actions>}
-    </>,
-    options,
-  );
+export function messagePage(title: string, message: Child, options?: PageOptions, actions?: Child) {
+  return page(title, null, { ...options, lead: message, actions });
 }
 
 /** The link to agree, for pages that tell someone they haven't. */
@@ -140,9 +130,9 @@ export function versionLine(v: { version: number; published_at: string }): Child
   return fillParts(copy.version, { version: v.version, date: utcDay(v.published_at) });
 }
 
-/** How an admin section's pages look: for an owner, `at` that section, and wide. */
+/** How an admin section's pages look: for an owner, `at` that section. */
 export function adminPage(at: NonNullable<PageOptions["at"]>): PageOptions {
-  return { viewer: { owner: true }, at, wide: true };
+  return { viewer: { owner: true }, at, eyebrow: copy.menu.admin };
 }
 
 /**

@@ -3,7 +3,12 @@
 
 projectsPage:
   title: Projects
-  guide: Contributing guide
-  ours: PyCalendar project
-  outside: Outside project
-  reopens: Reopens a closed item once its author agrees to the rules.
+  lead: What each repository does with new issues, pull requests and discussions. Contributing guides are on {guides}.
+  guidesLink: pycal.org
+  # On a repository that closes new items from people who haven't agreed, and on the others.
+  gated: Agree first
+  open: Open
+  # When a repository does different things: "Issues: open to everyone."
+  kindMode: "{kind}: {mode}"
+  outside: Outside project.
+  reopens: Reopens a closed item once its author agrees and asks.

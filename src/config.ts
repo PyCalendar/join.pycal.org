@@ -53,6 +53,7 @@ export const PATHS = {
   projects: "/projects",
   contact: "/contact",
   privacy: "/privacy",
+  adminHome: "/admin",
   admin: "/admin/agreements",
   gate: "/admin/gate",
   security: "/admin/security",
@@ -96,6 +97,14 @@ export const PYCAL_PAGES = {
   about: `${PYCAL_ORIGIN}/about/`,
   software: `${PYCAL_ORIGIN}/software/`,
   team: `${PYCAL_ORIGIN}/team/`,
+  contributing: `${PYCAL_ORIGIN}/contributing/`,
+} as const;
+/** Where people find each package with its issues and contributing guide. */
+export const PACKAGES_LIST = `${PYCAL_PAGES.contributing}#packages`;
+/** What pycal.org's footer links about its community. */
+export const COMMUNITY_PAGES = {
+  nlnet: "https://nlnet.nl",
+  funding: "https://opencollective.com/python-icalendar",
 } as const;
 /** The website's repo: write access to it publishes pycal.org. */
 const SITE_REPO = `${ORG}/pycal.org`;

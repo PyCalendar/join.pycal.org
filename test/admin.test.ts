@@ -129,7 +129,7 @@ beforeEach(() => {
 });
 
 /** Every admin section's first page. */
-const SECTIONS = [PATHS.admin, PATHS.gate, PATHS.security, PATHS.people];
+const SECTIONS = [PATHS.adminHome, PATHS.admin, PATHS.gate, PATHS.security, PATHS.people];
 
 /** A response as a client sees it: status, headers and body. */
 async function seen(res: Response) {
@@ -153,6 +153,31 @@ function adminTexts(): string[] {
 
 /** What a path with no page answers. */
 const notFoundText = async () => (await get("/nope")).text();
+
+describe("the way to the admin pages", () => {
+  it("lists every section, for an owner", async () => {
+    mockGitHub();
+    const body = await getText(PATHS.adminHome, await signIn(ADMIN_ID));
+    for (const at of ["admin", "gate", "security", "people", "bans"] as const) {
+      expect(body).toContain(`<a class="package" href="${PATHS[at]}">`);
+      expect(body).toContain(escaped(copy.adminHome.sections[at]));
+    }
+  });
+
+  it("is in the home page's menu for owners only, and asks GitHub nothing", async () => {
+    const github = mockFetch({});
+    const link = `href="${PATHS.adminHome}"`;
+    const owners = { EXPECTED_OWNER_IDS: String(ADMIN_ID) };
+    const owner = await get("/", await signIn(ADMIN_ID), owners);
+    expect(await owner.text()).toContain(link);
+    expect(owner.headers.get("cache-control")).toBe("private, no-store");
+    expect(await getText("/", await signIn(1), owners)).not.toContain(link);
+    const { res, d1 } = await fetchCounted(getRequest("/"), owners);
+    expect(await res.text()).not.toContain(link);
+    expect(d1.roundTrips).toBe(0);
+    expect(github).not.toHaveBeenCalled();
+  });
+});
 
 describe("admin guard", () => {
   // Plan 3.26, 2: everyone GitHub doesn't confirm as an owner gets an unknown path's 404.
@@ -343,7 +368,7 @@ describe("admin guard", () => {
 
   it("answers other admin paths with a plain 404, without the admin check", async () => {
     const github = mockFetch({});
-    for (const path of ["/admin", "/admin/other", `${PATHS.admin}-x`]) {
+    for (const path of ["/admin/other", "/administrator", `${PATHS.admin}-x`]) {
       const res = await get(path, await signIn(ADMIN_ID));
       expect([res.status, await res.text()]).toEqual([404, await notFoundText()]);
     }

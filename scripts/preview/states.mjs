@@ -37,9 +37,9 @@ export const EMPTY_STATES = [
 
 export const STATES = [
   { name: "home", shows: "The home page", path: "/" },
+  { name: "home-owner", shows: "The home page, for an owner", path: "/", who: owner },
   { name: "rules", shows: "The rules", path: PATHS.rules },
   { name: "projects", shows: "The list of projects", path: PATHS.projects },
-  { name: "contact", shows: "How to contact us", path: PATHS.contact },
   { name: "not-found", shows: "A page that doesn't exist", path: "/nothing-here", status: 404 },
   { name: "sign-in-expired", shows: "Signing in took too long", path: PATHS.callback, status: 400 },
   {
@@ -202,6 +202,12 @@ export const STATES = [
   },
 
   {
+    name: "admin-home",
+    shows: "Where the admin pages start",
+    path: PATHS.adminHome,
+    who: owner,
+  },
+  {
     name: "admin-agreements",
     shows: "The documents and their versions",
     path: PATHS.admin,
@@ -264,7 +270,7 @@ export const GROUPS = [
   ["Agreeing to the rules", /^(join|from|thanks)/],
   ["Someone's own agreement (/status)", /^status/],
   ["Someone's own data", /^(data|withdraw|erase)/],
-  ["Pages anyone can read", /^(home|rules|projects|contact|agreement)/],
+  ["Pages anyone can read", /^(home|rules|projects|agreement)/],
   ["When something goes wrong", /^(not-found|sign-in)/],
   ["Admin pages, for the owners", /^admin/],
 ];

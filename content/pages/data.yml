@@ -4,7 +4,7 @@
 # A person's data in plain words (plan 3.29). Steve rewrites these in the docs pass.
 data:
   title: Your data
-  intro: This is everything join.pycal.org keeps about you, in plain words. The download below has the same data in a file that computer programs can read.
+  intro: This is everything join.pycal.org keeps about you, in plain words. The download has the same data in a file that computer programs can read.
   accountTitle: Your GitHub account
   account: Your GitHub account's ID number is {id}. GitHub gives every account one, and it stays the same if you change your username.
   accountKept: We've kept it with your agreement since {date}.
@@ -39,7 +39,8 @@ data:
   reopensKept: We keep which item it was for up to {days} days.
   logTitle: What happened
   logIntro: join.pycal.org keeps a log of what happens, so it can be checked later. Entries can't be changed or removed. The log doesn't name you. It uses a random code, and only the record of your GitHub account's ID number links that code to you. Deleting your data deletes that link. Your code is {pid}.
-  logEntry: "{date}: {says}"
+  logWhen: When
+  logWhat: What
   noLog: Nothing yet.
   logLimited: You've looked at this page many times today, so the log is hidden until tomorrow. The download still has it.
   adminTitle: Things you did as an admin
@@ -49,4 +50,3 @@ data:
   keptTitle: Codes you used as an admin
   keptIntro: You deleted your data after using the admin pages. We keep the link between your GitHub account's ID number and these codes, so we can show which admin did what. We delete each link on the date shown.
   keptLine: "{pid}: kept until {date}."
-  downloadTitle: Download or delete

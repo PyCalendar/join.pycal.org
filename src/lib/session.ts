@@ -67,6 +67,11 @@ export interface SignedIn extends WithEnv {
   Variables: { githubId: number; signedInAt: Date };
 }
 
+/** Hono env for a public page that notes who's signed in. */
+export interface MaybeSignedIn extends WithEnv {
+  Variables: { githubId?: number };
+}
+
 /** Where signing in starts, coming back to `next` afterwards. */
 export function toLogin(next: string): string {
   return `${PATHS.login}?next=${next}`;
@@ -90,6 +95,13 @@ export function sessionGuard(signedOut: (c: Context<SignedIn>) => Response | Pro
     await next();
   });
 }
+
+/** Notes who's signed in, if anyone, for a public page whose menu depends on it. */
+export const noteSession = createMiddleware<MaybeSignedIn>(async (c, next) => {
+  const session = await currentSession(c, new Date());
+  if (session !== null) c.set("githubId", session.github_id);
+  await next();
+});
 
 /** Sends people who aren't signed in to sign in first. */
 export const requireSession = sessionGuard((c) => toSignIn(c));

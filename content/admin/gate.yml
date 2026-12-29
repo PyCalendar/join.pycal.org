@@ -59,6 +59,7 @@ gate:
   modeRefused: That isn't a mode PyCal Gate has.
   private: This repo is private, so the gate stays off.
   noGuide: pycal.org lists this repo, but without a contributing guide.
+  guide: Contributing guide
   # What pycal.org's package data says about a repo, as of the last refresh (plan 3.27, 2.5).
   notPackage: This repo is part of the website, not a package, so pycal.org doesn't list it.
   packagesUnchecked: pycal.org's package list hasn't been checked for this repo yet. Refresh from GitHub to check it.

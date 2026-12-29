@@ -3,34 +3,31 @@
 
 rules:
   title: The rules
-  readyTitle: Ready to agree?
-  ready: Agree to the rules
+  lead: Who agrees, what happens to people who haven't, and whom to ask.
   whoTitle: Who agrees
-  who: "Everyone who opens issues, pull requests or discussions in a PyCalendar project agrees to the same rules, maintainers included:"
+  who: Everyone who opens an issue, pull request or discussion in a PyCalendar project agrees to our {coc} and {ai}, maintainers included.
   changeTitle: When the rules change
   change: When a document changes in a way that matters, everyone who agreed to an earlier version has {resign} days to agree to the new one, and {grace} more days after that. Until then, nothing changes for them. Small fixes don't need a new agreement.
-  reposTitle: Repositories
-  repos: "{projects} lists each repository and whether it closes new items from people who haven't agreed."
-  reposLink: The projects page
-  closingTitle: Once a repository closes new items
-  closing: "New issues, pull requests and discussions from people who haven't agreed are closed and locked, with a comment explaining why. Some repositories reopen them once their author agrees: the comment says so and has the link to use. A reopened item is held to the rules like a new one. Elsewhere they stay closed: after agreeing, open a new one. A maintainer who reopens one by hand also has to unlock it."
+  gateTitle: What PyCal Gate does
+  closing: In repositories marked "Agree first" on {projects}, PyCal Gate closes and locks new issues, pull requests and discussions from people who haven't agreed, with a comment explaining why.
+  projectsLink: the projects page
+  reopening: "Some repositories reopen them once their author agrees and asks: the comment has the link to use. Elsewhere, open a new one after agreeing. Either way, it's held to the rules. A maintainer who reopens one by hand also has to unlock it."
   comments: Anyone can comment on existing issues, pull requests and discussions.
   botsTitle: Bots
-  bots: "These bots can open items without agreeing:"
-  botsRepo: "In {repo}, also:"
+  bots: "{bots} can open items without agreeing."
+  botsRepo: "In {repo}, so can {bots}."
   otherBots: Other bots and AI agents, including Copilot, are treated like anyone who hasn't agreed. A maintainer can reopen an item if they want it reviewed.
   brokenTitle: When rules are broken
-  broken: Reports go to {email}. The {coc} describes how reports are handled and the possible consequences, from a warning to a permanent ban.
+  broken: The Code of Conduct says {handled}, and {appeal}.
+  handledLink: how reports are handled and what can follow
+  appealLink: how to appeal a decision
+  bans: If the Code of Conduct's moderators suspend or ban an account, PyCal Gate closes new issues, pull requests and discussions from it in repositories that close new items, and it can't agree to the rules until the suspension ends. A suspension or ban takes effect here only once two admins have recorded it.
   starts: "Rules apply from these dates:"
   clauses:
     coc.*: The Code of Conduct
     coc.other.5-ai-policy: The Code of Conduct's rule on following the AI Policy
     ai-policy.*: The AI Policy
   clause: "{rule}: from {date}"
-  # Plan 3.31: the Code of Conduct gains its appeals section first.
-  appeal: You can appeal a decision about you under the Code of Conduct within {days} days, by writing to {email}, as its {appeals} section says.
-  appealsLink: Appeals
-  bans: If the Code of Conduct's moderators suspend or ban an account, PyCal Gate closes new issues, pull requests and discussions from it in repositories that close new items, and it can't agree to the rules until the suspension ends. A suspension or ban takes effect here only once two admins have recorded it.
-  keepTitle: What we keep
-  keep: The {privacy} says what we keep, why, and for how long.
+  contactTitle: Reports and questions
+  contact: Write to {email} to report a problem, or to ask about the rules, your data, or an item PyCal Gate closed, since you can't reply there. The {privacy} says what we keep, why, and for how long.
   privacyLink: privacy policy

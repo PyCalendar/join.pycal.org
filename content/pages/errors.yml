@@ -2,8 +2,9 @@
 # How to change wording: content/README.md
 
 errors:
+  notFoundEyebrow: Not found
   notFoundTitle: Page not found
-  notFoundText: This page doesn't exist on join.pycal.org.
+  notFoundText: The page you're looking for doesn't exist or has moved.
   home: Go to the home page
   serverTitle: Something went wrong
   serverText: Please try again in a minute. If it keeps happening, write to {email}.

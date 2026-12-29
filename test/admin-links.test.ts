@@ -21,12 +21,14 @@ import {
   agreeForm,
   auditEntries,
   auditRows,
+  EMAIL_HTML,
   escaped,
   getText,
   PERSON_ID,
   pidOf,
   post,
   redirectOf,
+  rendered,
   signIn,
   tablesHolding,
 } from "./helpers";
@@ -83,7 +85,9 @@ describe("deleting your own data", () => {
     });
     expect((await verifyRows(await auditRows(), GENESIS_HEAD)).ok).toBe(true);
     const done = await getText(`${PATHS.erased}?kept=1`);
-    expect(done).toContain(escaped(fillText(copy.erase.doneKept, { years: KEPT.adminLinkYears })));
+    expect(done).toContain(
+      rendered(copy.erase.doneKept, { years: String(KEPT.adminLinkYears), email: EMAIL_HTML }),
+    );
   });
 
   it("keeps nothing when the last admin action is too old", async () => {

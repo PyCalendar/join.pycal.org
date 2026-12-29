@@ -14,7 +14,7 @@ bans:
   pending: "Waiting for a second admin: {count}."
   oldKey: "Kept under an old key, to move to the new one: {count}."
   none: No suspensions or bans are recorded.
-  row: "{case}: a {level} under the rule on {rule}, for conduct on {date}."
+  row: A {level} under the rule on {rule}, for conduct on {date}.
   proposedBy: Proposed by {who} on {date}. It lapses on {lapses} unless a second admin confirms it.
   activeUntil: Confirmed by {who} on {date}. In force until {end}.
   activePermanent: Confirmed by {who} on {date}. Permanent.

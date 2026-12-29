@@ -2,6 +2,8 @@
 # How to change wording: content/README.md
 
 site: join.pycal.org
+# Above a page's heading.
+ecosystem: Python Calendaring Ecosystem
 # What a browser tab says.
 titles:
   page: "{title} · {site}"
@@ -15,26 +17,29 @@ menu:
   pages:
     rules: Rules
     projects: Projects
-    contact: Contact
     status: Your agreement
   signOut: Sign out
   # Only the PyCalendar owners see these.
   admin: Admin pages
   adminLabel: Admin pages
+# The same as on pycal.org.
 footer:
-  about: Agree to the PyCalendar rules to contribute to the Python Calendaring Ecosystem.
-  siteTitle: This site
-  pycalTitle: pycal.org
-  pycal:
+  about: A home for Python calendaring. Software, tools, and specifications maintained in the open.
+  projectTitle: Project
+  project:
     about: About
     software: Software
     team: Team
+    contributing: Contributing
+  communityTitle: Community
+  community:
+    nlnet: NLnet
+    funding: Funding
   legalTitle: Legal
   legal:
-    coc: Code of Conduct
     aiPolicy: AI policy
+    coc: Code of Conduct
     privacy: Privacy
+  questions: Questions? Write to {email}.
 # The heading above what went wrong.
 problem: There is a problem
-# Above the list of links to the parts of a long page.
-contents: On this page

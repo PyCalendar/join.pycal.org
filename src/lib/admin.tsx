@@ -28,7 +28,7 @@ export interface Admin extends WithEnv {
 
 /** A part of the admin pages: its menu entry, and the title its pages carry. */
 export interface AdminSection {
-  at: "admin" | "gate" | "security" | "people" | "bans";
+  at: "adminHome" | "admin" | "gate" | "security" | "people" | "bans";
   title: string;
 }
 
