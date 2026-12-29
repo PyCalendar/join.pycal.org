@@ -121,7 +121,7 @@ describe("agreeing", () => {
     const body = await res.text();
     const message = fillText(copy.join.unticked, { doc: copy.docNames[doc] });
     expect(body).toContain(`<a href="#${agreeField(doc)}">${escaped(message)}</a>`);
-    expect(body).toMatch(/<div role="alert" tabindex="-1" autofocus="">/);
+    expect(body).toMatch(/<div class="problem" role="alert" tabindex="-1" autofocus="">/);
     // The boxes that were ticked stay ticked.
     for (const [field] of others) expect(body).toMatch(new RegExp(`name="${field}"[^>]*checked`));
     expect(await written()).toEqual(NOTHING);
@@ -161,7 +161,6 @@ describe("agreeing", () => {
       ),
     );
     expect(body).not.toContain("style=");
-    expect(body).toContain(`<link rel="stylesheet" href="${PATHS.stylesheet}"/>`);
     const rule = joinCss.match(/\.visually-gone \{[^}]*\}/)?.[0] ?? "";
     expect(rule).toContain("position: absolute");
     expect(rule).not.toMatch(/display:\s*none|visibility:\s*hidden/);
@@ -185,7 +184,9 @@ describe("agreeing", () => {
       expect(body).toContain(`<label for="${field}">${escaped(label)}</label>`);
       at = box;
     }
-    expect(body).toContain(`<button type="submit">${copy.join.submit}</button>`);
+    expect(body).toContain(
+      `<button type="submit" class="btn btn-primary">${copy.join.submit}</button>`,
+    );
     // No frame, no script and nothing from another site (plan 3.26, 3.1).
     expect(body).not.toMatch(/<iframe|<script|src="https?:/);
     expect(csp).not.toContain("frame-src");

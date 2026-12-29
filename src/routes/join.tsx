@@ -23,15 +23,26 @@ import {
   thanksFromPath,
 } from "../lib/reopen";
 import { prefixIds } from "../lib/sanitize";
-import { requireSession, type SignedIn } from "../lib/session";
+import { requireSession, type SignedIn, sessionGuard, toLogin, toSignIn } from "../lib/session";
+import { type Viewer, viewerOf } from "../lib/viewer";
 import {
   emailLink,
+  heroPage,
   messagePage,
-  Problem,
   type ProblemProps,
   page,
   versionLine,
 } from "../views/Layout";
+import {
+  Actions,
+  ButtonLink,
+  Contents,
+  DocText,
+  type Section,
+  Sections,
+  Submit,
+  Tick,
+} from "../views/Parts";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
 export const HONEYPOT = "website_url";
@@ -61,35 +72,38 @@ function problemOf(problem: AgreeProblem): { status: 400 | 409; props: ProblemPr
  * prefixed so documents can't clash, then its own box, so reaching the box means
  * scrolling past the text. A signed one only says so (plan 3.26, 3.2).
  */
-async function docSection(v: CurrentVersion, signed: boolean, ticked: ReadonlySet<string>) {
+async function docSection(
+  v: CurrentVersion,
+  signed: boolean,
+  ticked: ReadonlySet<string>,
+  problem: ProblemProps | undefined,
+): Promise<Section> {
   const name = copy.docNames[v.doc_id];
+  const id = `read-${v.doc_id}`;
   if (signed) {
-    return (
-      <section>
-        <h2>{name}</h2>
-        <p>{fillParts(copy.join.alreadyAgreed, { doc: name, version: v.version })}</p>
-      </section>
-    );
+    const line = fillParts(copy.join.alreadyAgreed, { doc: name, version: v.version });
+    return { id, title: name, body: <p>{line}</p> };
   }
   const field = agreeField(v.doc_id);
-  return (
-    <section>
-      <h2>{name}</h2>
-      <p>{versionLine(v)}</p>
-      <div dangerouslySetInnerHTML={{ __html: await prefixIds(v.html ?? "", `${v.doc_id}-`) }} />
-      <p>
-        <input
-          type="checkbox"
-          id={field}
-          name={field}
-          value="yes"
-          required
-          checked={ticked.has(v.doc_id)}
-        />{" "}
-        <label for={field}>{fillParts(copy.join.agreeDoc, { doc: name })}</label>
-      </p>
-    </section>
-  );
+  return {
+    id,
+    title: name,
+    body: (
+      <>
+        <p class="meta">{versionLine(v)}</p>
+        <DocText html={await prefixIds(v.html ?? "", `${v.doc_id}-`)} />
+        <div class="agree">
+          <Tick
+            id={field}
+            label={fillParts(copy.join.agreeDoc, { doc: name })}
+            required
+            checked={ticked.has(v.doc_id)}
+            error={problem?.field === field ? problem.message : undefined}
+          />
+        </div>
+      </>
+    ),
+  };
 }
 
 /** The item a person came to reopen, from a gate comment's link (plan 3.32, 2.2). */
@@ -116,17 +130,16 @@ async function joinPage(
   ticked: ReadonlySet<string> = new Set(),
   problem?: ProblemProps,
   from: From | null = null,
+  viewer?: Viewer,
 ) {
   const sections = await Promise.all(
-    versions.map((v) => docSection(v, !toSign.some((u) => u.id === v.id), ticked)),
+    versions.map((v) => docSection(v, !toSign.some((u) => u.id === v.id), ticked, problem)),
   );
   return page(
     copy.join.title,
     <>
-      {problem && <Problem {...problem} />}
-      <h1>{copy.join.title}</h1>
-      <p>{copy.join.intro}</p>
-      <form method="post" action={PATHS.join}>
+      <Contents title={copy.join.contents} sections={sections} />
+      <form method="post" action={PATHS.join} novalidate>
         {versions.map((v) => (
           <input type="hidden" name="version" value={String(v.id)} />
         ))}
@@ -141,10 +154,25 @@ async function joinPage(
           <label for={HONEYPOT}>{copy.join.honeypotLabel}</label>
           <input type="text" id={HONEYPOT} name={HONEYPOT} autocomplete="off" tabindex={-1} />
         </div>
-        {sections}
-        <button type="submit">{copy.join.submit}</button>
+        <Sections sections={sections} />
+        <Actions>
+          <Submit primary>{copy.join.submit}</Submit>
+        </Actions>
       </form>
     </>,
+    { ...(viewer && { viewer }), lead: copy.join.intro, problem },
+  );
+}
+
+/** What a suspended or banned account gets instead of the form, with a way to its details. */
+function bannedPage(viewer: Viewer) {
+  return messagePage(
+    copy.join.title,
+    fillParts(copy.join.banned, { email: emailLink }),
+    { viewer },
+    <ButtonLink href={PATHS.status} primary>
+      {copy.join.bannedDetails}
+    </ButtonLink>,
   );
 }
 
@@ -154,24 +182,27 @@ async function respond(
   ticked: ReadonlySet<string> = new Set(),
   from: From | null = null,
 ) {
+  const viewer = viewerOf(c);
   switch (outcome.kind) {
     case "not-open":
-      return c.html(messagePage(copy.join.title, copy.join.notOpen), 503);
+      return c.html(messagePage(copy.join.title, copy.join.notOpen, { viewer }), 503);
     case "banned":
-      return c.html(
-        messagePage(copy.join.title, fillParts(copy.join.banned, { email: emailLink })),
-        403,
-      );
+      return c.html(bannedPage(viewer), 403);
     case "agreed":
       return c.redirect(PATHS.status, 303);
     case "joined":
       return c.redirect(PATHS.thanks, 303);
     case "form": {
       if (!outcome.problem) {
-        return c.html(await joinPage(outcome.versions, outcome.toSign, ticked, undefined, from));
+        return c.html(
+          await joinPage(outcome.versions, outcome.toSign, ticked, undefined, from, viewer),
+        );
       }
       const { status, props } = problemOf(outcome.problem);
-      return c.html(await joinPage(outcome.versions, outcome.toSign, ticked, props, from), status);
+      return c.html(
+        await joinPage(outcome.versions, outcome.toSign, ticked, props, from, viewer),
+        status,
+      );
     }
   }
 }
@@ -179,7 +210,6 @@ async function respond(
 export const join = new Hono<SignedIn>();
 
 join.use(PATHS.join, requireSession);
-join.use(`${PATHS.from}/*`, requireSession);
 
 join.get(PATHS.join, async (c) => respond(c, agreePage(await standingNow(c, true))));
 
@@ -187,24 +217,52 @@ join.get(PATHS.join, async (c) => respond(c, agreePage(await standingNow(c, true
 // reopen. Nothing about the item is read here; whether it's reopened is decided later.
 const FROM_ROUTE = `${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/:number{[1-9][0-9]{0,9}}`;
 
+/** What a gate comment's link opens for someone who isn't signed in: why, and what to do (plan 3.33). */
+function landingPage(from: From) {
+  const t = copy.join;
+  return heroPage(
+    t.fromTitle,
+    <>
+      <ButtonLink href={toLogin(fromPath(from.repo, from.kind, from.number))} primary>
+        {t.fromSignIn}
+      </ButtonLink>
+      <ButtonLink href={PATHS.rules}>{t.fromRules}</ButtonLink>
+    </>,
+    {
+      eyebrow: t.fromEyebrow,
+      lead: fillText(t.fromIntro, { item: copy.gateComment.items[from.kind] }),
+    },
+    <p>{t.fromGitHub}</p>,
+  );
+}
+
+// fromOf takes the route's own parts, which the pattern already checked. Someone signed out
+// sees why they're here before GitHub asks them anything; a post goes to sign in.
+join.use(
+  FROM_ROUTE,
+  sessionGuard((c) =>
+    c.req.method === "GET" ? c.html(landingPage(fromOf(c.req.param()) as From)) : toSignIn(c),
+  ),
+);
+
 /** The page that offers someone who has already agreed to reopen the item (plan 3.32). */
-function reopenPage(from: From) {
+function reopenPage(from: From, viewer: Viewer) {
   const t = copy.join;
   return page(
     t.reopenTitle,
     <>
-      <h1>{t.reopenTitle}</h1>
       <p>
         {fillText(t.reopenIntro, { item: copy.gateComment.items[from.kind], number: from.number })}
       </p>
       <p>{t.reopenRules}</p>
       <form method="post" action={fromPath(from.repo, from.kind, from.number)}>
-        <button type="submit">{t.reopenButton}</button>
+        <Actions>
+          <Submit primary>{t.reopenButton}</Submit>
+          <ButtonLink href={PATHS.status}>{t.reopenNo}</ButtonLink>
+        </Actions>
       </form>
-      <p>
-        <a href={PATHS.status}>{t.reopenNo}</a>
-      </p>
     </>,
+    { viewer },
   );
 }
 
@@ -224,7 +282,7 @@ join.get(FROM_ROUTE, async (c) => {
   // loads ahead of time mustn't queue anything. An item that can't be reopened gets no
   // button.
   if (!reopenable(firstOf<TargetRow>(results.at(-1)))) return c.redirect(PATHS.status, 303);
-  return c.html(reopenPage(from));
+  return c.html(reopenPage(from, viewerOf(c)));
 });
 
 // "Reopen it", from someone who has already agreed (plan 3.32).
@@ -239,10 +297,7 @@ join.post(FROM_ROUTE, async (c) => {
     decideReopenRequest(db, githubId, from, standing(results), results.at(-1), ts),
   );
   if (outcome === "banned") {
-    return c.html(
-      messagePage(copy.join.title, fillParts(copy.join.banned, { email: emailLink })),
-      403,
-    );
+    return c.html(bannedPage(viewerOf(c)), 403);
   }
   if (outcome === "not-agreed") return c.redirect(fromPath(from.repo, from.kind, from.number), 303);
   return c.redirect(outcome === "queued" ? thanksFromPath(from) : PATHS.status, 303);
@@ -256,7 +311,11 @@ join.post(PATHS.join, async (c) => {
   const trap = body[HONEYPOT];
   if (trap !== undefined && trap !== "") {
     await countHoneypot(db, ts);
-    return c.html(messagePage(copy.join.title, fillParts(copy.join.refused, { email: emailLink })));
+    return c.html(
+      messagePage(copy.join.title, fillParts(copy.join.refused, { email: emailLink }), {
+        viewer: viewerOf(c),
+      }),
+    );
   }
   const ticked = new Set(
     Object.keys(body)

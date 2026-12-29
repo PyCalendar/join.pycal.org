@@ -14,6 +14,8 @@ import {
 } from "../lib/github";
 import { endSession, startSession } from "../lib/session";
 import { MINUTE_MS, SECOND_MS } from "../lib/time";
+import { messagePage } from "../views/Layout";
+import { ButtonLink } from "../views/Parts";
 
 // Holds the state and PKCE verifier between /login and the callback.
 export const OAUTH_COOKIE = "oauth";
@@ -21,6 +23,18 @@ const OAUTH_LIFETIME_SECONDS = (10 * MINUTE_MS) / SECOND_MS;
 // Where sign-in returns to: a path on this site only, never `//host` or a full URL.
 const NEXT_PATH = /^\/(?!\/)[a-z0-9/-]*$/;
 const DEFAULT_NEXT = PATHS.status;
+
+/** A page saying why signing in didn't work, with a button to start again. */
+function signInProblem(message: string) {
+  return messagePage(
+    copy.signIn.title,
+    message,
+    {},
+    <ButtonLink href={PATHS.login} primary>
+      {copy.signIn.retry}
+    </ButtonLink>,
+  );
+}
 
 function oauthApp(env: Env): OAuthApp {
   return { clientId: env.SIGN_IN_CLIENT_ID, clientSecret: env.SIGN_IN_CLIENT_SECRET };
@@ -56,7 +70,7 @@ auth.get(PATHS.callback, async (c) => {
   const [state, verifier, next] = saved?.split(".") ?? [];
   const code = c.req.query("code");
   if (!state || !verifier || !next || !code || c.req.query("state") !== state) {
-    return c.text(copy.signIn.expired, 400);
+    return c.html(signInProblem(copy.signIn.expired), 400);
   }
   const app = oauthApp(c.env);
   try {
@@ -68,7 +82,7 @@ auth.get(PATHS.callback, async (c) => {
     }
   } catch (err) {
     if (!(err instanceof GitHubError)) throw err;
-    return c.text(copy.signIn.failed, 502);
+    return c.html(signInProblem(copy.signIn.failed), 502);
   }
   return c.redirect(next);
 });

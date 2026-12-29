@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import type { Child } from "hono/jsx";
 import { CLAIMS_BEFORE, PATHS } from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
@@ -22,7 +23,8 @@ import {
 import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
 import { addUtcYears, utcDateTime } from "../../lib/time";
-import { AdminBanners, messagePage, Problem, titledPage } from "../../views/Layout";
+import { AdminBanners, adminPage, messagePage, type ProblemProps, page } from "../../views/Layout";
+import { Actions, Card, Field, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
@@ -46,33 +48,33 @@ function whoValue(who: Who): string {
   return "githubId" in who ? String(who.githubId) : who.pid;
 }
 
-function lookupForm(value = "", invalid = false) {
+function lookupForm(value = "") {
   const t = copy.people;
   return (
-    <>
-      {invalid && <Problem message={t.invalid} field={WHO} />}
-      <form method="get" action={PATHS.people}>
-        <label for={WHO}>{t.lookup}</label>{" "}
-        <input type="text" id={WHO} name={WHO} value={value} required />{" "}
-        <button type="submit">{t.find}</button>
-      </form>
-    </>
+    <form method="get" action={PATHS.people} class="inline-form">
+      <Field id={WHO} label={t.lookup}>
+        <input type="text" id={WHO} name={WHO} value={value} required />
+      </Field>
+      <Submit primary>{t.find}</Submit>
+    </form>
   );
 }
 
+/** The id of the field an admin types their old code in. */
+const CLAIM = `${WHO}-claim`;
+
 /** The form for claiming back a code an admin used before they deleted their data. */
-function claimForm(invalid = false) {
+function claimForm() {
   const t = copy.people;
-  const field = `${WHO}-claim`;
   return (
-    <>
-      {invalid && <Problem message={t.claimRefused} field={field} />}
-      <form method="post" action={`${PATHS.people}/claim`}>
-        <label for={field}>{t.claimLabel}</label>{" "}
-        <input type="text" id={field} name={WHO} required />{" "}
-        <button type="submit">{t.claim}</button>
+    <Card>
+      <form method="post" action={`${PATHS.people}/claim`} class="inline-form">
+        <Field id={CLAIM} label={t.claimLabel}>
+          <input type="text" id={CLAIM} name={WHO} required />
+        </Field>
+        <Submit>{t.claim}</Submit>
       </form>
-    </>
+    </Card>
   );
 }
 
@@ -85,27 +87,28 @@ function keptLine(links: AdminLink[]) {
 people.get(PATHS.people, async (c) => {
   const t = copy.people;
   const value = c.req.query(WHO);
-  const page = (body: unknown, status: 200 | 400 = 200) =>
+  const answer = (body: Child, problem?: ProblemProps) =>
     c.html(
-      titledPage(
+      page(
         t.title,
         <>
           <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
           <p>{t.intro}</p>
           {body}
         </>,
+        { ...adminPage("people"), problem },
       ),
-      status,
+      problem === undefined ? 200 : 400,
     );
   if (value === undefined)
-    return page(
+    return answer(
       <>
         {lookupForm()}
         {claimForm()}
       </>,
     );
   const who = whoOf(value);
-  if (who === null) return page(lookupForm(value, true), 400);
+  if (who === null) return answer(lookupForm(value), { message: t.invalid, field: WHO });
   const db = c.env.DB;
   const [found, linked] = await db.batch([
     ...personalReads(db, who, new Date().toISOString(), "none").slice(0, 1),
@@ -114,27 +117,26 @@ people.get(PATHS.people, async (c) => {
   const person = subjectOf([found as D1Result]);
   const links = (linked?.results ?? []) as unknown as AdminLink[];
   if (person === null)
-    return page(
+    return answer(
       <>
         {lookupForm(value)}
         {links.length === 0 ? <p>{t.none}</p> : keptLine(links)}
         {links.length > 0 && downloadForms(who)}
       </>,
     );
-  return page(
+  return answer(
     <>
       {lookupForm(value)}
       <p>{fillParts(t.found, { state: person.state ?? t.noState })}</p>
       {keptLine(links)}
       {downloadForms(who)}
-      <form method="post" action={`${PATHS.people}/erase`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
-        <p>
-          <input type="checkbox" id={CONFIRM_ERASE} name={CONFIRM_ERASE} value="yes" required />{" "}
-          <label for={CONFIRM_ERASE}>{t.confirmLabel}</label>
-        </p>
-        <button type="submit">{t.erase}</button>
-      </form>
+      <Card danger>
+        <form method="post" action={`${PATHS.people}/erase`}>
+          <input type="hidden" name={WHO} value={whoValue(who)} />
+          <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
+          <Submit>{t.erase}</Submit>
+        </form>
+      </Card>
     </>,
   );
 });
@@ -143,16 +145,16 @@ people.get(PATHS.people, async (c) => {
 function downloadForms(who: Who) {
   const t = copy.people;
   return (
-    <>
+    <Actions>
       <form method="post" action={`${PATHS.people}/export`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
-        <button type="submit">{t.exportData}</button>
+        <Submit>{t.exportData}</Submit>
       </form>
       <form method="post" action={`${PATHS.people}/page`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
-        <button type="submit">{t.page}</button>
+        <Submit>{t.page}</Submit>
       </form>
-    </>
+    </Actions>
   );
 }
 
@@ -162,9 +164,14 @@ async function postedWho(c: Context<Admin>) {
   return { body, who: whoOf(body[WHO]) };
 }
 
+/** The people page saying only `message`. */
+function said(message: Child) {
+  return messagePage(copy.people.title, message, adminPage("people"));
+}
+
 function nobody(c: Context<Admin>, status: 400 | 404) {
   const t = copy.people;
-  return c.html(messagePage(t.title, status === 400 ? t.invalid : t.none), status);
+  return c.html(said(status === 400 ? t.invalid : t.none), status);
 }
 
 /**
@@ -230,8 +237,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
   const { body, who } = await postedWho(c);
   if (who === null) return nobody(c, 400);
   const t = copy.people;
-  if (body[CONFIRM_ERASE] !== "yes")
-    return c.html(messagePage(t.title, copy.erase.unconfirmed), 400);
+  if (body[CONFIRM_ERASE] !== "yes") return c.html(said(copy.erase.unconfirmed), 400);
   const db = c.env.DB;
   const ts = new Date().toISOString();
   const adminId = c.var.githubId;
@@ -258,10 +264,8 @@ people.post(`${PATHS.people}/erase`, async (c) => {
     },
   );
   if (done === null) return nobody(c, 404);
-  if (done.link === null) return c.html(messagePage(t.title, t.erased));
-  return c.html(
-    messagePage(t.title, fillParts(t.erasedKept, { date: utcDateTime(done.link.keepUntil) })),
-  );
+  if (done.link === null) return c.html(said(t.erased));
+  return c.html(said(fillParts(t.erasedKept, { date: utcDateTime(done.link.keepUntil) })));
 });
 
 /**
@@ -271,7 +275,9 @@ people.post(`${PATHS.people}/erase`, async (c) => {
 people.post(`${PATHS.people}/claim`, async (c) => {
   const { who } = await postedWho(c);
   const t = copy.people;
-  const refused = () => c.html(titledPage(t.title, claimForm(true)), 400);
+  const problem = { message: t.claimRefused, field: CLAIM };
+  const refused = () =>
+    c.html(page(t.title, claimForm(), { ...adminPage("people"), problem }), 400);
   if (who === null || !("pid" in who)) return refused();
   const db = c.env.DB;
   const ts = new Date().toISOString();
@@ -322,5 +328,5 @@ people.post(`${PATHS.people}/claim`, async (c) => {
     },
   );
   if (until === null) return refused();
-  return c.html(messagePage(t.title, fillParts(t.claimed, { date: utcDateTime(until) })));
+  return c.html(said(fillParts(t.claimed, { date: utcDateTime(until) })));
 });

@@ -22,6 +22,10 @@ jobs:
       - run: npm ci
       # The wording first: a problem in content/ shows on the changed line of the pull request.
       - run: npm run check:content
+      - run: node scripts/sync-pycal-assets.mjs --check
+      # Only a warning: pycal.org changing its look mustn't block a change here.
+      - run: node scripts/sync-pycal-assets.mjs --upstream
+        continue-on-error: true
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test

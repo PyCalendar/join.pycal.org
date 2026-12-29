@@ -17,6 +17,7 @@ import { DAILY_CHECKS_HOUR } from "../src/cron/checks";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import type { AuditRow } from "../src/lib/audit";
+import { macWith, pepperId } from "../src/lib/bans";
 import { type OpKind, queueOp } from "../src/lib/enforce";
 import type { Mode } from "../src/lib/gate";
 import { API_BASE } from "../src/lib/github";
@@ -537,6 +538,26 @@ export async function agree(githubId: number) {
   const cookie = await signIn(githubId);
   expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
   return { ids, cookie };
+}
+
+/** A ban in force on `id`, written straight to the table. */
+export async function banned(id: number, level: 3 | 4 = 4) {
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO bans (id_mac, basis, clause, ladder_level, case_ref, conduct_date, created_at,
+       expires_at, created_by_pid, confirmed_by_pid, confirmed_at, appeal_until, pepper_id)
+     VALUES (?, 'coc', 'coc.restricted.1-harassment', ?, 'CASE-2026-002', '2026-12-10', ?, ?, 'a', 'b', ?, ?, ?)`,
+  )
+    .bind(
+      await macWith(env.BAN_PEPPER, id),
+      level,
+      now,
+      level === 3 ? iso(Date.now() + 30 * DAY_MS) : null,
+      now,
+      iso(Date.now() + 30 * DAY_MS),
+      await pepperId(env.BAN_PEPPER),
+    )
+    .run();
 }
 
 /** Runs the site's cron with `bindings`, as Cloudflare would. */

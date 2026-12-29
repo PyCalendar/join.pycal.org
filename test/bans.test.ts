@@ -14,6 +14,8 @@ import {
   agree,
   agreeForm,
   auditEntries,
+  banned,
+  copyLead,
   escaped,
   getText,
   iso,
@@ -81,26 +83,6 @@ function confirm(cookie: string, id = PERSON_ID, theMac?: string) {
       cookie,
     ),
   );
-}
-
-/** A ban in force on `id`, written straight to the table. */
-async function banned(id: number, level: 3 | 4 = 4) {
-  const now = new Date().toISOString();
-  await env.DB.prepare(
-    `INSERT INTO bans (id_mac, basis, clause, ladder_level, case_ref, conduct_date, created_at,
-       expires_at, created_by_pid, confirmed_by_pid, confirmed_at, appeal_until, pepper_id)
-     VALUES (?, 'coc', 'coc.restricted.1-harassment', ?, 'CASE-2026-002', '2026-12-10', ?, ?, 'a', 'b', ?, ?, ?)`,
-  )
-    .bind(
-      await mac(id),
-      level,
-      now,
-      level === 3 ? iso(Date.now() + 30 * DAY_MS) : null,
-      now,
-      iso(Date.now() + 30 * DAY_MS),
-      await pepperId(PEPPER),
-    )
-    .run();
 }
 
 describe("proposing and confirming", () => {
@@ -287,7 +269,7 @@ describe("what a ban does", () => {
     const { cookie } = await agree(PERSON_ID);
     await banned(PERSON_ID, 3);
     const page = await getText(PATHS.status, cookie);
-    expect(page).toContain(escaped(copy.status.banTitle));
+    expect(page).toContain(escaped(copyLead(copy.status.tags.suspended)));
     expect(page).toContain("CASE-2026-002");
     const file = (await (await post(PATHS.exportData, [], cookie)).json()) as Record<
       string,

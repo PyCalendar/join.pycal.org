@@ -3,6 +3,7 @@
 // Needs PUBLIC_ORIGIN and SIGN_IN_CLIENT_ID, the same variables the deploy passes.
 import { PATHS, PRIVACY_POLICY } from "../src/config.ts";
 // Straight from the build: Node needs the extension that src/copy.ts leaves out.
+import { assets } from "../src/generated/assets.ts";
 import { copy } from "../src/generated/copy.ts";
 
 const ATTEMPTS = 5;
@@ -24,9 +25,12 @@ const checks = {
     if (res.status !== 200) return `answered ${res.status}`;
     if (!(await res.text()).includes(copy.site)) return "has no site title";
   },
-  async stylesheet() {
-    const res = await get(PATHS.stylesheet);
-    if (res.status !== 200) return `answered ${res.status}`;
+  async assets() {
+    for (const path of [...assets.stylesheets, ...assets.fonts, assets.icon]) {
+      const res = await get(path);
+      if (res.status !== 200) return `${path} answered ${res.status}`;
+      if (!res.headers.get("cache-control")?.includes("immutable")) return `${path} isn't cached`;
+    }
   },
   async login() {
     const res = await get(PATHS.login);

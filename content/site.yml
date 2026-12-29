@@ -2,10 +2,39 @@
 # How to change wording: content/README.md
 
 site: join.pycal.org
+# What a browser tab says.
+titles:
+  page: "{title} · {site}"
+  error: "Error: {title} · {site}"
+  # Read out before a field's own error, for people who can't see it stands out.
+  errorWord: "Error:"
+# The menu at the top.
+menu:
+  label: Site
+  skip: Skip to the main content
+  pages:
+    rules: Rules
+    projects: Projects
+    contact: Contact
+    status: Your agreement
+  signOut: Sign out
+  # Only the PyCalendar owners see these.
+  admin: Admin pages
+  adminLabel: Admin pages
 footer:
-  rules: Rules
-  projects: Projects
-  contact: Contact
-  privacy: Privacy
+  about: Agree to the PyCalendar rules to contribute to the Python Calendaring Ecosystem.
+  siteTitle: This site
+  pycalTitle: pycal.org
+  pycal:
+    about: About
+    software: Software
+    team: Team
+  legalTitle: Legal
+  legal:
+    coc: Code of Conduct
+    aiPolicy: AI policy
+    privacy: Privacy
+# The heading above what went wrong.
 problem: There is a problem
-notFound: Not found
+# Above the list of links to the parts of a long page.
+contents: On this page

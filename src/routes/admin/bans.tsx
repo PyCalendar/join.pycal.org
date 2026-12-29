@@ -1,4 +1,5 @@
 import { type Context, Hono } from "hono";
+import type { Child } from "hono/jsx";
 import { BAN_CLAUSES, BANS, type BanClause, clauseStart, isBanClause, PATHS } from "../../config";
 import { copy, fillParts, fillText } from "../../copy";
 import type { Admin } from "../../lib/admin";
@@ -20,7 +21,8 @@ import { alert, queueAlertsNow } from "../../lib/matrix";
 import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidOf, pidRead } from "../../lib/subjects";
 import { utcDate, utcDateTime, utcDay } from "../../lib/time";
-import { Problem, titledPage } from "../../views/Layout";
+import { adminPage, page } from "../../views/Layout";
+import { Card, Field, Notice, Submit, Tick } from "../../views/Parts";
 
 /** Suspensions and bans under the Code of Conduct (plan 3.31, 2.2). */
 export const bans = new Hono<Admin>();
@@ -51,14 +53,9 @@ function ticked(body: Body, name: string): boolean {
 }
 
 /** A page of this section, with a problem at the top when `problem` is set. */
-function bansPage(body: unknown, problem?: string) {
-  return titledPage(
-    t.title,
-    <>
-      {problem !== undefined && <Problem message={problem} />}
-      {body}
-    </>,
-  );
+function bansPage(body: Child, message?: string) {
+  const problem = message === undefined ? undefined : { message };
+  return page(t.title, body, { ...adminPage("bans"), problem });
 }
 
 function refuse(c: Context<Admin>, message: string, status: 400 | 403 | 404 = 400) {
@@ -80,63 +77,60 @@ function Hidden({ fields }: { fields: Record<string, string> }) {
   );
 }
 
-function Tick({ name, label }: { name: string; label: string }) {
-  return (
-    <p>
-      <input type="checkbox" id={name} name={name} value="yes" /> <label for={name}>{label}</label>
-    </p>
-  );
-}
-
 function AccountField({ forWhat, fields }: { forWhat: CheckFor; fields: Record<string, string> }) {
   const id = `account-${forWhat}-${fields.mac ?? "new"}`;
   return (
-    <form method="post" action={`${PATHS.bans}/check`}>
+    <form method="post" action={`${PATHS.bans}/check`} class="inline-form">
       <Hidden fields={{ ...fields, for: forWhat }} />
-      <label for={id}>{t.accountLabel}</label> <input type="text" id={id} name="account" required />{" "}
-      <button type="submit">{t.check}</button>
+      <Field id={id} label={t.accountLabel}>
+        <input type="text" id={id} name="account" required />
+      </Field>
+      <Submit>{t.check}</Submit>
     </form>
   );
 }
 
 function ProposeForm() {
   return (
-    <form method="post" action={`${PATHS.bans}/check`}>
+    <Card>
       <h2>{t.propose}</h2>
-      <input type="hidden" name="for" value="propose" />
-      <p>
-        <label for="account">{t.accountLabel}</label>{" "}
-        <input type="text" id="account" name="account" required />
-      </p>
-      <p>
-        <label for="clause">{t.clauseLabel}</label>{" "}
-        <select id="clause" name="clause" required>
-          {BAN_CLAUSES.map((cl) => (
-            <option value={cl}>{copy.banClauses[cl]}</option>
-          ))}
-        </select>
-      </p>
-      <p>
-        <label for="level">{t.levelLabel}</label>{" "}
-        <select id="level" name="level" required>
-          <option value="3">{copy.banLevels[3]}</option>
-          <option value="4">{copy.banLevels[4]}</option>
-        </select>
-      </p>
-      <p>
-        <label for="days">{t.daysLabel}</label>{" "}
-        <input type="number" id="days" name="days" min="1" max={String(BANS.maxSuspensionDays)} />
-      </p>
-      <p>
-        <label for="conduct_date">{t.conductLabel}</label>{" "}
-        <input type="date" id="conduct_date" name="conduct_date" required />
-      </p>
-      <p>
-        <label for="case_ref">{t.caseLabel}</label>{" "}
-        <input type="text" id="case_ref" name="case_ref" required />
-      </p>
-      <button type="submit">{t.check}</button>
-    </form>
+      <form method="post" action={`${PATHS.bans}/check`}>
+        <input type="hidden" name="for" value="propose" />
+        <Field id="account" label={t.accountLabel}>
+          <input type="text" id="account" name="account" required />
+        </Field>
+        <Field id="clause" label={t.clauseLabel}>
+          <select id="clause" name="clause" required>
+            {BAN_CLAUSES.map((cl) => (
+              <option value={cl}>{copy.banClauses[cl]}</option>
+            ))}
+          </select>
+        </Field>
+        <Field id="level" label={t.levelLabel}>
+          <select id="level" name="level" required>
+            <option value="3">{copy.banLevels[3]}</option>
+            <option value="4">{copy.banLevels[4]}</option>
+          </select>
+        </Field>
+        <DaysField id="days" />
+        <Field id="conduct_date" label={t.conductLabel}>
+          <input type="date" id="conduct_date" name="conduct_date" required />
+        </Field>
+        <Field id="case_ref" label={t.caseLabel}>
+          <input type="text" id="case_ref" name="case_ref" required />
+        </Field>
+        <Submit primary>{t.check}</Submit>
+      </form>
+    </Card>
+  );
+}
+
+/** How many days a suspension lasts. */
+function DaysField({ id }: { id: string }) {
+  return (
+    <Field id={id} label={t.daysLabel}>
+      <input type="number" id={id} name="days" min="1" max={String(BANS.maxSuspensionDays)} />
+    </Field>
   );
 }
 
@@ -156,7 +150,7 @@ function BanEntry({
   const rule = isBanClause(ban.clause) ? copy.banClauses[ban.clause] : ban.clause;
   const mac = { mac: ban.id_mac };
   return (
-    <li>
+    <Card tag={t.states[state]}>
       <p>
         {fillParts(t.row, {
           case: ban.case_ref,
@@ -194,7 +188,7 @@ function BanEntry({
       {state === "ended" && <p>{fillParts(t.ended, { date: utcDateTime(ban.appeal_until) })}</p>}
       {state !== "proposed" && <AppealPart ban={ban} now={now} />}
       {oldKey && <AccountField forWhat="rekey" fields={mac} />}
-    </li>
+    </Card>
   );
 }
 
@@ -226,7 +220,7 @@ function AppealPart({ ban, now }: { ban: BanRow; now: string }) {
       </p>
       <form method="post" action={`${PATHS.bans}/appeal`}>
         <Hidden fields={{ mac: ban.id_mac, step: "received" }} />
-        <button type="submit">{t.appealReceive}</button>
+        <Submit>{t.appealReceive}</Submit>
       </form>
     </>
   );
@@ -247,24 +241,16 @@ function OutcomeForm({
   return (
     <form method="post" action={`${PATHS.bans}/${action}`}>
       <Hidden fields={{ mac, step: "decided" }} />
-      <p>
-        <label for={`${id}-outcome`}>{label}</label>{" "}
+      <Field id={`${id}-outcome`} label={label}>
         <select id={`${id}-outcome`} name="outcome">
           {outcomes.map((o) => (
             <option value={o}>{t.outcomes[o]}</option>
           ))}
-        </select>{" "}
-        <label for={`${id}-days`}>{t.daysLabel}</label>{" "}
-        <input
-          type="number"
-          id={`${id}-days`}
-          name="days"
-          min="1"
-          max={String(BANS.maxSuspensionDays)}
-        />
-      </p>
-      <Tick name="fallback" label={t.fallback} />
-      <button type="submit">{t.decide}</button>
+        </select>
+      </Field>
+      <DaysField id={`${id}-days`} />
+      <Tick id={`${id}-fallback`} name="fallback" label={t.fallback} />
+      <Submit>{t.decide}</Submit>
     </form>
   );
 }
@@ -308,17 +294,13 @@ bans.get(PATHS.bans, async (c) => {
     bansPage(
       <>
         <p>{t.intro}</p>
-        {!ready && <p>{t.pepperUnset}</p>}
-        {pending > 0 && <p>{fillParts(t.pending, { count: pending })}</p>}
-        {old.length > 0 && <p>{fillParts(t.oldKey, { count: old.length })}</p>}
+        {!ready && <Notice>{t.pepperUnset}</Notice>}
+        {pending > 0 && <Notice>{fillParts(t.pending, { count: pending })}</Notice>}
+        {old.length > 0 && <Notice>{fillParts(t.oldKey, { count: old.length })}</Notice>}
         {rows.length === 0 ? (
           <p>{t.none}</p>
         ) : (
-          <ul>
-            {rows.map((b) => (
-              <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />
-            ))}
-          </ul>
+          rows.map((b) => <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />)
         )}
         {ready && <ProposeForm />}
       </>,
@@ -362,13 +344,13 @@ bans.post(`${PATHS.bans}/check`, async (c) => {
         <form method="post" action={`${PATHS.bans}/${forWhat}`}>
           <Hidden fields={carried} />
           {forWhat === "rekey" ? (
-            <Tick name="unverified" label={t.unverified} />
+            <Tick id="unverified" label={t.unverified} />
           ) : (
-            <Tick name="attest" label={t.attest} />
+            <Tick id="attest" label={t.attest} />
           )}
-          <button type="submit">
+          <Submit primary>
             {forWhat === "propose" ? t.propose : forWhat === "confirm" ? t.confirm : t.rekey}
-          </button>
+          </Submit>
         </form>
       </>,
     ),

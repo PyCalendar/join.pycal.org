@@ -2,6 +2,15 @@
 # How to change wording: content/README.md
 
 home:
+  # What a browser tab says. The headline is on the page itself.
   title: Contribute to the Python Calendaring Ecosystem
-  headline: Agree to the PyCalendar rules to contribute to the Python Calendaring Ecosystem.
+  headline: Agree to the rules, then contribute
+  lead: Python Calendaring Ecosystem projects take new issues, pull requests and discussions from people who have agreed to the PyCalendar rules. It takes a few minutes.
   start: Get started
+  rules: Read the rules
+  stepsTitle: How it works
+  steps:
+    signIn: Sign in with GitHub. GitHub tells us only your account's public details, and we get no access to your repositories.
+    read: Read each document and tick the box below it.
+    contribute: Open issues, pull requests and discussions. Nobody has to approve you first.
+  keep: The {privacy} says what we keep about you, why, and for how long.

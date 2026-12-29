@@ -1,0 +1,9 @@
+# Pages that say something went wrong.
+# How to change wording: content/README.md
+
+errors:
+  notFoundTitle: Page not found
+  notFoundText: This page doesn't exist on join.pycal.org.
+  home: Go to the home page
+  serverTitle: Something went wrong
+  serverText: Please try again in a minute. If it keeps happening, write to {email}.

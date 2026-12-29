@@ -17,7 +17,9 @@ import {
 import { KEPT } from "../lib/privacy";
 import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../lib/session";
 import { MINUTE_MS } from "../lib/time";
-import { messagePage, Problem, titledPage } from "../views/Layout";
+import { viewerOf } from "../lib/viewer";
+import { page } from "../views/Layout";
+import { Actions, ButtonLink, Card, Notice, Submit, Tick } from "../views/Parts";
 import { PersonalDataView } from "../views/PersonalDataView";
 
 /** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
@@ -54,6 +56,7 @@ export async function pageDownload(view: Child): Promise<Response> {
       </head>
       <body>
         <h1>{copy.data.title}</h1>
+        <p>{copy.data.intro}</p>
         {view}
       </body>
     </html>
@@ -97,10 +100,10 @@ selfService.get(PATHS.data, async (c) => {
     await db.batch(personalReads(db, { githubId: c.var.githubId }, ts, "view", macs)),
   );
   return c.html(
-    titledPage(
+    page(
       copy.data.title,
       <>
-        {c.req.query(WAIT) !== undefined && <p role="status">{copy.status.exportWait}</p>}
+        {c.req.query(WAIT) !== undefined && <Notice role="status">{copy.status.exportWait}</Notice>}
         <PersonalDataView
           data={data}
           githubId={c.var.githubId}
@@ -109,26 +112,28 @@ selfService.get(PATHS.data, async (c) => {
           forms
         />
       </>,
+      { viewer: viewerOf(c), at: "status", lead: copy.data.intro },
     ),
   );
 });
 
-/** A page with one form: its text, then a button posting back to `action`. */
-function confirmPage(title: string, intro: string, action: string, button: string) {
-  return titledPage(
-    title,
-    <>
-      <p>{intro}</p>
-      <form method="post" action={action}>
-        <button type="submit">{button}</button>
-      </form>
-    </>,
-  );
-}
-
 selfService.get(PATHS.withdraw, (c) => {
   const t = copy.withdraw;
-  return c.html(confirmPage(t.title, t.intro, PATHS.withdraw, t.confirm));
+  return c.html(
+    page(
+      t.title,
+      <>
+        <p>{t.intro}</p>
+        <form method="post" action={PATHS.withdraw}>
+          <Actions>
+            <Submit primary>{t.confirm}</Submit>
+            <ButtonLink href={PATHS.status}>{t.cancel}</ButtonLink>
+          </Actions>
+        </form>
+      </>,
+      { viewer: viewerOf(c), at: "status" },
+    ),
+  );
 });
 
 selfService.post(PATHS.withdraw, async (c) => {
@@ -174,35 +179,42 @@ function freshEnough(c: Context<SignedIn>): boolean {
   return Date.now() - c.var.signedInAt.getTime() <= ERASE_FRESH_MS;
 }
 
-function erasePage(unconfirmed = false) {
+function erasePage(c: Context<SignedIn>, unconfirmed = false) {
   const t = copy.erase;
-  return titledPage(
+  const error = unconfirmed ? t.unconfirmed : undefined;
+  return page(
     t.title,
     <>
-      {unconfirmed && <Problem message={t.unconfirmed} field={CONFIRM_ERASE} />}
       <p>{fillParts(t.intro, { days: KEPT.backupDays })}</p>
-      <p>{t.banNote}</p>
-      <form method="post" action={PATHS.erase}>
-        <p>
-          <input type="checkbox" id={CONFIRM_ERASE} name={CONFIRM_ERASE} value="yes" required />{" "}
-          <label for={CONFIRM_ERASE}>{t.confirmLabel}</label>
-        </p>
-        <button type="submit">{t.confirm}</button>
-      </form>
+      <Notice>{t.banNote}</Notice>
+      <Card danger>
+        <form method="post" action={PATHS.erase} novalidate>
+          <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />
+          <Actions>
+            <Submit primary>{t.confirm}</Submit>
+            <ButtonLink href={PATHS.status}>{copy.withdraw.cancel}</ButtonLink>
+          </Actions>
+        </form>
+      </Card>
     </>,
+    {
+      viewer: viewerOf(c),
+      at: "status",
+      problem: error === undefined ? undefined : { message: error, field: CONFIRM_ERASE },
+    },
   );
 }
 
 selfService.get(PATHS.erase, (c) => {
   if (!freshEnough(c)) return toSignIn(c);
-  return c.html(erasePage());
+  return c.html(erasePage(c));
 });
 
 selfService.post(PATHS.erase, async (c) => {
   // A form can't be sent again after signing in, so a stale one comes back to the page.
   if (!freshEnough(c)) return toSignIn(c, PATHS.erase);
   const body = await c.req.parseBody();
-  if (body[CONFIRM_ERASE] !== "yes") return c.html(erasePage(true), 400);
+  if (body[CONFIRM_ERASE] !== "yes") return c.html(erasePage(c, true), 400);
   const db = c.env.DB;
   const ts = new Date().toISOString();
   const who = { githubId: c.var.githubId };
@@ -220,9 +232,9 @@ selfService.post(PATHS.erase, async (c) => {
 // Public and cookie-free: the person has just been signed out.
 selfService.get(PATHS.erased, (c) => {
   const t = copy.erase;
-  if (c.req.query(KEPT_PARAM) !== "1") return c.html(messagePage(t.doneTitle, t.done));
+  if (c.req.query(KEPT_PARAM) !== "1") return c.html(page(t.doneTitle, <p>{t.done}</p>));
   return c.html(
-    titledPage(
+    page(
       t.doneTitle,
       <>
         <p>{t.done}</p>

@@ -67,16 +67,21 @@ export interface SignedIn extends WithEnv {
   Variables: { githubId: number; signedInAt: Date };
 }
 
+/** Where signing in starts, coming back to `next` afterwards. */
+export function toLogin(next: string): string {
+  return `${PATHS.login}?next=${next}`;
+}
+
 /** Sends the person to sign in, coming back to `next` (this path by default) afterwards. */
 export function toSignIn<E extends WithEnv>(c: Context<E>, next = c.req.path): Response {
-  return c.redirect(`${PATHS.login}?next=${next}`, c.req.method === "GET" ? 302 : 303);
+  return c.redirect(toLogin(next), c.req.method === "GET" ? 302 : 303);
 }
 
 /**
  * Lets signed-in requests through with their GitHub id in `c.var.githubId` and the
  * time they signed in in `c.var.signedInAt`, and answers everyone else with `signedOut`.
  */
-function sessionGuard(signedOut: (c: Context<SignedIn>) => Response | Promise<Response>) {
+export function sessionGuard(signedOut: (c: Context<SignedIn>) => Response | Promise<Response>) {
   return createMiddleware<SignedIn>(async (c, next) => {
     const session = await currentSession(c, new Date());
     if (session === null) return signedOut(c);

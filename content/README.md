@@ -6,7 +6,7 @@ Every sentence people read on join.pycal.org, and everything PyCal Gate writes o
 
 | File                                                         | What it holds                                                                                  |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `site.yml`                                                   | The site's name, the footer and the error heading on every page                                |
+| `site.yml`                                                   | What every page shares: the site's name, the menu, the footer and the error heading            |
 | `pages/home.yml`                                             | The home page                                                                                  |
 | `pages/join.yml`                                             | `/join`, where people agree to the rules, and the page a gate comment's link opens             |
 | `pages/thanks.yml`                                           | `/thanks`, after agreeing                                                                      |
@@ -16,6 +16,7 @@ Every sentence people read on join.pycal.org, and everything PyCal Gate writes o
 | `pages/rules.yml`, `pages/projects.yml`, `pages/contact.yml` | `/rules`, `/projects` and `/contact`                                                           |
 | `pages/agreements.yml`                                       | The pages that show each document                                                              |
 | `pages/sign-in.yml`                                          | Signing in, when it goes wrong                                                                 |
+| `pages/errors.yml`                                           | A page that doesn't exist, and one that broke                                                  |
 | `lists/`                                                     | Short names used in many places: documents, kinds of item, modes, the rules a ban can be under |
 | `github/gate-comment.yml`                                    | What PyCal Gate writes on GitHub. The owners approve changes.                                  |
 | `log.yml`, `data-file.yml`                                   | How a person's data is explained to them. The owners approve changes.                          |
@@ -53,6 +54,7 @@ Words in braces, such as `{date}` or `{item}`, are filled in by the page: a date
 - Say "people who have agreed to the rules", never "members" or "membership".
 - No em dashes. Use a full stop, comma or colon.
 - None of the words listed in `checks.yml`.
+- Button labels stay short, up to the length in `checks.yml`, so they fit on a phone.
 
 ## Checking your change
 

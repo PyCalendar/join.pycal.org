@@ -1,7 +1,8 @@
 import { createMiddleware } from "hono/factory";
+import { PATHS } from "../config";
 import { copy } from "../copy";
 import type { Env } from "../env";
-import { agreeLink, messagePage } from "../views/Layout";
+import { adminPage, agreeLink, messagePage } from "../views/Layout";
 import { hasAgreed, standing, standingReads } from "./agreement";
 import { GitHubError } from "./github";
 import { clockAt, isOrgOwner, joinApp } from "./github-app";
@@ -25,9 +26,9 @@ export interface Admin extends WithEnv {
   };
 }
 
-/** A part of the admin pages: where it starts, and the title its pages carry. */
+/** A part of the admin pages: its menu entry, and the title its pages carry. */
 export interface AdminSection {
-  home: string;
+  at: "admin" | "gate" | "security" | "people" | "bans";
   title: string;
 }
 
@@ -56,7 +57,7 @@ async function confirmedOwner(env: Env, githubId: number, now: Date): Promise<bo
  * 3.15 A1). The agreement batch also reads whether alerts stopped working and the alert
  * room's drift, for the admin pages' banners (plan 3.23 c, 3.25).
  */
-export function requireAdmin({ home, title }: AdminSection) {
+export function requireAdmin({ at, title }: AdminSection) {
   return createMiddleware<Admin>(async (c, next) => {
     const now = new Date();
     const githubId = c.var.githubId;
@@ -64,7 +65,7 @@ export function requireAdmin({ home, title }: AdminSection) {
     // An unreadable sign-in time counts as too old. A form can't be sent again after
     // signing in, so a POST comes back to the section's first page.
     if (!(now.getTime() - c.var.signedInAt.getTime() <= FRESH_SIGN_IN_MS)) {
-      return toSignIn(c, c.req.method === "GET" ? c.req.path : home);
+      return toSignIn(c, c.req.method === "GET" ? c.req.path : PATHS[at]);
     }
     const db = c.env.DB;
     const [broken, room, ...person] = await db.batch([
@@ -80,6 +81,7 @@ export function requireAdmin({ home, title }: AdminSection) {
           <>
             {copy.admin.notAgreed} {agreeLink}
           </>,
+          adminPage(at),
         ),
         403,
       );

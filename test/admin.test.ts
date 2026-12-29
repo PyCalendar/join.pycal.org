@@ -151,6 +151,9 @@ function adminTexts(): string[] {
     .filter((t) => t.trim().length > 3);
 }
 
+/** What a path with no page answers. */
+const notFoundText = async () => (await get("/nope")).text();
+
 describe("admin guard", () => {
   // Plan 3.26, 2: everyone GitHub doesn't confirm as an owner gets an unknown path's 404.
   it.each<[string, () => Promise<string>]>([
@@ -224,7 +227,7 @@ describe("admin guard", () => {
       await get(PATHS.admin, cookie),
       await publish("coc", cookie, [["commit", "c1"]]),
     ]) {
-      expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
+      expect([res.status, await res.text()]).toEqual([404, await notFoundText()]);
     }
     expect(await count("document_versions")).toBe(0);
     expect(isolateCache.notOwner.size).toBe(0);
@@ -296,7 +299,7 @@ describe("admin guard", () => {
   it("answers an active member who isn't an owner with a plain 404", async () => {
     mockGitHub(orgMembership("active", "member"));
     const res = await get(PATHS.admin, await signIn(ADMIN_ID));
-    expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
+    expect([res.status, await res.text()]).toEqual([404, await notFoundText()]);
   });
 
   it.each([
@@ -342,7 +345,7 @@ describe("admin guard", () => {
     const github = mockFetch({});
     for (const path of ["/admin", "/admin/other", `${PATHS.admin}-x`]) {
       const res = await get(path, await signIn(ADMIN_ID));
-      expect([res.status, await res.text()]).toEqual([404, copy.notFound]);
+      expect([res.status, await res.text()]).toEqual([404, await notFoundText()]);
     }
     expect(github).not.toHaveBeenCalled();
   });
@@ -353,7 +356,9 @@ describe("publishing", () => {
     mockGitHub();
     const body = await getText(PATHS.admin, await signIn(ADMIN_ID));
     for (const doc of REQUIRED_DOCS) {
-      expect(body).toContain(`<a href="${PATHS.admin}/${doc}/check">${copy.admin.check}</a>`);
+      expect(body).toMatch(
+        new RegExp(`<a [^>]*href="${PATHS.admin}/${doc}/check">${copy.admin.check}</a>`),
+      );
     }
     expect(body.split(copy.admin.notPublished)).toHaveLength(REQUIRED_DOCS.length + 1);
   });
@@ -409,7 +414,7 @@ describe("publishing", () => {
     commit = "c2";
     const check = await getText(`${PATHS.admin}/coc/check`, cookie);
     expect(check).toContain(escaped(fillText(copy.admin.unchanged, { version: 1 })));
-    expect(check).not.toContain("<form");
+    expect(check).not.toContain(`action="${PATHS.admin}`);
     const again = await publish("coc", cookie, await checked("coc", cookie));
     expect(again.status).toBe(409);
     expect(await count("document_versions")).toBe(1);

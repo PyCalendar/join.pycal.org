@@ -6,9 +6,7 @@ import {
   mergeContent,
   placeholders,
 } from "../scripts/content-rules.mjs";
-import { copy } from "../src/copy";
 import { sources } from "../src/generated/sources";
-import { copy as before } from "./fixtures/copy-before";
 
 const FILE = "content/pages/status.yml";
 const CHECKS = { bannedWords: ["seamless"], exceptions: [] };
@@ -24,12 +22,6 @@ function check(text: string, contract: Record<string, string[]>, checks: object 
 const ONE = { "status.resign": ["date"] };
 
 describe("the wording in content/", () => {
-  // Plan 3.33, T11: moving the wording out of copy.ts changed no text. Deleted once the
-  // design pass lands.
-  it("is exactly the wording copy.ts had", () => {
-    expect(copy).toEqual(before);
-  });
-
   it("names where every text lives", () => {
     expect(sources["status.resign"]).toMatch(/^content\/pages\/status\.yml:[0-9]+$/);
   });

@@ -4,6 +4,11 @@
 # Admin-only: suspensions and bans under the Code of Conduct (plan 3.31, 2.2).
 bans:
   title: Suspensions and bans
+  # Where one stands, in a word.
+  states:
+    proposed: Proposed
+    active: In force
+    ended: Over
   intro: "Record a suspension or ban the Community Moderators decided under the Code of Conduct. One admin proposes it, and it takes effect only once a second admin confirms it. Nobody acts on their own case. What happened stays with the moderators: only the case reference goes here."
   pepperUnset: BAN_PEPPER isn't set, or is too short, so bans can't be recorded and none is applied.
   pending: "Waiting for a second admin: {count}."

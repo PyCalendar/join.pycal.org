@@ -1,0 +1,4 @@
+# Every address under /assets/ changes when its file does (plan 3.33, A.4), so browsers
+# can keep them for good instead of asking again on every page.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

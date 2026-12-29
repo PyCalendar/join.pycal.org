@@ -3,6 +3,8 @@
 
 rules:
   title: The rules
+  readyTitle: Ready to agree?
+  ready: Agree to the rules
   whoTitle: Who agrees
   who: "Everyone who opens issues, pull requests or discussions in a PyCalendar project agrees to the same rules, maintainers included:"
   changeTitle: When the rules change

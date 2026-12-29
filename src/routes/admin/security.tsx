@@ -21,7 +21,8 @@ import {
 } from "../../lib/security";
 import { repoCheckKey, SETTINGS, settingWrite } from "../../lib/settings";
 import { writeAs } from "../../lib/subjects";
-import { AdminBanners, problemPage, titledPage } from "../../views/Layout";
+import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
+import { Actions, Notice, Submit } from "../../views/Parts";
 
 /** The security checks' page (plan 3.25, 3.1). */
 export const security = new Hono<Admin>();
@@ -52,19 +53,19 @@ security.get(PATHS.security, async (c) => {
   const t = copy.security;
   const { repos, checks } = await checkedNow(c.env.DB);
   return c.html(
-    titledPage(
+    page(
       t.title,
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         {c.var.securityTrouble.drift !== null && (
           <form method="post" action={`${PATHS.security}/room-fixed`}>
-            <button type="submit">{t.markFixed}</button>
+            <Submit>{t.markFixed}</Submit>
           </form>
         )}
         <p>{t.intro}</p>
         <h2>{t.reposTitle}</h2>
         {repos.length > REPOS_PER_DAY && (
-          <p role="status">{fillParts(t.notDaily, { count: repos.length })}</p>
+          <Notice role="status">{fillParts(t.notDaily, { count: repos.length })}</Notice>
         )}
         <ul>
           {repos.map(({ full_name: repo }) => {
@@ -79,9 +80,12 @@ security.get(PATHS.security, async (c) => {
           })}
         </ul>
         <form method="post" action={`${PATHS.security}/run`}>
-          <button type="submit">{t.run}</button>
+          <Actions>
+            <Submit primary>{t.run}</Submit>
+          </Actions>
         </form>
       </>,
+      adminPage("security"),
     ),
   );
 });
@@ -114,7 +118,7 @@ security.post(`${PATHS.security}/run`, async (c) => {
   const invitations = await settled(orgInvitations(env, clock));
   const room = await roomNow(env);
   return c.html(
-    titledPage(
+    page(
       t.title,
       <>
         <p>{t.runIntro}</p>
@@ -168,7 +172,7 @@ security.post(`${PATHS.security}/run`, async (c) => {
                   <form method="post" action={`${PATHS.security}/accept`}>
                     <input type="hidden" name="repo" value={repo} />
                     <input type="hidden" name="sha" value={found.sha} />
-                    <button type="submit">{t.accept}</button>
+                    <Submit>{t.accept}</Submit>
                   </form>
                 </>
               )}
@@ -198,6 +202,7 @@ security.post(`${PATHS.security}/run`, async (c) => {
           <a href={PATHS.security}>{t.title}</a>
         </p>
       </>,
+      adminPage("security"),
     ),
   );
 });
@@ -213,7 +218,10 @@ security.post(`${PATHS.security}/accept`, async (c) => {
   const now = new Date();
   const found = await writersOf(await repoCollaborators(c.env, repo, clockAt(now)), hash);
   if (found.sha !== body.sha) {
-    return c.html(problemPage(copy.security.title, PATHS.security, copy.security.moved), 409);
+    return c.html(
+      problemPage(copy.security.title, PATHS.security, copy.security.moved, adminPage("security")),
+      409,
+    );
   }
   await writeAs(
     db,

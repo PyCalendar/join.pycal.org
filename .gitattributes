@@ -1,4 +1,6 @@
 * text=auto eol=lf
 *.woff2 binary
+# Copied byte for byte from pycal.org.
+public/assets/pycal/** -text
 *.png binary
 *.ico binary

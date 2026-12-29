@@ -63,7 +63,6 @@ export const PATHS = {
   login: "/login",
   logout: "/logout",
   callback: "/auth/callback",
-  stylesheet: "/assets/css/join.css",
 } as const;
 
 /** The public page of a document: its newest version, or the version given. */
@@ -90,6 +89,14 @@ export interface Doc {
 
 /** The website, which holds the documents and the package list. */
 const PYCAL_ORIGIN = "https://pycal.org";
+/** The website this one belongs to. */
+export const SITE_URL = `${PYCAL_ORIGIN}/`;
+/** Its pages the footer links, by their name in content/site.yml. */
+export const PYCAL_PAGES = {
+  about: `${PYCAL_ORIGIN}/about/`,
+  software: `${PYCAL_ORIGIN}/software/`,
+  team: `${PYCAL_ORIGIN}/team/`,
+} as const;
 /** The website's repo: write access to it publishes pycal.org. */
 const SITE_REPO = `${ORG}/pycal.org`;
 /** This Worker's repo: write access to it deploys join.pycal.org. */

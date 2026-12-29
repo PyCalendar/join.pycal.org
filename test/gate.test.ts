@@ -733,13 +733,10 @@ describe("/admin/gate", () => {
       new RegExp(`id="mode-${REPO.id}-issue"[^]*?<option value="observe" selected`),
     );
     expect(body).toMatch(new RegExp(`id="mode-${REPO.id}-pr"[^]*?<option value="off" selected`));
-    const line = fillText(copy.gate.count, {
-      outcome: copy.gate.outcomes.observed,
-      today: 2,
-      week: 5,
-      days: WEEK_DAYS,
-    });
-    expect(body).toContain(escaped(line));
+    const counts = fillText(copy.gate.count, { today: 2, week: 5 });
+    expect(body).toContain(
+      `<th scope="row">${escaped(copy.gate.outcomes.observed)}</th><td>${counts}</td>`,
+    );
     const sent = fillText(copy.gate.deliveries, { days: WEEK_DAYS, events: 5, bytes: 9950 });
     expect(body).toContain(escaped(sent));
   });

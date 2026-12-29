@@ -8,7 +8,7 @@ import {
   PACKAGES_SOURCE_URL,
   PATHS,
 } from "../../config";
-import { copy, fillParts } from "../../copy";
+import { copy, fillParts, fillText } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
 import { rowOf, rowsOf } from "../../lib/d1";
@@ -34,7 +34,8 @@ import { alert, matrixConfig, queueAlertsNow, sendAlertsNow } from "../../lib/ma
 import { packageStub } from "../../lib/packages";
 import { writeAs } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
-import { AdminBanners, problemPage, titledPage } from "../../views/Layout";
+import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
+import { Actions, Card, Field, Notice, Submit, Table } from "../../views/Parts";
 
 export const gate = new Hono<Admin>();
 
@@ -101,7 +102,7 @@ function backToGate(c: Context<Admin>) {
 }
 
 function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
-  return c.html(problemPage(copy.gate.title, PATHS.gate, message), status);
+  return c.html(problemPage(copy.gate.title, PATHS.gate, message, adminPage("gate")), status);
 }
 
 /**
@@ -162,82 +163,94 @@ gate.get(PATHS.gate, async (c) => {
     reopen: r.reopen_on_join === 1,
   }));
   return c.html(
-    titledPage(
+    page(
       copy.gate.title,
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.gate.intro}</p>
         {repos.some((r) => r.status !== "installed") && (
-          <p role="status">{copy.gate.installationChanged}</p>
+          <Notice role="status">{copy.gate.installationChanged}</Notice>
         )}
         {failed.some((op) => op.ended_at >= lastDay) && (
-          <p role="status">{copy.gate.failedRecently}</p>
+          <Notice role="status">{copy.gate.failedRecently}</Notice>
         )}
         {repos.length === 0 && <p>{copy.gate.none}</p>}
         {repos.map((repo) => (
-          <section>
-            <h2>
-              {repo.name} ({copy.gate.status[repo.status]})
-            </h2>
+          <Card tag={copy.gate.status[repo.status]}>
+            <h2>{repo.name}</h2>
             {repo.hidden && <p>{copy.gate.private}</p>}
             {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
+            {KINDS.map((kind) => {
+              const id = `mode-${repo.id}-${kind}`;
+              const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
+              return (
+                <div class="field">
+                  <form method="post" action={`${PATHS.gate}/mode`} class="inline-form">
+                    <input type="hidden" name="repo_id" value={repo.id} />
+                    <input type="hidden" name="kind" value={kind} />
+                    <Field id={id} label={fillText(copy.gate.modeFor, { kind: copy.kinds[kind] })}>
+                      <select id={id} name="mode">
+                        {MODES.map((m) => (
+                          <option value={m} selected={m === row?.mode}>
+                            {copy.gate.modes[m]}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Submit>{copy.gate.save}</Submit>
+                  </form>
+                  {row?.mode === "enforce" && row.enforce_since !== null && (
+                    <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
+                  )}
+                </div>
+              );
+            })}
             {repo.status === "installed" && !repo.hidden && (
               <form method="post" action={`${PATHS.gate}/reopen`}>
                 <input type="hidden" name="repo_id" value={repo.id} />
                 <input type="hidden" name="on" value={repo.reopen ? "0" : "1"} />
                 <p>{repo.reopen ? copy.gate.reopenOn : copy.gate.reopenOff}</p>
-                <button type="submit">
-                  {repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}
-                </button>
+                <Submit>{repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}</Submit>
               </form>
             )}
-            {KINDS.map((kind) => {
-              const id = `mode-${repo.id}-${kind}`;
-              const row = rows.find((r) => r.repo_id === repo.id && r.kind === kind);
-              const overrides =
-                overridden.find((o) => o.repo_id === repo.id && o.kind === kind)?.count ?? 0;
-              return (
-                <>
-                  <form method="post" action={`${PATHS.gate}/mode`}>
-                    <input type="hidden" name="repo_id" value={repo.id} />
-                    <input type="hidden" name="kind" value={kind} />
-                    <label for={id}>{copy.kinds[kind]}</label>{" "}
-                    <select id={id} name="mode">
-                      {MODES.map((m) => (
-                        <option value={m} selected={m === row?.mode}>
-                          {copy.gate.modes[m]}
-                        </option>
-                      ))}
-                    </select>{" "}
-                    <button type="submit">{copy.gate.save}</button>
-                  </form>
-                  {row?.mode === "enforce" && row.enforce_since !== null && (
-                    <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
-                  )}
-                  <ul>
-                    {OUTCOMES.map((outcome) => {
+            <Table
+              name={repo.name}
+              caption={fillParts(copy.gate.countCaption, { days: WEEK_DAYS })}
+            >
+              <thead>
+                <tr>
+                  <th scope="col">{copy.gate.countHead}</th>
+                  {KINDS.map((kind) => (
+                    <th scope="col">{copy.kinds[kind]}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {OUTCOMES.map((outcome) => (
+                  <tr>
+                    <th scope="row">{copy.gate.outcomes[outcome]}</th>
+                    {KINDS.map((kind) => {
                       const n = tally.find(
                         (t) => t.repo_id === repo.id && t.kind === kind && t.outcome === outcome,
                       );
                       return (
-                        <li>
-                          {fillParts(copy.gate.count, {
-                            outcome: copy.gate.outcomes[outcome],
-                            today: n?.today ?? 0,
-                            week: n?.week ?? 0,
-                            days: WEEK_DAYS,
-                          })}
-                        </li>
+                        <td>
+                          {fillParts(copy.gate.count, { today: n?.today ?? 0, week: n?.week ?? 0 })}
+                        </td>
                       );
                     })}
-                    <li>
-                      {fillParts(copy.gate.overridden, { days: WEEK_DAYS, count: overrides })}
-                    </li>
-                  </ul>
-                </>
-              );
-            })}
-          </section>
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">{copy.gate.overridden}</th>
+                  {KINDS.map((kind) => {
+                    const o = overridden.find((x) => x.repo_id === repo.id && x.kind === kind);
+                    return <td>{o?.count ?? 0}</td>;
+                  })}
+                </tr>
+              </tbody>
+            </Table>
+          </Card>
         ))}
         <h2>{copy.gate.opsTitle}</h2>
         <p>
@@ -260,7 +273,7 @@ gate.get(PATHS.gate, async (c) => {
               })}{" "}
               <form method="post" action={`${PATHS.gate}/retry`}>
                 <input type="hidden" name="op_id" value={op.id} />
-                <button type="submit">{copy.gate.retry}</button>
+                <Submit>{copy.gate.retry}</Submit>
               </form>
             </li>
           ))}
@@ -287,13 +300,16 @@ gate.get(PATHS.gate, async (c) => {
             bytes: sent.bytes,
           })}
         </p>
-        <form method="post" action={`${PATHS.gate}/refresh`}>
-          <button type="submit">{copy.gate.refresh}</button>
-        </form>
-        <form method="post" action={`${PATHS.gate}/test-alert`}>
-          <button type="submit">{copy.alerts.testButton}</button>
-        </form>
+        <Actions>
+          <form method="post" action={`${PATHS.gate}/refresh`}>
+            <Submit>{copy.gate.refresh}</Submit>
+          </form>
+          <form method="post" action={`${PATHS.gate}/test-alert`}>
+            <Submit>{copy.alerts.testButton}</Submit>
+          </form>
+        </Actions>
       </>,
+      adminPage("gate"),
     ),
   );
 });

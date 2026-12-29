@@ -14,7 +14,8 @@ import {
 } from "../../lib/publishing";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
-import { AdminBanners, Problem, page, titledPage, versionLine } from "../../views/Layout";
+import { AdminBanners, adminPage, page, versionLine } from "../../views/Layout";
+import { Actions, ButtonLink, Card, DocText, Submit } from "../../views/Parts";
 
 export const agreements = new Hono<Admin>();
 
@@ -43,8 +44,6 @@ function checkPage(
   return page(
     copy.admin.title,
     <>
-      {moved && <Problem message={copy.admin.moved} />}
-      <h1>{copy.docNames[doc]}</h1>
       <p>
         {fillParts(copy.admin.source, { repo, commit, date: utcDateTime(snap.committedAt) })}
         {newest && newest.source_commit !== snap.commit && (
@@ -65,49 +64,58 @@ function checkPage(
           {newest && (
             <fieldset>
               <legend>{copy.admin.kind}</legend>
-              <p>
-                <input type="radio" id="minor" name="kind" value="minor" checked />{" "}
+              <div class="tick tick-row">
+                <input type="radio" id="minor" name="kind" value="minor" checked />
                 <label for="minor">{copy.admin.minor}</label>
-              </p>
-              <p>
-                <input type="radio" id="material" name="kind" value="material" />{" "}
+              </div>
+              <div class="tick tick-row">
+                <input type="radio" id="material" name="kind" value="material" />
                 <label for="material">{copy.admin.material}</label>
-              </p>
+              </div>
               <p>{fillParts(copy.admin.materialMoves, { count: moves })}</p>
             </fieldset>
           )}
-          <button type="submit">
+          <Submit primary>
             {fillParts(copy.admin.publish, { version: (newest?.version ?? 0) + 1 })}
-          </button>
+          </Submit>
         </form>
       )}
       <p>{fillParts(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
-      <div dangerouslySetInnerHTML={{ __html: snap.html }} />
+      <DocText html={snap.html} />
     </>,
+    {
+      viewer: { owner: true },
+      at: "admin",
+      heading: copy.docNames[doc],
+      problem: moved ? { message: copy.admin.moved } : undefined,
+    },
   );
 }
 
 agreements.get(PATHS.admin, async (c) => {
   const newest = await newestVersions(c.env.DB);
   return c.html(
-    titledPage(
+    page(
       copy.admin.title,
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
         <p>{copy.admin.intro}</p>
-        <ul>
+        <div class="repos">
           {REQUIRED_DOCS.map((doc) => {
             const v = newest.find((n) => n.doc_id === doc);
             return (
-              <li>
-                <strong>{copy.docNames[doc]}</strong>:{" "}
-                {v ? versionLine(v) : copy.admin.notPublished}.{" "}
-                <a href={`${PATHS.admin}/${doc}/check`}>{copy.admin.check}</a>
-              </li>
+              <Card>
+                <h2>{copy.docNames[doc]}</h2>
+                <p>{v ? versionLine(v) : copy.admin.notPublished}</p>
+                <Actions>
+                  <ButtonLink href={`${PATHS.admin}/${doc}/check`}>{copy.admin.check}</ButtonLink>
+                </Actions>
+              </Card>
             );
           })}
-        </ul>
+        </div>
       </>,
+      adminPage("admin"),
     ),
   );
 });

@@ -1,23 +1,9 @@
 /// <reference types="vite/client" />
 import { env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
-import { agreementPath, fromPath, ORG, PATHS } from "../src/config";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { copy } from "../src/copy";
-import { REOPEN_SKIPS, SKIPPED } from "../src/lib/enforce";
-import { DAY_MS } from "../src/lib/time";
-import { HONEYPOT } from "../src/routes/join";
-import {
-  addGateRepo,
-  agreeForm,
-  get,
-  insertDocVersion,
-  iso,
-  NOW,
-  post,
-  publishAll,
-  SOURCES,
-  signIn,
-} from "./helpers";
+import { SOURCES } from "./helpers";
+import { renderedPages } from "./rendered";
 
 // Plan 3.14: public copy is about agreeing to the rules, never about members or a team.
 const MEMBER_WORDING =
@@ -29,75 +15,7 @@ function strings(value: unknown): string[] {
   return [];
 }
 
-/** The body of every page this site renders, in each of its states. */
-async function renderedPages() {
-  const cookie = await signIn(1);
-  const notOpen = await get(PATHS.join, cookie);
-  const ids = await publishAll();
-  const responses = [
-    notOpen,
-    await get("/"),
-    await get(PATHS.status, cookie),
-    await get(PATHS.join, cookie),
-    await post(PATHS.join, agreeForm(ids, []), cookie),
-    await post(PATHS.join, agreeForm(ids, [[HONEYPOT, "x"]]), cookie),
-    await post(PATHS.join, agreeForm([]), cookie),
-    await post(PATHS.join, agreeForm(ids), cookie),
-    await get(PATHS.status, cookie),
-    await get(PATHS.thanks),
-    await get(agreementPath("coc", 1)),
-    await get(PATHS.rules),
-    await get(PATHS.projects),
-    await get(PATHS.contact),
-    await get(PATHS.withdraw, cookie),
-    await get(PATHS.erase, cookie),
-    await post(PATHS.erase, [], cookie),
-    await get(PATHS.erased),
-    await get(PATHS.data, cookie),
-    await get(`${PATHS.data}?wait=1`, cookie),
-    await get(fromPath(1, "pr", 7), cookie),
-    await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`),
-  ];
-  // A repo that reopens, and the person's reopen in each state it can end in (plan 3.32).
-  await addGateRepo({ id: 1, full_name: `${ORG}/example` }, 1);
-  await env.DB.prepare("UPDATE gate_repos SET reopen_on_join = 1, in_packages = 1").run();
-  responses.push(await get(PATHS.projects), await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`));
-  const payload = JSON.stringify({
-    repo_id: 1,
-    full_name: `${ORG}/example`,
-    kind: "pr",
-    number: 7,
-  });
-  for (const [state, error] of [
-    ["queued", null],
-    ["confirmed", null],
-    ["failed", "http:500"],
-    ...REOPEN_SKIPS.map((r) => ["failed", `${SKIPPED}${r}`]),
-  ] as const) {
-    await env.DB.prepare("DELETE FROM github_ops").run();
-    await env.DB.prepare(
-      `INSERT INTO github_ops (kind, subject_id, payload, status, last_error, next_at, created_at)
-       VALUES ('reopen', (SELECT id FROM subjects LIMIT 1), ?, ?, ?, ?, ?)`,
-    )
-      .bind(payload, state, error, NOW, NOW)
-      .run();
-    responses.push(await get(PATHS.status, cookie), await get(PATHS.data, cookie));
-  }
-  // The window to agree again, then grace: the earliest deadline applies.
-  const changes: [string, number][] = [
-    ["coc", DAY_MS],
-    ["ai-policy", -DAY_MS],
-  ];
-  for (const [doc, offset] of changes) {
-    const deadline = iso(Date.now() + offset);
-    await insertDocVersion(doc, 2, { material: true, deadline });
-    responses.push(await get(PATHS.status, cookie), await get(PATHS.join, cookie));
-  }
-  // Past grace, a lapse.
-  await env.DB.prepare("UPDATE memberships SET state = 'removed', removed_reason = 'lapsed'").run();
-  responses.push(await get(PATHS.status, cookie));
-  return Promise.all(responses.map((r) => r.text()));
-}
+afterEach(() => vi.restoreAllMocks());
 
 describe("wording", () => {
   it("never calls people members in copy.ts", () => {
@@ -109,7 +27,7 @@ describe("wording", () => {
   });
 
   it("never calls people members, or leaves a placeholder unfilled, on a rendered page", async () => {
-    for (const body of await renderedPages()) {
+    for (const { body } of await renderedPages()) {
       expect(body).not.toMatch(MEMBER_WORDING);
       // A `{name}` left in a page means the code didn't fill in what the wording asks for.
       expect(body).not.toMatch(/\{[a-z-]+\}/);

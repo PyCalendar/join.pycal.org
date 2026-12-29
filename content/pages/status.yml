@@ -3,6 +3,15 @@
 
 status:
   title: Your agreement
+  # Where someone stands, in a word or two, above the sentence that explains it.
+  tags:
+    agreed: Agreed
+    renew: Agree again by {date}
+    none: Not agreed
+    suspended: Suspended until {date}
+    banned: Banned
+    proposed: Proposed
+    ended: Over
   agreed: You've agreed to the rules. You can contribute to every PCE project.
   resign: The rules have changed. Please agree to the new versions by {date} to keep contributing.
   grace: The date to agree to the new versions has passed. Please agree by {date} to keep contributing.
@@ -20,7 +29,6 @@ status:
   exportWait: You downloaded your data a moment ago. Please try again in an hour.
   erase: Delete my data
   withdraw: Withdraw my agreement
-  signOut: Sign out
   # A reopen the person asked for (plan 3.32, 2.5).
   itemName: "{kind} {number} in {repo}"
   reopenQueued: PyCal Gate will reopen {item} within the hour.
@@ -35,7 +43,6 @@ status:
     not-agreed: We didn't reopen {item}, because you no longer agree to the rules.
   reopenFailed: We couldn't reopen {item}. You're welcome to open a new one, or write to {email}.
   # A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
-  banTitle: Your suspension or ban
   suspended: This account is suspended under the Code of Conduct until {date}. Until then it can't agree to the rules, and repositories that close new items close new ones from it.
   banned: This account is banned under the Code of Conduct. It can't agree to the rules, and repositories that close new items close new ones from it. It can be appealed at any time, once per calendar quarter.
   proposed: An admin has proposed a suspension or ban of this account under the Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then nothing changes.

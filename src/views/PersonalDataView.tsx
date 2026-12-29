@@ -13,6 +13,7 @@ import {
 import { KEPT } from "../lib/privacy";
 import { utcDateTime } from "../lib/time";
 import { BanCard, relevantBan } from "./BanCard";
+import { Actions, ButtonLink, Contents, type Section, Sections, Submit } from "./Parts";
 import { ReopenLine } from "./ReopenLine";
 
 /** How many of a person's own admin entries the page lists; the download has them all. */
@@ -80,34 +81,66 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
   const current = signedInAt?.toISOString();
   const now = new Date().toISOString();
   const ban = relevantBan(data.bans, now);
-  return (
-    <>
-      <p>{t.intro}</p>
-      <h2>{t.accountTitle}</h2>
-      <p>
-        {fillParts(t.account, { id: data.person?.github_id ?? githubId })}{" "}
-        {data.person
-          ? fillParts(t.accountKept, { date: utcDateTime(data.person.created_at) })
-          : t.accountSessionOnly}
-      </p>
-      {data.links.length > 0 && (
+  const sections: Section[] = [
+    {
+      id: "account",
+      title: t.accountTitle,
+      body: (
+        <p>
+          {fillParts(t.account, { id: data.person?.github_id ?? githubId })}{" "}
+          {data.person
+            ? fillParts(t.accountKept, { date: utcDateTime(data.person.created_at) })
+            : t.accountSessionOnly}
+        </p>
+      ),
+    },
+    {
+      id: "agreement",
+      title: t.agreementTitle,
+      body: (
         <>
-          <h2>{t.keptTitle}</h2>
-          <p>{t.keptIntro}</p>
-          <ul>
-            {data.links.map((l) => (
-              <li>{fillParts(t.keptLine, { pid: l.pid, date: utcDateTime(l.keep_until) })}</li>
-            ))}
-          </ul>
+          {agreementLine(data.agreement)}
+          {ban !== undefined && <BanCard ban={ban} now={now} />}
         </>
-      )}
-      <h2>{t.agreementTitle}</h2>
-      {agreementLine(data.agreement)}
-      {ban !== undefined && <BanCard ban={ban} now={now} />}
-      {data.signatures.length > 0 && (
+      ),
+    },
+    {
+      id: "sign-ins",
+      title: t.sessionsTitle,
+      body: (
         <>
-          <h2>{t.signedTitle}</h2>
-          <ul>
+          {data.sessions.length === 0 ? (
+            <p>{t.noSessions}</p>
+          ) : (
+            <ul>
+              {data.sessions.map((s) => (
+                <li>
+                  {fillParts(t.session, {
+                    date: utcDateTime(s.created_at),
+                    end: utcDateTime(s.expires_at),
+                  })}
+                  {current !== undefined && Date.parse(s.created_at) === Date.parse(current) && (
+                    <> {t.thisSession}</>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>{fillParts(t.sessionsKept, { hours: KEPT.signInHours })}</p>
+        </>
+      ),
+    },
+  ];
+  // The parts that only some people have go where they belong in the list.
+  const addAfter = (id: string, section: Section) =>
+    sections.splice(sections.findIndex((s) => s.id === id) + 1, 0, section);
+  if (data.signatures.length > 0) {
+    addAfter("agreement", {
+      id: "signed",
+      title: t.signedTitle,
+      body: (
+        <>
+          <ul class="links">
             {data.signatures.map((g) => {
               const name = isSignedDocId(g.doc_id) ? copy.docNames[g.doc_id] : g.doc_id;
               return (
@@ -126,29 +159,31 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
           </ul>
           <p>{t.method}</p>
         </>
-      )}
-      <h2>{t.sessionsTitle}</h2>
-      {data.sessions.length === 0 ? (
-        <p>{t.noSessions}</p>
-      ) : (
-        <ul>
-          {data.sessions.map((s) => (
-            <li>
-              {fillParts(t.session, {
-                date: utcDateTime(s.created_at),
-                end: utcDateTime(s.expires_at),
-              })}
-              {current !== undefined && Date.parse(s.created_at) === Date.parse(current) && (
-                <> {t.thisSession}</>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      <p>{fillParts(t.sessionsKept, { hours: KEPT.signInHours })}</p>
-      {data.closes.length > 0 && (
+      ),
+    });
+  }
+  if (data.links.length > 0) {
+    addAfter("account", {
+      id: "admin-codes",
+      title: t.keptTitle,
+      body: (
         <>
-          <h2>{t.closesTitle}</h2>
+          <p>{t.keptIntro}</p>
+          <ul>
+            {data.links.map((l) => (
+              <li>{fillParts(t.keptLine, { pid: l.pid, date: utcDateTime(l.keep_until) })}</li>
+            ))}
+          </ul>
+        </>
+      ),
+    });
+  }
+  if (data.closes.length > 0) {
+    sections.push({
+      id: "closes",
+      title: t.closesTitle,
+      body: (
+        <>
           <ul>
             {data.closes.map((op) => {
               const item = itemPiece(op.repo, op.kind, op.number);
@@ -177,10 +212,15 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
             })}
           </p>
         </>
-      )}
-      {data.reopens.length > 0 && (
+      ),
+    });
+  }
+  if (data.reopens.length > 0) {
+    sections.push({
+      id: "reopens",
+      title: t.reopensTitle,
+      body: (
         <>
-          <h2>{t.reopensTitle}</h2>
           <ul>
             {data.reopens.map((op) => (
               <li>
@@ -190,39 +230,55 @@ export function PersonalDataView({ data, githubId, origin, signedInAt, forms }: 
           </ul>
           <p>{fillParts(t.reopensKept, { days: KEPT.closingDays })}</p>
         </>
-      )}
-      <h2>{t.logTitle}</h2>
-      {pid !== null && <p>{fillParts(t.logIntro, { pid })}</p>}
-      {data.heldBack ? (
-        <p>{t.logLimited}</p>
-      ) : about.length === 0 ? (
-        <p>{t.noLog}</p>
-      ) : (
-        <ul>{about.map((r) => logLine(r, ctx))}</ul>
-      )}
-      {asAdmin.length > 0 && (
-        <details>
-          <summary>{t.adminTitle}</summary>
-          <p>
-            {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
-          </p>
-          <ul>{asAdmin.slice(0, ADMIN_SHOWN).map((r) => logLine(r, ctx))}</ul>
-          {asAdmin.length > ADMIN_SHOWN && (
-            <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>
-          )}
-        </details>
-      )}
-      {forms && (
-        <>
-          <h2>{t.downloadTitle}</h2>
-          <form method="post" action={PATHS.exportData}>
-            <button type="submit">{copy.status.exportData}</button>
-          </form>
-          <p>
-            <a href={PATHS.erase}>{copy.status.erase}</a>
-          </p>
-        </>
-      )}
+      ),
+    });
+  }
+  sections.push({
+    id: "log",
+    title: t.logTitle,
+    body: (
+      <>
+        {pid !== null && <p>{fillParts(t.logIntro, { pid: <code>{pid}</code> })}</p>}
+        {data.heldBack ? (
+          <p>{t.logLimited}</p>
+        ) : about.length === 0 ? (
+          <p>{t.noLog}</p>
+        ) : (
+          <ul>{about.map((r) => logLine(r, ctx))}</ul>
+        )}
+        {asAdmin.length > 0 && (
+          <details>
+            <summary>{t.adminTitle}</summary>
+            <p>
+              {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
+            </p>
+            <ul>{asAdmin.slice(0, ADMIN_SHOWN).map((r) => logLine(r, ctx))}</ul>
+            {asAdmin.length > ADMIN_SHOWN && (
+              <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>
+            )}
+          </details>
+        )}
+      </>
+    ),
+  });
+  if (forms) {
+    sections.push({
+      id: "download",
+      title: t.downloadTitle,
+      body: (
+        <form method="post" action={PATHS.exportData}>
+          <Actions>
+            <Submit primary>{copy.status.exportData}</Submit>
+            <ButtonLink href={PATHS.erase}>{copy.status.erase}</ButtonLink>
+          </Actions>
+        </form>
+      ),
+    });
+  }
+  return (
+    <>
+      {forms && <Contents title={copy.contents} sections={sections} />}
+      <Sections sections={sections} />
     </>
   );
 }

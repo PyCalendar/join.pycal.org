@@ -1,0 +1,11 @@
+{
+  "repo": "PyCalendar/pycal.org",
+  "commit": "84b9aea1f24d2c22abc17f6d48368fc5659e6ef2",
+  "files": {
+    "style.css": "19704ff59485443964dda88b4d677214b67b183470d498db7f1b7d85b20d3a68",
+    "fonts/fonts.css": "2a91fd0a587837e61b2daf60a2b3f2be3c3403eb81341d4d751932c0745cafc1",
+    "fonts/inter.woff2": "3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+    "fonts/playfair-700.woff2": "28453852ea165c47b5a941be00e418402e1407002ed87507f062a1e316328fe6",
+    "favicon.png": "bcd6ab3c82abf41b8d69faad28d5271b77e25f2a9697c6d7edaf71fe19c91f8b"
+  }
+}

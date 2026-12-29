@@ -19,6 +19,8 @@ gate:
     enforce: Enforce
   since: Enforcing since {date}
   save: Save
+  # The kind of item a menu of modes is for, and what its button saves.
+  modeFor: "{kind}: what PyCal Gate does"
   outcomes:
     compliant: Let through
     observed: Would close
@@ -27,13 +29,13 @@ gate:
     skipped_transfer: Transferred, skipped
     reopened_on_join: Reopened after agreeing
     reopen_skipped: Not reopened
-  overridden: "Reopened by a maintainer in the last {days} days: {count}"
+  overridden: Reopened by a maintainer
   opsTitle: Closing on GitHub
   queued: "Waiting to be sent: {count}. The oldest is due {date}."
   noneQueued: Nothing is waiting to be sent.
   failedTitle: Failed
   failedRecently: Some closes failed in the last day. Check them below.
-  failed: "{item}: {attempts} tries, the last error was {error}"
+  failed: "{item}: the last error was {error}. Tries: {attempts}."
   retry: Retry now
   cancelledTitle: Cancelled
   cancelled: "{item}: cancelled because {reason}"
@@ -46,10 +48,13 @@ gate:
   # Reopen-on-join for one repo (plan 3.32, 3).
   reopenOn: When someone agrees through the link in a closing comment, PyCal Gate reopens the item they opened.
   reopenOff: Items PyCal Gate closes here stay closed after their author agrees.
-  reopenTurnOn: Reopen closed items when their author agrees
-  reopenTurnOff: Stop reopening closed items
+  reopenTurnOn: Turn on reopening
+  reopenTurnOff: Turn off reopening
   reopenRefused: PyCal Gate can't write to this repository.
-  count: "{outcome}: {today} today, {week} in the last {days} days"
+  # The table of what happened to new items. Each cell is today's number, then the week's.
+  countCaption: New items today / in the last {days} days
+  countHead: What happened
+  count: "{today} / {week}"
   deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes."
   modeRefused: That isn't a mode PyCal Gate has.
   private: This repo is private, so the gate stays off.

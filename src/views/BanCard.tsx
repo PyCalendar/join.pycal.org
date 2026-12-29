@@ -2,6 +2,7 @@ import { CONTACT_EMAIL, isBanClause } from "../config";
 import { copy, fillParts } from "../copy";
 import { type BanRow, banState, lapsesAt } from "../lib/bans";
 import { utcDate, utcDateTime } from "../lib/time";
+import { Card } from "./Parts";
 
 /** The ban among `bans` the person most needs to know about: in force, then proposed, then over. */
 export function relevantBan(bans: BanRow[], now: string): BanRow | undefined {
@@ -29,21 +30,24 @@ export function BanCard({ ban, now }: { ban: BanRow; now: string }) {
         : ban.appeal_until > now
           ? fillParts(t.banAppeal, { date: utcDateTime(ban.appeal_until), email })
           : null;
+  const ends = ban.expires_at;
+  const [tag, text] =
+    state === "proposed"
+      ? [t.tags.proposed, fillParts(t.proposed, { date: utcDateTime(lapsesAt(ban.created_at)) })]
+      : state === "ended"
+        ? [t.tags.ended, t.banEnded]
+        : ends === null
+          ? [t.tags.banned, t.banned]
+          : [
+              fillParts(t.tags.suspended, { date: utcDate(ends) }),
+              fillParts(t.suspended, { date: utcDateTime(ends) }),
+            ];
   return (
-    <>
-      <h2>{t.banTitle}</h2>
-      <p>
-        {state === "proposed"
-          ? fillParts(t.proposed, { date: utcDateTime(lapsesAt(ban.created_at)) })
-          : state === "ended"
-            ? t.banEnded
-            : ban.expires_at === null
-              ? t.banned
-              : fillParts(t.suspended, { date: utcDateTime(ban.expires_at) })}
-      </p>
+    <Card tag={tag}>
+      <p>{text}</p>
       <p>{fillParts(t.banRule, { rule, date: utcDate(ban.conduct_date), case: ban.case_ref })}</p>
       {state !== "proposed" && appeal !== null && <p>{appeal}</p>}
       <p>{t.banEvidence}</p>
-    </>
+    </Card>
   );
 }

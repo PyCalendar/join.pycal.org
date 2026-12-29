@@ -108,6 +108,11 @@ export const STATES = [
     status: 403,
   },
   {
+    name: "from-landing",
+    shows: "Followed the link in a closed item, not signed in",
+    path: fromGate,
+  },
+  {
     name: "from-form",
     shows: "Followed the link in a closed item, hasn't agreed yet",
     path: fromGate,

@@ -152,9 +152,16 @@ describe("the gate's comment", () => {
 describe("the link", () => {
   const path = fromPath(REPO.id, "issue", 7);
 
-  it("sends a signed-out visitor to sign in and back", async () => {
-    const { res } = await fetchCounted(getRequest(path));
-    expect(redirectOf(res)).toEqual([302, signInUrl(path)]);
+  it("tells a signed-out visitor why they're here, then signs them in and back", async () => {
+    const { res, d1 } = await fetchCounted(getRequest(path));
+    expect(res.status).toBe(200);
+    expect(d1.roundTrips).toBe(0);
+    expect(res.headers.getSetCookie()).toEqual([]);
+    expect(await res.text()).toContain(`href="${signInUrl(path)}"`);
+  });
+
+  it("sends a signed-out post to sign in and back", async () => {
+    expect(redirectOf(await post(path, []))).toEqual([303, signInUrl(path)]);
   });
 
   it("shows the agreement form with the item, to someone who hasn't agreed", async () => {

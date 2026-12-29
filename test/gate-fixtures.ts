@@ -270,7 +270,7 @@ export async function adminPageText() {
 
 /** How /admin/gate heads `repo` in `status`. */
 export function repoHeading(repo: { full_name: string }, status: keyof typeof copy.gate.status) {
-  return `${repo.full_name} (${copy.gate.status[status]})`;
+  return `<strong class="tag">${copy.gate.status[status]}</strong></p><h2>${repo.full_name}</h2>`;
 }
 
 /** Where PyCal Gate asks GitHub for its installation on ORG, as a mockFetch key. */

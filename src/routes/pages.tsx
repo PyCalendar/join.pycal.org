@@ -6,6 +6,8 @@ import {
   type Clause,
   COC_APPEALS,
   COC_ENFORCEMENT,
+  DOCS,
+  isDocId,
   itemUrl,
   KINDS,
   type Kind,
@@ -27,34 +29,50 @@ import { latestReopenRead, type ReopenStatus } from "../lib/reopen";
 import { requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate, utcDateTime } from "../lib/time";
+import { viewerOf } from "../lib/viewer";
 import { BanCard, relevantBan } from "../views/BanCard";
+import { docLink, emailLink, heroPage, page, versionLine } from "../views/Layout";
 import {
-  agreeLink,
-  docLink,
-  emailLink,
-  page,
-  titledPage,
-  versionLine,
-  withDots,
-} from "../views/Layout";
+  Actions,
+  ButtonLink,
+  Card,
+  Contents,
+  DocText,
+  Notice,
+  type Section,
+  Sections,
+} from "../views/Parts";
 import { ReopenLine } from "../views/ReopenLine";
 
 export const pages = new Hono<SignedIn>();
 
+const privacyLink = <a href={PATHS.privacy}>{copy.rules.privacyLink}</a>;
+
 // Public and cookie-free.
-pages.get("/", (c) =>
-  c.html(
-    page(
-      copy.home.title,
+pages.get("/", (c) => {
+  const t = copy.home;
+  return c.html(
+    heroPage(
+      t.title,
       <>
-        <h1>{copy.home.headline}</h1>
-        <p>
-          <a href={PATHS.join}>{copy.home.start}</a>
-        </p>
+        <ButtonLink href={PATHS.join} primary>
+          {t.start}
+        </ButtonLink>
+        <ButtonLink href={PATHS.rules}>{t.rules}</ButtonLink>
+      </>,
+      { heading: t.headline, eyebrow: copy.site, lead: t.lead },
+      <>
+        <h2>{t.stepsTitle}</h2>
+        <ol>
+          {Object.values(t.steps).map((step) => (
+            <li>{step}</li>
+          ))}
+        </ol>
+        <p>{fillParts(t.keep, { privacy: privacyLink })}</p>
       </>,
     ),
-  ),
-);
+  );
+});
 
 /**
  * The public pages about the rules (plan 3.21). They read no cookie and set none, so
@@ -81,73 +99,121 @@ pages.get(PATHS.rules, async (c) => {
     `SELECT ${settingSql(SETTINGS.resignDays)} AS resign, ${settingSql(SETTINGS.graceDays)} AS grace`,
   ).first<{ resign: string; grace: string }>();
   const t = copy.rules;
+  const sections: Section[] = [
+    {
+      id: "who",
+      title: t.whoTitle,
+      body: (
+        <>
+          <p>{t.who}</p>
+          <ul>
+            {REQUIRED_DOCS.map((doc) => (
+              <li>{docLink(doc)}</li>
+            ))}
+          </ul>
+        </>
+      ),
+    },
+    {
+      id: "changes",
+      title: t.changeTitle,
+      body: <p>{fillParts(t.change, { resign: days?.resign, grace: days?.grace })}</p>,
+    },
+    {
+      id: "repositories",
+      title: t.reposTitle,
+      body: <p>{fillParts(t.repos, { projects: <a href={PATHS.projects}>{t.reposLink}</a> })}</p>,
+    },
+    {
+      id: "closing",
+      title: t.closingTitle,
+      body: (
+        <>
+          <p>{t.closing}</p>
+          <p>{t.comments}</p>
+        </>
+      ),
+    },
+    {
+      id: "bots",
+      title: t.botsTitle,
+      body: (
+        <>
+          <p>{t.bots}</p>
+          <ul>
+            {BOTS.default.map((b) => (
+              <li>{b.login}</li>
+            ))}
+          </ul>
+          {Object.entries(BOTS.perRepo).map(([repo, bots]) => (
+            <p>
+              {fillParts(t.botsRepo, { repo })} {bots.map((b) => b.login).join(", ")}
+            </p>
+          ))}
+          <p>{t.otherBots}</p>
+        </>
+      ),
+    },
+    {
+      id: "breaking",
+      title: t.brokenTitle,
+      body: (
+        <>
+          <p>
+            {fillParts(t.broken, {
+              email: emailLink,
+              coc: <a href={COC_ENFORCEMENT}>{copy.docNames.coc}</a>,
+            })}
+          </p>
+          <p>{t.starts}</p>
+          <ul>
+            {(Object.keys(CLAUSE_STARTS) as Clause[]).map((clause) => (
+              <li>
+                {fillParts(t.clause, {
+                  rule: t.clauses[clause],
+                  date: utcDate(CLAUSE_STARTS[clause]),
+                })}
+              </li>
+            ))}
+          </ul>
+          <p>
+            {fillParts(t.appeal, {
+              days: KEPT.banAppealDays,
+              email: emailLink,
+              appeals: <a href={COC_APPEALS}>{t.appealsLink}</a>,
+            })}
+          </p>
+          <p>{t.bans}</p>
+        </>
+      ),
+    },
+    { id: "keep", title: t.keepTitle, body: <p>{fillParts(t.keep, { privacy: privacyLink })}</p> },
+  ];
   return c.html(
-    titledPage(
+    page(
       t.title,
       <>
-        <h2>{t.whoTitle}</h2>
-        <p>{t.who}</p>
-        <ul>
-          {REQUIRED_DOCS.map((doc) => (
-            <li>{docLink(doc)}</li>
-          ))}
-        </ul>
-        <h2>{t.changeTitle}</h2>
-        <p>{fillParts(t.change, { resign: days?.resign, grace: days?.grace })}</p>
-        <h2>{t.reposTitle}</h2>
-        <p>{fillParts(t.repos, { projects: <a href={PATHS.projects}>{t.reposLink}</a> })}</p>
-        <h2>{t.closingTitle}</h2>
-        <p>{t.closing}</p>
-        <p>{t.comments}</p>
-        <h2>{t.botsTitle}</h2>
-        <p>{t.bots}</p>
-        <ul>
-          {BOTS.default.map((b) => (
-            <li>{b.login}</li>
-          ))}
-        </ul>
-        {Object.entries(BOTS.perRepo).map(([repo, bots]) => (
-          <p>
-            {fillParts(t.botsRepo, { repo })} {bots.map((b) => b.login).join(", ")}
-          </p>
-        ))}
-        <p>{t.otherBots}</p>
-        <h2>{t.brokenTitle}</h2>
-        <p>
-          {fillParts(t.broken, {
-            email: emailLink,
-            coc: <a href={COC_ENFORCEMENT}>{copy.docNames.coc}</a>,
-          })}
-        </p>
-        <p>{t.starts}</p>
-        <ul>
-          {(Object.keys(CLAUSE_STARTS) as Clause[]).map((clause) => (
-            <li>
-              {fillParts(t.clause, {
-                rule: t.clauses[clause],
-                date: utcDate(CLAUSE_STARTS[clause]),
-              })}
-            </li>
-          ))}
-        </ul>
-        <p>
-          {fillParts(t.appeal, {
-            days: KEPT.banAppealDays,
-            email: emailLink,
-            appeals: <a href={COC_APPEALS}>{t.appealsLink}</a>,
-          })}
-        </p>
-        <p>{t.bans}</p>
-        <h2>{t.keepTitle}</h2>
-        <p>{fillParts(t.keep, { privacy: <a href={PATHS.privacy}>{t.privacyLink}</a> })}</p>
+        <Contents title={copy.contents} sections={sections} />
+        <Sections sections={sections} />
+        <Card>
+          <h2>{t.readyTitle}</h2>
+          <Actions>
+            <ButtonLink href={PATHS.join} primary>
+              {t.ready}
+            </ButtonLink>
+          </Actions>
+        </Card>
       </>,
+      { at: "rules" },
     ),
   );
 });
 
 pages.get(PATHS.contact, (c) => {
   return c.html(
-    titledPage(copy.contact.title, <p>{fillParts(copy.contact.text, { email: emailLink })}</p>),
+    page(copy.contact.title, <p>{fillParts(copy.contact.text, { email: emailLink })}</p>, {
+      at: "contact",
+    }),
   );
 });
 
@@ -159,46 +225,51 @@ async function readProjects(db: D1Database): Promise<ListedProject[]> {
   return (await listedProjects(db).all<ListedProject>()).results;
 }
 
-/**
- * A listed repo's links: the repo, then its contributing guide when pycal.org lists one,
- * opening in a new tab (plan 3.26, 3.1). /projects and /thanks share them.
- */
-function projectLinks(p: ListedProject) {
-  return [
-    <a href={repoUrl(p.full_name)}>{p.full_name}</a>,
-    ...(p.guide_url === null
-      ? []
-      : [
-          <a href={p.guide_url} target="_blank" rel="noopener">
-            {copy.projectsPage.guide}
-          </a>,
-        ]),
-  ];
+/** A listed repo, linked to it on GitHub. */
+function repoLink(p: ListedProject) {
+  return <a href={repoUrl(p.full_name)}>{p.full_name}</a>;
+}
+
+/** Its contributing guide when pycal.org lists one, opening in a new tab (plan 3.26, 3.1). */
+function guideLine(p: ListedProject) {
+  if (p.guide_url === null) return null;
+  return (
+    <p>
+      <a href={p.guide_url} target="_blank" rel="noopener">
+        {copy.projectsPage.guide}
+      </a>
+    </p>
+  );
 }
 
 pages.get(PATHS.projects, async (c) => {
   const t = copy.projectsPage;
   const projects = await readProjects(c.env.DB);
   return c.html(
-    titledPage(
+    page(
       t.title,
-      projects.map((p) => {
-        const modes = JSON.parse(p.modes ?? "{}") as Partial<Record<Kind, Mode>>;
-        return (
-          <section>
-            <h2>{withDots(projectLinks(p))}</h2>
-            <p>{p.outside ? t.outside : t.ours}</p>
-            {p.reopen_on_join === 1 && <p>{t.reopens}</p>}
-            <ul>
-              {KINDS.map((kind) => (
-                <li>
-                  {copy.kinds[kind]}: {copy.modes[modes[kind] ?? "off"]}
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      }),
+      <div class="repos">
+        {projects.map((p) => {
+          const modes = JSON.parse(p.modes ?? "{}") as Partial<Record<Kind, Mode>>;
+          return (
+            <section class="card">
+              <h2>{repoLink(p)}</h2>
+              {guideLine(p)}
+              <p>{p.outside ? t.outside : t.ours}</p>
+              {p.reopen_on_join === 1 && <p>{t.reopens}</p>}
+              <dl>
+                {KINDS.map((kind) => (
+                  <>
+                    <dt>{copy.kinds[kind]}</dt>
+                    <dd>{copy.modes[modes[kind] ?? "off"]}</dd>
+                  </>
+                ))}
+              </dl>
+            </section>
+          );
+        })}
+      </div>,
+      { at: "projects", wide: true },
     ),
   );
 });
@@ -211,12 +282,11 @@ async function thanksPage(
   const t = copy.thanks;
   const projects = await readProjects(db);
   const repo = from === null ? undefined : projects.find((p) => p.repo_id === from.repo);
-  return titledPage(
+  return page(
     t.title,
     <>
-      <p>{t.text}</p>
       {from !== null && repo !== undefined && repo.reopen_on_join === 1 && (
-        <p>
+        <Notice>
           {fillParts(t.reopen, {
             item: (
               <a href={itemUrl(repo.full_name, from.kind, from.number)}>
@@ -229,22 +299,29 @@ async function thanksPage(
             ),
             status: <a href={PATHS.status}>{copy.status.title}</a>,
           })}
-        </p>
+        </Notice>
       )}
+      <Actions>
+        <ButtonLink href={PATHS.status} primary>
+          {t.next}
+        </ButtonLink>
+      </Actions>
       {projects.length > 0 && (
         <>
+          <h2>{t.guidesTitle}</h2>
           <p>{t.guides}</p>
-          <ul>
+          <div class="repos">
             {projects.map((p) => (
-              <li>{withDots(projectLinks(p))}</li>
+              <section class="card">
+                <h3>{repoLink(p)}</h3>
+                {guideLine(p)}
+              </section>
             ))}
-          </ul>
+          </div>
         </>
       )}
-      <p>
-        <a href={PATHS.status}>{copy.status.title}</a>
-      </p>
     </>,
+    { lead: t.text },
   );
 }
 
@@ -267,25 +344,33 @@ pages.get(
   },
 );
 
-/** The card for where a person stands (plan 3.20, 3.5). */
+/** The card for where a person stands, with the button that changes it (plan 3.20, 3.5). */
 function standingCard({ timing, versions }: Standing) {
+  const t = copy.status;
+  const agree = (
+    <Actions>
+      <ButtonLink href={PATHS.join} primary>
+        {t.agreeLink}
+      </ButtonLink>
+    </Actions>
+  );
   switch (timing?.derived) {
     case "active":
-      return <p>{copy.status.agreed}</p>;
+      return (
+        <Card tag={t.tags.agreed}>
+          <p>{t.agreed}</p>
+        </Card>
+      );
     case "resign_required":
     case "grace": {
       const [text, date] =
-        timing.derived === "grace"
-          ? [copy.status.grace, timing.lapse_at]
-          : [copy.status.resign, timing.deadline];
+        timing.derived === "grace" ? [t.grace, timing.lapse_at] : [t.resign, timing.deadline];
       // The current versions, which /join signs, of the documents to agree to again.
       const due = new Set(dueDocs(timing).map((d) => d.doc));
       return (
-        <>
-          <p>
-            {fillParts(text, { date: utcDateTime(date) })} {agreeLink}
-          </p>
-          <ul>
+        <Card tag={fillParts(t.tags.renew, { date: utcDate(date) })}>
+          <p>{fillParts(text, { date: utcDateTime(date) })}</p>
+          <ul class="links">
             {(versions ?? [])
               .filter((v) => due.has(v.doc_id))
               .map((v) => (
@@ -293,7 +378,7 @@ function standingCard({ timing, versions }: Standing) {
                   {docLink(
                     v.doc_id,
                     v.version,
-                    fillParts(copy.status.newVersion, {
+                    fillParts(t.newVersion, {
                       doc: copy.docNames[v.doc_id],
                       version: v.version,
                     }),
@@ -301,26 +386,30 @@ function standingCard({ timing, versions }: Standing) {
                 </li>
               ))}
           </ul>
-        </>
+          {agree}
+        </Card>
       );
     }
     case undefined:
       return (
-        <p>
-          {copy.status.notAgreed} {agreeLink}
-        </p>
+        <Card tag={t.tags.none}>
+          <p>{t.notAgreed}</p>
+          {agree}
+        </Card>
       );
     case "left":
       return (
-        <p>
-          {fillParts(copy.status.left, { date: utcDateTime(timing.state_since ?? "") })} {agreeLink}
-        </p>
+        <Card tag={t.tags.none}>
+          <p>{fillParts(t.left, { date: utcDateTime(timing.state_since ?? "") })}</p>
+          {agree}
+        </Card>
       );
     default:
       return (
-        <p>
-          {copy.status.lapsed} {agreeLink}
-        </p>
+        <Card tag={t.tags.none}>
+          <p>{t.lapsed}</p>
+          {agree}
+        </Card>
       );
   }
 }
@@ -331,7 +420,7 @@ function reopenLine(op: ReopenStatus | undefined) {
   const a = JSON.parse(op.payload) as { kind?: string; number?: number; full_name?: string };
   const skipped = op.last_error?.startsWith(SKIPPED) ? op.last_error.slice(SKIPPED.length) : null;
   return (
-    <p>
+    <Notice>
       <ReopenLine
         op={{
           repo: op.full_name ?? a.full_name ?? "",
@@ -341,7 +430,7 @@ function reopenLine(op: ReopenStatus | undefined) {
           skipped,
         }}
       />
-    </p>
+    </Notice>
   );
 }
 
@@ -358,16 +447,16 @@ pages.get(PATHS.status, requireSession, async (c) => {
   const t = copy.status;
   const ban = relevantBan(s.bans, now);
   return c.html(
-    titledPage(
-      copy.status.title,
+    page(
+      t.title,
       <>
         {ban === undefined || banState(ban, now) !== "active" ? standingCard(s) : null}
         {ban !== undefined && <BanCard ban={ban} now={now} />}
         {reopenLine(reopen)}
         {s.signed.length > 0 && (
           <>
-            <h2>{copy.status.signedTitle}</h2>
-            <ul>
+            <h2>{t.signedTitle}</h2>
+            <ul class="links">
               {s.signed.map((v) => (
                 <li>
                   {docLink(
@@ -388,18 +477,12 @@ pages.get(PATHS.status, requireSession, async (c) => {
           <a href={PATHS.projects}>{t.guides}</a>
         </p>
         <h2>{t.dataTitle}</h2>
-        <p>
-          <a href={PATHS.data}>{t.seeData}</a>
-        </p>
-        {hasAgreed(s) && (
-          <p>
-            <a href={PATHS.withdraw}>{t.withdraw}</a>
-          </p>
-        )}
-        <form method="post" action={PATHS.logout}>
-          <button type="submit">{t.signOut}</button>
-        </form>
+        <Actions>
+          <ButtonLink href={PATHS.data}>{t.seeData}</ButtonLink>
+          {hasAgreed(s) && <ButtonLink href={PATHS.withdraw}>{t.withdraw}</ButtonLink>}
+        </Actions>
       </>,
+      { viewer: viewerOf(c), at: "status" },
     ),
   );
 });
@@ -413,13 +496,18 @@ async function agreement(c: Context<SignedIn>) {
   const v = await versionPage(c.env.DB, doc, version === undefined ? undefined : Number(version));
   if (v === null) return c.notFound();
   return c.html(
-    titledPage(
+    page(
       copy.docNames[doc],
       <>
-        {isRetired(doc) && <p role="note">{copy.data.retiredBanner}</p>}
-        <p>{versionLine(v)}</p>
-        <div dangerouslySetInnerHTML={{ __html: v.html }} />
+        {isRetired(doc) && <Notice role="note">{copy.data.retiredBanner}</Notice>}
+        <DocText html={v.html} />
+        {isDocId(doc) && (
+          <p>
+            <a href={DOCS[doc].link}>{copy.agreement.current}</a>
+          </p>
+        )}
       </>,
+      { eyebrow: copy.agreement.eyebrow, lead: versionLine(v) },
     ),
   );
 }

@@ -181,14 +181,15 @@ describe("public pages about the rules", () => {
       env.DB.prepare("UPDATE gate_repos SET status = 'removed' WHERE repo_id = ?").bind(gone.id),
     ]);
     const body = await getText(PATHS.projects);
-    const heads = [...body.matchAll(/<h2>(.*?)<\/h2>/g)].map((m) => m[1]);
+    const heads = [...body.matchAll(/<section class="card"><h2>(.*?)<\/h2>/g)].map((m) => m[1]);
     expect(heads).toEqual([
       `<a href="${repoUrl(OTHER_REPO.full_name)}">${OTHER_REPO.full_name}</a>`,
-      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a> · ${guideLink}`,
+      `<a href="${repoUrl(REPO.full_name)}">${REPO.full_name}</a>`,
     ]);
+    expect(body.split(guideLink)).toHaveLength(2);
     expect(body).toContain(`<p>${copy.projectsPage.ours}</p>`);
     const kinds = KINDS.map((k) => copy.kinds[k]).join("|");
-    const labels = [...body.matchAll(new RegExp(`<li>(?:${kinds}): (.*?)</li>`, "g"))].map(
+    const labels = [...body.matchAll(new RegExp(`<dt>(?:${kinds})</dt><dd>(.*?)</dd>`, "g"))].map(
       (m) => m[1],
     );
     expect(labels).toHaveLength(2 * KINDS.length);
@@ -244,7 +245,7 @@ describe("public pages about the rules", () => {
       await publishVersion("coc");
       const body = await getText(path);
       const footer = body.match(/<footer>[\s\S]*<\/footer>/)?.[0] ?? "";
-      const pages = [PATHS.rules, PATHS.projects, PATHS.contact, PATHS.privacy];
+      const pages = [PATHS.rules, PATHS.projects, PATHS.contact, PRIVACY_POLICY];
       for (const href of [...pages, `mailto:${CONTACT_EMAIL}`]) {
         expect(footer).toContain(`href="${href}"`);
       }

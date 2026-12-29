@@ -18,7 +18,7 @@ routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 # the build's own writes would otherwise start it again.
 [build]
 command = "node scripts/build.mjs"
-watch_dir = ["content", "scripts"]
+watch_dir = ["content", "scripts", "public"]
 
 # Served before the Worker runs, so static files never cost a D1 or GitHub call.
 [assets]
