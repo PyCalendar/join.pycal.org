@@ -1,58 +1,41 @@
 # join.pycal.org
 
-Contributor agreements for the [Python Calendaring Ecosystem](https://pycal.org/).
+Where people agree to the PyCalendar rules before they contribute.
 
-People sign in with GitHub and agree to the pycal.org [Code of Conduct](https://pycal.org/code-of-conduct/) and [AI policy](https://pycal.org/ai-policy/). `/join` shows the stored text of each document with its own checkbox, and `/thanks` follows with each repo's contributing guide. New issues, pull requests and discussions in PCE repositories are open to people who have agreed. Once the gate is switched on for a repository, anyone else's will be closed with a short note pointing here. On `/status`, people can withdraw their agreement. `/status/data` shows everything kept about them in plain words, offers it as a JSON file that explains its own fields, and lets them delete it. Reading the log there counts against a daily limit per person, because each read scans the whole log. Deleting removes their GitHub account's ID number and the key their log entries are filed under, so the log stays and can still be checked, but nothing links it to them. The exception is someone who used the admin pages: for the years `KEPT.adminLinkYears` sets after their last admin action, `admin_links` keeps which GitHub account their old code belongs to, so the log can still show which admin did what, and the hourly cron deletes it when that time is up. An admin whose data was deleted before that existed can claim their old code back on `/admin/people`.
+Part of the [Python Calendaring Ecosystem](https://pycal.org).
 
-Suspensions and bans come only from the Code of Conduct process. On `/admin/bans` one admin proposes one, naming the account by login or ID number, the rule, a suspension's length or a permanent ban, the conduct date and the moderators' case reference, and it takes effect only once a second admin confirms it; nobody acts on their own case. A ban is kept under a keyed fingerprint of the GitHub ID, made with the `BAN_PEPPER` secret, so the table names nobody and deleting your data doesn't clear it. While one is in force, `/join` refuses the account, and repositories that enforce close its new items with a short note. The person sees their ban on `/status` and in their data, but not who decided or what happened, and has the Code of Conduct's appeal window. Ended bans and proposals nobody confirmed in time are deleted by the hourly cron. To move to a new pepper, set the old one as `BAN_PEPPER_PREVIOUS` and re-key each ban from the admin page. Someone who hasn't agreed ticks every document again, even ones they signed before. Admins handle data requests that come by email on `/admin/people`, where they can download someone's data as the JSON file or as a page to read.
+[![CI](https://github.com/PyCalendar/join.pycal.org/actions/workflows/ci.yml/badge.svg)](https://github.com/PyCalendar/join.pycal.org/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/License-AGPL%203.0--only-blue.svg)](LICENSE)
 
-It runs on Cloudflare Workers with a D1 database, on the free plan.
+People sign in with GitHub, read the [Code of Conduct](https://pycal.org/code-of-conduct/) and the [AI policy](https://pycal.org/ai-policy/), and tick a box for each. After that they can contribute to every PyCalendar project.
 
-## Development
+PyCal Gate, a GitHub App that's part of this site, looks at new issues, pull requests, and discussions in PyCalendar repos. Each repo chooses what it does with items from people who haven't agreed: nothing, count them, or close them with a comment that links here. [How it works](https://join.pycal.org/rules) explains the rules, and [Projects](https://join.pycal.org/projects) shows what each repo chose.
 
-You need Node.js 26 and [pre-commit](https://pre-commit.com/).
+## Change the wording
+
+Every sentence on the site is in the YAML files in [content](content/README.md). You don't need to touch any code, and you can do it all in GitHub's editor.
+
+## Run it
+
+You need the Node.js version in [.nvmrc](.nvmrc).
 
 ```sh
-npm install
-pre-commit install   # line endings, whitespace and JSON/YAML checks on every commit
-npm test             # tests run in the Workers runtime against a local D1 database
-npm run check        # lint, typecheck and tests, as CI runs them
-npx wrangler d1 migrations apply DB --local
-npm run dev          # local server with a local database
+npm ci
+npm run preview
 ```
 
-The `wrangler d1 migrations apply` line sets up the local database. Run it again after pulling a new migration.
+Open http://localhost:8788/preview for a list of every page in every state someone can see it in. The people and the data are made up, and a page updates when you save a change and reload it.
 
-`npm run preview` takes a screenshot of every page in every state, at a phone's and a desktop's width, and checks each for accessibility, valid HTML, and anything too wide for the screen. It runs the built site with a made-up database and a made-up GitHub (`scripts/preview/`), so it needs no settings and touches nothing real. Open `preview/index.html` to see the result, and add part of a page's name to look at fewer: `npm run preview -- status`. It needs Playwright's browser once: `npx playwright install --only-shell chromium`. Pull requests that change a page or its wording run it too, and keep the screenshots as an artifact. A new page or state goes in `scripts/preview/states.mjs`.
+## Documentation
 
-Every sentence the site shows lives in YAML under `content/`. `scripts/build.mjs` checks it and builds it into `src/generated/`, which git ignores, before `wrangler dev`, `wrangler deploy`, the tests and `npm run typecheck`. [content/README.md](content/README.md) explains how to change wording; `npm run check:content` checks it on its own. When the code fills in a different set of `{placeholders}` for a text, update `content/contract.json` with `npm run content:contract`.
+- [Set up a development environment](docs/setup.md)
+- [How it works inside](docs/how-it-works.md)
+- [Run the live site](docs/operations.md), for owners
 
-The site looks like pycal.org because it carries a copy of its stylesheet, fonts and icon, in `public/assets/pycal/`, taken from one pycal.org commit. Don't edit the copy: CI refuses it, and warns when pycal.org has changed since. To take a newer one, run `node scripts/sync-pycal-assets.mjs <commit>` and look at the preview. What only this site needs is in `public/assets/css/join.css`, which uses pycal.org's colours and fonts.
+## Contributing
 
-Signing in locally uses the [PyCal Sign-in](https://github.com/apps/pycal-sign-in) GitHub App, which accepts `http://localhost:8787/auth/callback`. Put its `SIGN_IN_CLIENT_ID`, a client secret as `SIGN_IN_CLIENT_SECRET`, and `PUBLIC_ORIGIN=http://localhost:8787` in a `.dev.vars` file, which git ignores.
-
-The admin pages publish new versions of the agreements. They're open to the owners of the PyCalendar org on GitHub, checked live, who have agreed to the rules and signed in recently. Anyone GitHub doesn't confirm as an owner, including people who aren't signed in, gets the same plain 404 as an unknown path, so owners sign in with `/login?next=/admin/gate`. A 404 there while signed in as an owner means GitHub didn't answer, so try again. They read the documents' sources through the PyCal Join GitHub App. Put its `JOIN_APP_CLIENT_ID`, its `JOIN_INSTALLATION_ID` and its private key as `JOIN_APP_PRIVATE_KEY` in `.dev.vars`. The Workers runtime only reads keys in `PKCS#8` form, which start with `-----BEGIN PRIVATE KEY-----`. GitHub's download is `PKCS#1` and starts with `-----BEGIN RSA PRIVATE KEY-----`, so convert it first with `openssl pkcs8 -topk8 -nocrypt -in <KEY_FILE>`.
-
-The PyCal Gate GitHub App sends new and reopened issues, pull requests and discussions from the repos it's installed on to `/webhooks/gate`. Every public PyCalendar repo in its installation is registered with the gate off for its issues, pull requests and discussions; private repos and repos outside PyCalendar aren't, and a private repo's gate stays off. Its `repository` events turn a repo off and hide it when it's made private, transferred out or deleted, show it again, still off, when it's made public, and follow renames. When repos are added, pycal.org's `/packages.json` is read for each one's contributing guide and whether it's listed at all. A repo it doesn't list sends one notice to the alert room, and `/admin/gate` shows an entry to paste into pycal.org's `_data/packages.yml`. In observe mode it counts which items come from people who haven't agreed, and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment pointing here; a maintainer who reopens one keeps it open. A repo can also reopen what it closed: with reopening turned on for it on `/admin/gate`, the comment links to `/from/{repo id}/{kind}/{number}`. There, once they've agreed, the author asks for the reopen with a button, confirming the item follows the rules, and the hourly cron reopens and unlocks it after checking that the author opened it and it's still closed. The author sees how that went on `/status`. Closes are sent right after the webhook answers, and the hourly cron retries any that failed and catches items whose webhook never arrived. Delivery ids, what the gate decided about each item, and finished closes are deleted after the times `KEPT_DAYS` in `src/lib/enforce.ts` sets. It's private, and `docs/apps/pycal-gate.json` records its settings. Its webhook must send JSON, since the site refuses form posts from other sites. The admin page `/admin/gate` sets each repo to off, observe or enforce for issues, pull requests and discussions, shows the counts, and lists closes that failed, with a button to retry. Enforce is refused until the installation has accepted write on issues, pull requests and discussions. Tests use recorded events, so you don't need the App locally. To try it anyway, put its `GATE_APP_CLIENT_ID`, its webhook secret as `GATE_WEBHOOK_SECRET` and its private key, converted the same way, as `GATE_APP_PRIVATE_KEY` in `.dev.vars`.
-
-When a new version of a document is published as material, everyone who agreed before has until its deadline to agree to it, then a grace period, and still counts as agreed until grace ends. The deadline is fixed when the version is published, from the `resign_days` setting. Grace uses the `grace_days` setting as it is now, so changing it moves every grace period. Who has agreed is always worked out from the dates when it's asked. An hourly cron, the site's only one, stores each change with its audit log entry, a few people per run, deletes expired sessions, runs the gate's retries, check and purge, runs the security checks, and sends the alerts.
-
-Admin alerts go to a private Matrix room on chat.pycal.org: an urgent ping when a close fails for good or PyCal Gate is removed or suspended on a repo, a quiet notice when a maintainer reopens a closed item or the gate is installed somewhere, and a daily summary. They carry counts and public repo and item links, never who opened an item. If the bot's token stops working, the cron stops sending, apart from one try a day, and the admin pages say so until a send works again. Alerts raised by a webhook are still tried at once. An alert still unsent after `ALERT_MAX_AGE_MS` in `src/lib/matrix.ts` is dropped, since a late alert is worth little, apart from the security checks' alerts in `KEPT_UNTIL_SENT`, which wait until the room takes them. Alerts are off while any of `MATRIX_HOMESERVER`, `MATRIX_ROOM_ID` or `MATRIX_TOKEN` is unset, so local development needs none of them.
-
-Hourly security checks compare the org's owners with `EXPECTED_OWNER_IDS`, and who can write to one watched repo, directly or through a team, with a baseline an admin accepted on `/admin/security`, taking the repos in turn so each is checked every day. The watched repos are the repos PyCal Gate registered and is installed on, plus `SITE_REPOS` in `src/config.ts` that it didn't. With more watched repos than a day has hours, some aren't checked every day, and `/admin/security` says so. Once a day they also check pending org invitations and the alert room's settings against `MATRIX_BOT_USER` and `MATRIX_EXPECTED_MEMBERS`; a day whose checks fail or don't all fit in a run tries again the next hour. A change to owners, write access or owner invitations pings the room, and going back to how it should be is only recorded; a change to the room shows on the admin pages instead. Only counts and hashes keyed by `CHECKS_HASH_KEY` are stored, never who. Changing `CHECKS_HASH_KEY` makes every repo's baseline differ, so each repo alerts until an admin accepts it again, and the owner and invitation checks alert once if they have anything stored. `/admin/security` runs every check on demand and shows who it found, to admins only. A check whose setting is unset is skipped, and the admin pages say so.
-
-The public pages `/rules` and `/projects` explain the rules and whom to write to, and show which repos close new items from people who haven't agreed. They're built from the `settings` table, the registered repos and their modes, and `src/config.ts`, so they match what the site does. The privacy policy is at https://pycal.org/privacy/, with a section on this site and PyCal Gate, and `/privacy` redirects there. Its retention periods come from `src/lib/privacy.ts`, and a test fails when the code changes one, as a reminder to update the policy.
-
-Contributions to this repository follow the same Code of Conduct and AI policy.
-
-## Deploying
-
-Every push to `main` deploys through CI once the checks pass and the deploy is approved in the `production` environment. The job applies new database migrations, deploys with `wrangler deploy`, then checks the live site. Nothing deploys from a laptop.
-
-The `production` environment holds the `CLOUDFLARE_API_TOKEN` secret and the variables `PUBLIC_ORIGIN`, `SIGN_IN_CLIENT_ID`, `JOIN_APP_CLIENT_ID`, `JOIN_INSTALLATION_ID`, `GATE_APP_CLIENT_ID`, `MATRIX_HOMESERVER` and `MATRIX_BOT_USER`, which the deploy passes to the Worker. The Worker's secrets, `SIGN_IN_CLIENT_SECRET`, `JOIN_APP_PRIVATE_KEY`, `GATE_WEBHOOK_SECRET`, `GATE_APP_PRIVATE_KEY`, `MATRIX_ROOM_ID`, `MATRIX_TOKEN`, `EXPECTED_OWNER_IDS`, `MATRIX_EXPECTED_MEMBERS` and `CHECKS_HASH_KEY`, are set once with `wrangler secret put` and survive deploys. `src/env.ts` lists which settings are variables and which are secrets.
-
-Migrations only add things, so the code already running keeps working while a deploy is under way. A migration that has to remove or rename something says why on a `-- destructive-ok: <reason>` line, and none may ever touch the audit log, the anchors or the document versions. `migrations/0001_init.sql` never changes.
+See the [contributing guide](CONTRIBUTING.md).
 
 ## License
 
-[GNU Affero General Public License v3.0 only](LICENSE).
+AGPL-3.0-only. See [LICENSE](LICENSE).

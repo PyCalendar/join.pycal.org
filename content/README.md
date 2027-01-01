@@ -1,6 +1,6 @@
 # How to change wording
 
-Every sentence people read on join.pycal.org, and everything PyCal Gate writes on GitHub, lives in the YAML files in this folder. To change wording you only edit these files: no code.
+Every sentence on join.pycal.org, and everything PyCal Gate writes on GitHub, is in the YAML files in this folder. To change wording, you only edit these files.
 
 ## Which file has which page
 
@@ -22,7 +22,7 @@ Every sentence people read on join.pycal.org, and everything PyCal Gate writes o
 | `log.yml`, `data-file.yml`              | How a person's data is explained to them. The owners approve changes.                   |
 | `admin/`                                | The admin pages and the maintainers' alerts                                             |
 | `checks.yml`                            | The wording rules below. The owners approve changes.                                    |
-| `contract.json`                         | Which `{placeholders}` each text needs. Developers change this, not you.                |
+| `contract.json`                         | Which `{placeholders}` each text needs. Leave this one to developers.                   |
 
 Each line is a key, a colon and the text:
 
@@ -51,17 +51,17 @@ Words in braces, such as `{date}` or `{item}`, are filled in by the page: a date
 ## The rules every text follows
 
 - No digits. Numbers come from settings, through placeholders.
-- Say "people who have agreed to the rules", never "members" or "membership".
+- Say "people who have agreed to the rules", never "members" or "membership". Agreeing doesn't make anyone a member of anything.
 - No em dashes. Use a full stop, comma or colon.
 - None of the words listed in `checks.yml`.
 - Button labels stay short, up to the length in `checks.yml`, so they fit on a phone.
 
 ## Checking your change
 
-Open a pull request. The CI check reads every file and, if something's wrong, marks the line with a note saying what to fix, such as:
+Open a pull request. CI reads every file and, if something's wrong, marks the line with a note on how to fix it, such as:
 
 > content/pages/status.yml, line 6: `status.resign` no longer has `{date}`. The page fills it in here, so put it back somewhere in the sentence.
 
-To see your change, open the pull request's **Checks** tab, choose **Preview**, and download the `preview` artifact at the bottom. Unzip it and open `index.html`: it shows every page at a phone's and a desktop's width.
+To see the pages, open the pull request's **Checks** tab, choose **Preview**, and download the `preview` file at the bottom. Unzip it and open `index.html`. It shows every page on a phone and on a desktop.
 
-To check on your own computer first, run `npm run check:content`. It takes a second and needs nothing else running.
+To see them while you write, run `npm run preview` on your computer and open http://localhost:8788/preview. Save a file, reload the page, and your change is there. [Set up a development environment](../docs/setup.md) has the one step you need before that.
