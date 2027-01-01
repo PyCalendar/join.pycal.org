@@ -43,6 +43,7 @@ data:
   noLog: Nothing yet.
   logLimited: You've opened this page many times today, so we're hiding the log until tomorrow. It's still in the download.
   adminTitle: What you did as an admin
+  adminShow: Show the newest entries ({count})
   adminIntro: These entries are about what you did on the admin pages.
   adminMore: The download has {count} earlier entries.
   # The last part of the page.

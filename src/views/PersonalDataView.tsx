@@ -226,21 +226,30 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
         ) : (
           <LogTable name={t.logTitle} rows={about} ctx={ctx} />
         )}
-        {asAdmin.length > 0 && (
+      </>
+    ),
+  });
+  if (asAdmin.length > 0) {
+    const shown = asAdmin.slice(0, ADMIN_SHOWN);
+    sections.push({
+      id: "admin-log",
+      title: t.adminTitle,
+      body: (
+        <>
+          <p>
+            {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
+          </p>
           <details>
-            <summary>{t.adminTitle}</summary>
-            <p>
-              {t.adminIntro} {fillParts(t.adminKept, { years: KEPT.adminLinkYears })}
-            </p>
-            <LogTable name={t.adminTitle} rows={asAdmin.slice(0, ADMIN_SHOWN)} ctx={ctx} />
+            <summary>{fillParts(t.adminShow, { count: shown.length })}</summary>
+            <LogTable name={t.adminTitle} rows={shown} ctx={ctx} />
             {asAdmin.length > ADMIN_SHOWN && (
               <p>{fillParts(t.adminMore, { count: asAdmin.length - ADMIN_SHOWN })}</p>
             )}
           </details>
-        )}
-      </>
-    ),
-  });
+        </>
+      ),
+    });
+  }
   // A ban belongs right after where the person stands.
   const stands = sections.findIndex((s) => s.id === "agreement") + 1;
   return (

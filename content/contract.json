@@ -177,6 +177,7 @@
   "data.adminIntro": [],
   "data.adminKept": ["years"],
   "data.adminMore": ["count"],
+  "data.adminShow": ["count"],
   "data.adminTitle": [],
   "data.agreementTitle": [],
   "data.cancelReasons.agreed": [],

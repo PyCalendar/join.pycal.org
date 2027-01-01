@@ -126,7 +126,9 @@ describe("/status/data", () => {
     const body = await getText(PATHS.data, cookie);
     const folded = body.slice(body.indexOf("<details>"), body.indexOf("</details>"));
     expect(folded.split(escaped(copy.log.matrixTest))).toHaveLength(ADMIN_SHOWN + 1);
+    expect(folded).toContain(escaped(fillText(copy.data.adminShow, { count: ADMIN_SHOWN })));
     expect(folded).toContain(escaped(fillText(copy.data.adminMore, { count: 1 })));
+    expect(body).toContain('id="admin-log"');
   });
 
   it("names a retired document, says it's retired, and its version still opens", async () => {
