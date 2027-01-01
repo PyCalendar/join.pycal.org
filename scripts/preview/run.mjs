@@ -6,36 +6,30 @@
 //   npm run screenshots -- status   only the states whose name contains "status"
 //
 // Open preview/index.html for the result. Any problem makes the run fail.
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { extname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { HtmlValidate } from "html-validate";
 import { chromium } from "playwright";
-import { ORIGIN, seed, signIn, startSite } from "./site.mjs";
-import { EMPTY_STATES, GROUPS, STATES } from "./states.mjs";
+import {
+  answer,
+  asset,
+  BUILD_DIR,
+  contents,
+  escapeHtml,
+  grouped,
+  previewPage,
+  ROOT,
+} from "./pages.mjs";
+import { ORIGIN, seed, startSite } from "./site.mjs";
+import { EMPTY_STATES, STATES } from "./states.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = join(ROOT, "preview");
 const WIDTHS = [320, 1280];
 const HEIGHT = 800;
 // Each open page takes a few hundred MB, which a laptop may not have to spare.
 const PAGES_AT_ONCE = process.env.CI ? 4 : 1;
 const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
-const TYPES = {
-  ".css": "text/css",
-  ".woff2": "font/woff2",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-};
-
 const html = new HtmlValidate({
   extends: ["html-validate:recommended"],
   rules: {
@@ -52,22 +46,6 @@ const html = new HtmlValidate({
   },
 });
 
-/** The site's answer for a state, asked the way a browser would. */
-async function answer(site, state) {
-  const headers = { origin: ORIGIN };
-  if (state.who !== undefined) headers.cookie = await signIn(site.db, state.who);
-  const ask = (init) =>
-    site.mf.dispatchFetch(`${ORIGIN}${state.path}`, { redirect: "manual", headers, ...init });
-  let res;
-  if (state.form === undefined) res = await ask();
-  else {
-    const fields =
-      typeof state.form === "function" ? state.form(await (await ask()).text()) : state.form;
-    res = await ask({ method: "POST", body: new URLSearchParams(fields) });
-  }
-  return { status: res.status, headers: Object.fromEntries(res.headers), body: await res.text() };
-}
-
 /** Serves a page from `page`'s answer and assets from public/, and nothing else. */
 function serve(context, res, path, problems) {
   return context.route("**/*", (route) => {
@@ -77,13 +55,12 @@ function serve(context, res, path, problems) {
       return route.abort();
     }
     if (`${url.pathname}${url.search}` === path) return route.fulfill(res);
-    const file = join(ROOT, "public", url.pathname);
-    if (!url.pathname.startsWith("/assets/") || !existsSync(file)) {
+    const file = asset(url.pathname);
+    if (file === null) {
       problems.push(`asks for ${url.pathname}, which isn't there`);
       return route.fulfill({ status: 404, body: "" });
     }
-    const contentType = TYPES[extname(file)] ?? "application/octet-stream";
-    return route.fulfill({ status: 200, contentType, body: readFileSync(file) });
+    return route.fulfill({ status: 200, ...file });
   });
 }
 
@@ -141,9 +118,6 @@ async function lookAll(browser, site, states) {
   return states.map((s) => results.find((r) => r.state === s));
 }
 
-const escapeHtml = (text) =>
-  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll('"', "&quot;");
-
 /** One state in the gallery: what it shows, any problems, and its screenshots. */
 function card({ state, problems }) {
   const shots = WIDTHS.map((w) => {
@@ -160,23 +134,19 @@ function card({ state, problems }) {
 
 /** One page with every screenshot, to open in a browser. */
 function gallery(results) {
-  const groups = GROUPS.map(([title, starts], i) => ({
-    title,
-    id: `group-${i}`,
-    items: results.filter((r) => starts.test(r.state.name)),
-  })).filter((g) => g.items.length > 0);
-  const contents = groups
-    .map((g) => {
-      const links = g.items.map(
-        ({ state }) => `<li><a href="#${state.name}">${escapeHtml(state.shows)}</a></li>`,
-      );
-      return `<li><a href="#${g.id}">${g.title}</a><ul>${links.join("")}</ul></li>`;
-    })
-    .join("");
+  const groups = grouped(results, (r) => r.state.name);
+  const list = contents(
+    groups,
+    (r) => r.state,
+    (state) => `#${state.name}`,
+  );
   const body = groups
     .map((g) => `<h2 id="${g.id}">${g.title}</h2>${g.items.map(card).join("")}`)
     .join("");
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Page previews</title><style>body{font:16px/1.5 system-ui;margin:2rem;background:#eee}nav ul{columns:3 18rem;list-style:none;padding:0}nav li{break-inside:avoid}nav li ul{columns:1;margin-bottom:1rem;padding-left:1rem}h2{border-top:3px solid #333;padding-top:1rem}section{margin-bottom:3rem}div{display:flex;gap:1rem;align-items:flex-start}figure{margin:0;min-width:0}img{max-width:100%;max-height:900px;border:1px solid #999;background:#fff}summary,details li{color:#a00}</style><h1>Page previews</h1><p>Every page of join.pycal.org, with made-up people and data. Select a picture to see it full size.</p><nav><ul>${contents}</ul></nav>${body}</html>`;
+  return previewPage(
+    `<p>Every page of join.pycal.org, with made-up people and data. Select a picture to see it full size.</p>${list}${body}`,
+    "h2{border-top:3px solid #333;padding-top:1rem}section{margin-bottom:3rem}div{display:flex;gap:1rem;align-items:flex-start}figure{margin:0;min-width:0}img{max-width:100%;max-height:900px;border:1px solid #999;background:#fff}summary,details li{color:#a00}",
+  );
 }
 
 /** The result as Markdown, for the job's summary page. */
@@ -192,10 +162,7 @@ const only = process.argv[2] ?? "";
 const chosen = (states) => states.filter((s) => s.name.includes(only));
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
-const [site, browser] = await Promise.all([
-  startSite(ROOT, join(ROOT, "dist", "preview")),
-  chromium.launch(),
-]);
+const [site, browser] = await Promise.all([startSite(ROOT, BUILD_DIR), chromium.launch()]);
 let results;
 try {
   const empty = await lookAll(browser, site, chosen(EMPTY_STATES));

@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "test": "vitest run",
-    "preview": "node scripts/preview/run.mjs",
+    "preview": "node scripts/preview/serve.mjs",
+    "screenshots": "node scripts/preview/run.mjs",
     "typecheck": "node scripts/build.mjs && tsc --noEmit",
     "build:content": "node scripts/build.mjs",
     "check:content": "node scripts/build.mjs --check",
