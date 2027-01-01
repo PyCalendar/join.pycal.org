@@ -1,4 +1,4 @@
-// Every page, in each state someone can see it in (plan 3.33, D). `who` signs that person
+// Every page, in each state someone can see it in. `who` signs that person
 // in; `form` posts instead of reading, with its fields or a function of the page the form
 // is on. `status` is what the page should answer with, and `shows` says in plain words
 // what someone looking at the screenshots sees.

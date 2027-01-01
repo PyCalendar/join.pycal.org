@@ -71,7 +71,7 @@ export function page(title: string, body: Child | null, options: PageOptions = {
   });
 }
 
-/** What every path without a page answers, admin pages included (plan 3.26, 2). */
+/** What every path without a page answers, admin pages included. */
 export function notFoundPage() {
   const t = copy.errors;
   return page(t.notFoundTitle, null, {
@@ -136,8 +136,8 @@ export function adminPage(at: NonNullable<PageOptions["at"]>): PageOptions {
 }
 
 /**
- * At the top of an admin section's page: why alerts aren't reaching the room (plan 3.23
- * c), which security checks aren't set up, and how the alert room drifted (plan 3.25).
+ * At the top of an admin section's page: why alerts aren't reaching the room, which security
+ * checks aren't set up, and how the alert room drifted.
  */
 export function AdminBanners({
   alerts,

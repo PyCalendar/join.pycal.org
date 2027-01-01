@@ -1,7 +1,7 @@
 # The rules a suspension or ban can be under, and its kinds.
 # How to change wording: content/README.md
 
-# The rules a suspension or ban can be under, as admins and the person see them (plan 3.31, 2.3).
+# The rules a suspension or ban can be under, as admins and the person see them.
 banClauses:
   coc.restricted.1-harassment: harassment
   coc.restricted.2-character-attacks: character attacks

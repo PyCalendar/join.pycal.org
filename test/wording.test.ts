@@ -41,8 +41,8 @@ describe("wording", () => {
   });
 
   it("names the retired contributor terms only where they're listed and named", () => {
-    // Plan 3.29, 2.8: RETIRED_DOCS in config.ts, and their name in the wording, which the
-    // build turns into the copy and the list of where each text lives (plan 3.33, C.2).
+    // RETIRED_DOCS in config.ts, and their name in the wording, which the
+    // build turns into the copy and the list of where each text lives.
     const files = import.meta.glob<string>("../src/**/*", {
       query: "?raw",
       import: "default",

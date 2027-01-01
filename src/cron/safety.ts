@@ -22,19 +22,19 @@ import { GitHubError } from "../lib/github";
 import { type Clock, gateToken, itemScope } from "../lib/github-app";
 import { DAY_MS, MINUTE_MS, utcDay } from "../lib/time";
 
-/** The newest open items the pass reads per repo and kind (plan 3.22, 2.7). */
+/** The newest open items the pass reads per repo and kind. */
 const NODES_PER_KIND = 10;
 /** Live permission checks per run; items past them wait for the next run. */
 export const LIVE_CHECKS = 5;
 /**
- * The pass's share of the cron's D1 statements, reads included (plan 3.22 addendum A,
- * 3.25, 3.3): the repos read, the audit head and four reads, then room for one close with
- * its comment, which is five statements with its audit row.
+ * The pass's share of the cron's D1 statements, reads included: the repos read, the audit head
+ * and four reads, then room for one close with its comment, which is five statements with its
+ * audit row.
  */
 export const SAFETY_STATEMENTS = 11;
 /**
- * Items younger than this are left to their webhook, which arrives within seconds
- * (F31, F61), so the pass and the webhook never judge one item at once.
+ * Items younger than this are left to their webhook, which arrives within seconds, so the pass
+ * and the webhook never judge one item at once.
  */
 export const WEBHOOK_GRACE_MS = 10 * MINUTE_MS;
 
@@ -68,7 +68,7 @@ type RepoNodes = Partial<Record<Kind, { nodes: Node[] }>> | null;
 
 /**
  * One query for the newest open items of every repo and kind in `enforced`, one alias
- * per repo, built with its variables so every declared variable is used (F99).
+ * per repo, built with its variables so every declared variable is used.
  */
 function safetyQuery(enforced: Enforced[]) {
   const repos = [...new Set(enforced.map((e) => e.full_name))];
@@ -134,11 +134,12 @@ async function newestItems(env: Env, enforced: Enforced[], now: string, clock: C
 }
 
 /**
- * The hourly safety pass (plan 3.22, 2.7): closes new items a missed webhook left open.
+ * The hourly safety pass: closes new items a missed webhook left open.
  * It reads the newest open items of each enforcing repo and kind in one GraphQL request,
  * and judges only those the gate never saw, from the last SAFETY_WINDOW_DAYS but older
  * than WEBHOOK_GRACE_MS, through steps 2 to 4, asking GitHub about at most LIVE_CHECKS
- * authors. A close is queued due now, so the op runner sends it in the same run. Returns how many it queued.
+ * authors. A close is queued due now, so the op runner sends it in the same run. Returns how
+ * many it queued.
  */
 export async function runSafety(env: Env, clock: Clock): Promise<number> {
   const db = env.DB;
@@ -157,7 +158,7 @@ export async function runSafety(env: Env, clock: Clock): Promise<number> {
   if (items.length === 0) return 0;
   const canWriteNow = writeChecks(env, clock, LIVE_CHECKS);
   const authors = [...new Set(items.map((i) => i.author.id))];
-  // Each author's ban fingerprints, to find who a ban in force is about (plan 3.31, 2.4).
+  // Each author's ban fingerprints, to find who a ban in force is about.
   const macsOf = new Map(
     await Promise.all(authors.map(async (id) => [id, await banMacs(env, id)] as const)),
   );

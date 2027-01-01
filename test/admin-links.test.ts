@@ -1,4 +1,4 @@
-// Plan 3.30: deleting an admin's data keeps, for a while, which GitHub account used their code.
+// Deleting an admin's data keeps, for a while, which GitHub account used their code.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CLAIMS_BEFORE, PATHS } from "../src/config";
@@ -55,7 +55,7 @@ async function links() {
 describe("deleting your own data", () => {
   it("keeps nothing for someone who never used the admin pages, and tells them nothing about it", async () => {
     const { cookie } = await agree(PERSON_ID);
-    // Only admins are affected, so only they hear about kept links (owner, 2026-12-21).
+    // Only admins are affected, so only they hear about kept links.
     expect(await getText(PATHS.erase, cookie)).not.toContain("admin pages");
     expect(redirectOf(await post(PATHS.erase, CONFIRMED, cookie))).toEqual([303, PATHS.erased]);
     expect(await tablesHolding(PERSON_ID)).toEqual([]);
@@ -159,7 +159,7 @@ describe("/admin/people", () => {
     const old = await pidOf(PERSON_ID);
     const cookie = await adminCookie(ids);
     await adminAction(old, "2026-12-01T00:00:00.000Z");
-    // A deletion from before 3.30: the subject went and no link was kept.
+    // A deletion from before links were kept: the subject went and no link was kept.
     await env.DB.batch([
       env.DB.prepare(
         "DELETE FROM signatures WHERE subject_id = (SELECT id FROM subjects WHERE pid = ?)",

@@ -25,13 +25,13 @@ import {
 import { DAY_MS, shiftIso, utcDay } from "../lib/time";
 
 /**
- * Alerts sent per run, keeping the job within its share of the cron's limits (plan 3.25,
- * 3.3). Sends right after a webhook carry most alerts.
+ * Alerts sent per run, keeping the job within its share of the cron's limits. Sends right
+ * after a webhook carry most alerts.
  */
 export const ALERTS_PER_RUN = 3;
 /**
  * The UTC hour whose run queues the daily digest: the first run of a UTC day, so the
- * digest covers the whole day before (plan 3.23 a, moved from 05 by the owner).
+ * digest covers the whole day before.
  */
 export const DIGEST_HOUR = 0;
 
@@ -48,7 +48,7 @@ function coveredDay(now: string): string {
 }
 
 /**
- * Everything the digest says, in one statement (plan 3.23 b): yesterday's gate counts
+ * Everything the digest says, in one statement: yesterday's gate counts
  * and overrides per repo and kind, agreements waiting to be renewed, those that lapsed
  * in the last day, whether the cron has stored that yet or not, closes
  * that failed in the last day or still wait, and yesterday's honeypot hits.
@@ -105,7 +105,7 @@ function digestAlert(s: DigestState, now: string) {
 }
 
 /**
- * Sends the alerts that are due (plan 3.23 b and c), and at DIGEST_HOUR queues the
+ * Sends the alerts that are due, and at DIGEST_HOUR queues the
  * daily digest first, so it goes out in the same run. While alerts are broken, only the
  * digest hour's run tries, and only one. With Matrix not set up, it does nothing, so
  * alerts wait queued and no digests pile up. At most three D1 round trips: the read,

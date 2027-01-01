@@ -1,6 +1,6 @@
-// The built site, running in Node with a made-up database and a made-up GitHub (plan 3.33,
-// D). Nothing here reaches the network or a real account: Miniflare hands every request
-// the Worker makes to `outside`, and one nobody expected fails the run.
+// The built site, running in Node with a made-up database and a made-up GitHub. Nothing here
+// reaches the network or a real account: Miniflare hands every request the Worker makes to
+// `outside`, and one nobody expected fails the run.
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";

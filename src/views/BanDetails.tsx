@@ -24,8 +24,8 @@ export function banStanding(ban: BanRow) {
 }
 
 /**
- * What a person sees about a suspension or ban of their own account (plan 3.31, 2.4;
- * GDPR Art. 15): the rule, the dates, the reference and how to appeal. Never what
+ * What a person sees about a suspension or ban of their own account (GDPR
+ * Art. 15): the rule, the dates, the reference and how to appeal. Never what
  * happened, and never which admins decided.
  */
 export function BanDetails({

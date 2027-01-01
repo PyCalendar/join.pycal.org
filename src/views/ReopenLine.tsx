@@ -3,7 +3,7 @@ import { copy, fillParts, fillText } from "../copy";
 import type { ReopenSkip } from "../lib/enforce";
 import { emailLink } from "./Layout";
 
-/** One reopen the person asked for, as `/status` and `/status/data` show it (plan 3.32). */
+/** One reopen the person asked for, as `/status` and `/status/data` show it. */
 export interface Reopen {
   repo: string;
   kind: string;

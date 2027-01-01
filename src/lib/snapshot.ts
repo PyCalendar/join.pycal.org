@@ -14,7 +14,7 @@ export interface Snapshot {
   commit: string;
   /**
    * When `commit` landed, ISO 8601. Shown on the check page, not stored: a page's text
-   * comes from the live site, which may not be deployed yet (plan 3.15 B9).
+   * comes from the live site, which may not be deployed yet.
    */
   committedAt: string;
   html: string;

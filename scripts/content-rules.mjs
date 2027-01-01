@@ -1,4 +1,4 @@
-// Reads the wording in content/ and checks it (plan 3.33, C.4). Every problem names the
+// Reads the wording in content/ and checks it. Every problem names the
 // file, the line and the key, and says how to fix it in plain words, because the people
 // who change wording aren't always the people who write the code.
 import { readdirSync, readFileSync } from "node:fs";

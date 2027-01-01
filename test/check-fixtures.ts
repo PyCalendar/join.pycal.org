@@ -4,7 +4,7 @@ import { PER_PAGE } from "../src/lib/github-app";
 import { GATE_TOKEN, OTHER_REPO, REPO } from "./gate-fixtures";
 import { ADMIN_ID, JOIN_TOKEN, MATRIX, MATRIX_ENV, type Route } from "./helpers";
 
-// Placeholder ids, logins and Matrix ids, as in gate-fixtures (plan 3.25, 6).
+// Placeholder ids, logins and Matrix ids, as in gate-fixtures.
 export const OWNER = { id: ADMIN_ID, login: `user-${ADMIN_ID}` };
 export const STRANGER = { id: 9300, login: "example-stranger" };
 export const HELPER = { id: 9400, login: "example-helper" };
@@ -73,7 +73,7 @@ export function quietOrg(routes: Record<string, Route> = {}): Record<string, Rou
 }
 
 /**
- * The room as plan 3.11 wants it, created by `creator`, with `people` in it, and
+ * The room as it should be, created by `creator`, with `people` in it, and
  * `changes` replacing its events; a null change leaves that event out.
  */
 export function roomState(

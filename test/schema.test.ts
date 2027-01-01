@@ -248,7 +248,7 @@ describe("schema", () => {
     await expect(addCommented("issue").run()).rejects.toThrow(/UNIQUE/);
   });
 
-  it("keeps a ban's confirmation, case reference and key id in shape (plan 3.31)", async () => {
+  it("keeps a ban's confirmation, case reference and key id in shape", async () => {
     const insert = (
       caseRef: string,
       confirmedBy: string | null,

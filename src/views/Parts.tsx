@@ -1,10 +1,10 @@
-// The pieces pages are built from (plan 3.33, components). Their looks are in join.css.
+// The pieces pages are built from. Their looks are in join.css.
 import type { Child } from "hono/jsx";
 import { copy } from "../copy";
 
 /**
  * A button that sends its form. The page's one main thing to do is `primary`, or `danger`
- * when it can't be undone.
+ * when it takes something away.
  */
 export function Submit({
   children,

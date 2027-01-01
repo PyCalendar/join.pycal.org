@@ -37,7 +37,7 @@ import {
   Tick,
 } from "../../views/Parts";
 
-/** Suspensions and bans under the Code of Conduct (plan 3.31, 2.2). */
+/** Suspensions and bans under the Code of Conduct. */
 export const bans = new Hono<Admin>();
 
 const t = copy.bans;
@@ -302,7 +302,7 @@ function AppealPart({ ban, now }: { ban: BanRow; now: string }) {
       </>
     );
   }
-  // One appeal for each suspension or ban (owner, 2026-12-29).
+  // One appeal for each suspension or ban.
   if (ban.appeal_received_at !== null) return decidedLine || null;
   return (
     <>
@@ -571,7 +571,7 @@ function personRead(db: D1Database, githubId: number) {
 
 /**
  * Every code the admin `acting` has had: their own, and old ones kept after they deleted
- * their data. Without those, a new code would make them someone else (plan 3.30).
+ * their data. Without those, a new code would make them someone else.
  */
 function codesOf(acting: string, links: D1Result | undefined): Set<string> {
   return new Set([acting, ...rowsOf<AdminLink>(links).map((l) => l.pid)]);
@@ -710,7 +710,7 @@ bans.post(`${PATHS.bans}/confirm`, async (c) => {
                  WHERE id_mac = ? AND confirmed_at IS NULL`,
               )
               .bind(acting.pid, ts, ends, appealUntil, mac),
-            // Confirming ends the agreement, whatever it was (plan 3.31, decision 6).
+            // Confirming ends the agreement, whatever it was.
             db
               .prepare(
                 `UPDATE memberships SET state = 'removed', removed_reason = 'conduct',
@@ -836,7 +836,7 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
 });
 
 /**
- * Moves a ban to the current BAN_PEPPER (plan 3.31, 2.6). The account is checked against
+ * Moves a ban to the current BAN_PEPPER. The account is checked against
  * the old fingerprint under BAN_PEPPER_PREVIOUS. Only when the ban's own pepper is lost may
  * an admin attest to the account from the case file, and the log says it wasn't checked: a
  * ban whose fingerprint can be checked must match, or one admin could ban anyone with it.

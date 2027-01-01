@@ -18,7 +18,7 @@ import { type InstallAction, OUTCOMES, type Outcome } from "./gate";
 import { SETTINGS, settingSql, settingWrite } from "./settings";
 import { HOUR_MS, utcDate } from "./time";
 
-/** What each alert is about (plan 3.23 a, 3.25). */
+/** What each alert is about. */
 type Template =
   | "close_failed"
   | "installation_lost"
@@ -42,7 +42,7 @@ const URGENT = new Set<Template>([
   "repo_lost",
   "owners_changed",
   "write_access_changed",
-  // A second admin has to confirm it in time (plan 3.31, 2.8).
+  // A second admin has to confirm it in time.
   "ban_proposed",
 ]);
 
@@ -53,7 +53,7 @@ function isUrgent(a: Alert): boolean {
 }
 
 /**
- * The security checks' alerts (plan 3.25). The change each reports is stored when it's
+ * The security checks' alerts. The change each reports is stored when it's
  * queued, and no later run raises it again, so these are never dropped or given up on:
  * they wait in the outbox until the room takes them.
  */
@@ -63,7 +63,7 @@ export const KEPT_UNTIL_SENT: readonly Template[] = [
   "invitations_changed",
 ];
 
-/** What an urgent alert starts with, so the room is notified (F112). */
+/** What an urgent alert starts with, so the room is notified. */
 const ROOM_MENTION = "@room ";
 
 /** An alert for the outbox. `key` finds its op again after the write that queued it. */
@@ -89,7 +89,7 @@ export type DigestRow = [string, Kind, DigestOutcome, number];
 type Check = (value: unknown) => boolean;
 
 const count: Check = (v) => Number.isSafeInteger(v) && (v as number) >= 0;
-// A repo of ORG by its shape: a login has no `/` and an id is a number (plan 3.26, 4.1).
+// A repo of ORG by its shape: a login has no `/` and an id is a number.
 const orgRepo: Check = (v) => typeof v === "string" && isOrgRepo(v);
 // Repos an installation event names that the gate doesn't register: `owner/name` only.
 const anyRepo: Check = (v) => typeof v === "string" && /^[\w.-]+\/[\w.-]+$/.test(v);
@@ -114,7 +114,7 @@ const digestRow: Check = (v) =>
   count(v[3]);
 
 /**
- * What each template may carry (plan 3.23 e): counts, fixed words, and the names and
+ * What each template may carry: counts, fixed words, and the names and
  * numbers of ORG's repos and items. Never a login, a GitHub id or free text, so
  * nothing about a person reaches the room. Links are built when the message is.
  */
@@ -134,7 +134,7 @@ export const DIGEST_COUNTS = [
   "failed",
   "queued",
   "honeypot",
-  // Suspensions and bans (plan 3.31, 2.8): waiting for a second admin, appeals waiting
+  // Suspensions and bans: waiting for a second admin, appeals waiting
   // for a decision, and suspensions ending within a week.
   "ban_proposals",
   "ban_appeals",
@@ -405,8 +405,8 @@ function withMention([first, ...rest]: Block[]): Block[] {
 }
 
 /**
- * The Matrix event for an alert, as plain text and as HTML (plan 3.2 B): urgent ones
- * ping the room, starting both with "@room" (F112); the rest are quiet notices.
+ * The Matrix event for an alert, as plain text and as HTML: urgent ones
+ * ping the room, starting both with "@room"; the rest are quiet notices.
  */
 export function alertEvent(a: Alert, origin: string): Record<string, unknown> {
   const blocks = alertBlocks(a, origin);
@@ -429,7 +429,7 @@ export interface MatrixConfig {
   token: string;
 }
 
-/** Where alerts go, or null when any setting is missing and alerts are off (plan 3.23). */
+/** Where alerts go, or null when any setting is missing and alerts are off. */
 export function matrixConfig(env: Env): MatrixConfig | null {
   const { MATRIX_HOMESERVER: base, MATRIX_ROOM_ID: room, MATRIX_TOKEN: token } = env;
   return base && room && token ? { base: base.replace(/\/$/, ""), room, token } : null;
@@ -440,7 +440,7 @@ function roomUrl(config: MatrixConfig): string {
   return `${config.base}/_matrix/client/v3/rooms/${encodeURIComponent(config.room)}`;
 }
 
-/** What can drift in the alert room, in the order the pages list them (plan 3.11, 3.25). */
+/** What can drift in the alert room, in the order the pages list them. */
 const ROOM_FLAGS = ["join_rule", "history", "encryption", "power", "people"] as const;
 
 export type RoomFlag = (typeof ROOM_FLAGS)[number];
@@ -453,7 +453,7 @@ export interface RoomNow {
 }
 
 /**
- * The join rule the room keeps: nobody gets in without an invite (plan 3.11). It's also
+ * The join rule the room keeps: nobody gets in without an invite. It's also
  * the rule of a room with no join rules event, in the Matrix spec.
  */
 const INVITE_ONLY = "invite";
@@ -489,10 +489,9 @@ interface PowerLevels {
 }
 
 /**
- * How the alert room differs from plan 3.11's target, from one read-only GET of its state
- * (plan 3.25, 3.1): who can join and read the history, encryption, whether `bot` can
- * still ping the room, and whether exactly `people` are in it. Throws when the room
- * doesn't answer.
+ * How the alert room differs from how it should be, from one read-only GET of its state: who
+ * can join and read the history, encryption, whether `bot` can still ping the room, and
+ * whether exactly `people` are in it. Throws when the room doesn't answer.
  */
 export async function roomNow(
   config: MatrixConfig,
@@ -541,7 +540,7 @@ export async function roomNow(
   return { flags: ROOM_FLAGS.filter((flag) => drift[flag]), strangers, absent };
 }
 
-/** The wait before each retry of an alert, in hours; late alerts are worth little (plan 3.23 c). */
+/** The wait before each retry of an alert, in hours; late alerts are worth little. */
 export const ALERT_BACKOFF_HOURS = [1, 2, 4] as const;
 
 /**
@@ -560,8 +559,8 @@ interface AlertSent extends Sent {
 }
 
 /**
- * Sends `a` to the room (plan 3.2 B, 3.23 c). The transaction id comes from the alert's
- * key, so a retry that already went through isn't posted twice (M1, F108).
+ * Sends `a` to the room. The transaction id comes from the alert's
+ * key, so a retry that already went through isn't posted twice.
  */
 async function sendAlert(config: MatrixConfig, a: Alert, origin: string): Promise<AlertSent> {
   const url = `${roomUrl(config)}/send/m.room.message/join-${a.key}`;
@@ -642,7 +641,7 @@ export function claimedAlerts(claimed: Claimed[]): AlertOp[] {
  * Sends `ops` in turn and returns how many went through and the writes recording each.
  * A refused token stops the rest, leaving them queued, and marks alerts broken; a 429
  * stops the rest too, which come back once their lease ends. A success while
- * `wasBroken` marks alerts working again (plan 3.23 c).
+ * `wasBroken` marks alerts working again.
  */
 export async function sendEach(
   db: D1Database,
@@ -681,7 +680,7 @@ export function queueAlertsNow(db: D1Database, alerts: Alert[], ts: string): D1P
 }
 
 /**
- * Sends alerts a request just queued, after its response (plan 3.23 b). Whether alerts
+ * Sends alerts a request just queued, after its response. Whether alerts
  * were broken isn't read: a success always marks them working. Anything that fails is
  * left to the cron.
  */

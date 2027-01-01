@@ -1,4 +1,4 @@
--- Plan 3.30: after an admin's data is deleted, which GitHub account used a pid for admin
+-- After an admin's data is deleted, which GitHub account used a pid for admin
 -- actions, until keep_until. Purged daily.
 CREATE TABLE admin_links (
   pid           TEXT PRIMARY KEY,

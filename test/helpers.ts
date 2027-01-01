@@ -231,13 +231,13 @@ export const SOURCES = Object.values(
   import.meta.glob<string>("../src/**/*", { query: "?raw", import: "default", eager: true }),
 );
 
-/** Plan 3.8's D1 budget per invocation, or per cron job (plan 3.22, 2.9). */
+/** The D1 budget per invocation, or per cron job. */
 export const D1_ROUND_TRIPS = 3;
 export const D1_STATEMENTS = 50;
-/** The free plan's external subrequests per invocation (plan F15). */
+/** The free plan's external subrequests per invocation. */
 export const SUBREQUESTS = 50;
 
-/** Checks D1 work kept to plan 3.8: at most 3 round trips and 50 statements. */
+/** Checks D1 work kept to D1_ROUND_TRIPS and D1_STATEMENTS. */
 export function expectD1Budget(counts: D1Counts) {
   expect(counts.roundTrips).toBeLessThanOrEqual(D1_ROUND_TRIPS);
   expect(counts.statements).toBeLessThanOrEqual(D1_STATEMENTS);

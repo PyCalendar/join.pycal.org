@@ -33,7 +33,7 @@ app.use(
   }),
 );
 // Refuses form posts that come from another site, which is also why PyCal Gate's
-// webhook must send JSON (plan 3.19 b).
+// webhook must send JSON.
 app.use(csrf());
 
 app.route("/", pages);

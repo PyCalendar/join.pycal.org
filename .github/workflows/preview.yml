@@ -1,7 +1,7 @@
 name: Preview
 
-# Screenshots and checks of every page, for pull requests that can change how one looks
-# (plan 3.33, D). It runs the site with made-up data and needs no secret.
+# Screenshots and checks of every page, for pull requests that can change how one looks.
+# It runs the site with made-up data and needs no secret.
 on:
   pull_request:
     paths:

@@ -5,7 +5,7 @@ import { USER_AGENT } from "./github";
 
 /**
  * How long and how much pycal.org gets: it's read inside a webhook, which GitHub gives
- * 10 seconds (F150), and its package data is a few KB.
+ * 10 seconds, and its package data is a few KB.
  */
 const FETCH_TIMEOUT_MS = 3000;
 export const MAX_PACKAGES_BYTES = 256 * 1024;
@@ -32,7 +32,7 @@ function httpsUrl(value: unknown): string | null {
 
 /**
  * Every repo pycal.org's package data lists, by `owner/name` in lower case (GitHub names
- * are case-insensitive), with its https guide or null (plan 3.26, 4.2; 3.27, 2.1). Null
+ * are case-insensitive), with its https guide or null. Null
  * when the data can't be read, or names no valid repo at all, so a failure or a broken
  * deploy leaves what's stored as it is and never stops a repo from being registered.
  */
@@ -62,11 +62,11 @@ export async function packageListing(): Promise<Map<string, string | null> | nul
 
 /**
  * The badge a new entry starts with. It must match a `badge--<badge>` rule in pycal.org's
- * stylesheet (plan 3.27, 2.6; F181).
+ * stylesheet.
  */
 export const PLANNED_BADGE = { badge: "planned", badge_label: "Planned" } as const;
 
-/** An entry's fields, in the order pycal.org's existing entries use (F180). */
+/** An entry's fields, in the order pycal.org's existing entries use. */
 export const PACKAGE_FIELDS = [
   "name",
   "url",
@@ -79,7 +79,7 @@ export const PACKAGE_FIELDS = [
 ] as const;
 
 /**
- * An entry for `fullName` to paste into pycal.org's package data (plan 3.27, 2.6). Every
+ * An entry for `fullName` to paste into pycal.org's package data. Every
  * string is JSON-quoted, which YAML reads as a double-quoted string, so any repo name
  * stays a string. The guide is left empty: a repo pycal.org doesn't list has none known.
  */

@@ -23,14 +23,14 @@ import { sendAlertsNow } from "../../lib/matrix";
 
 export const gateWebhook = new Hono<{ Bindings: Env }>();
 
-/** Deliveries above this are refused unread (plan 3.8). PCE's events are about 10 KB (F85). */
+/** Deliveries above this are refused unread. PCE's events are about 10 KB. */
 export const MAX_BODY_BYTES = 1024 * 1024;
 const SIGNATURE_PREFIX = "sha256=";
 
 /**
- * PyCal Gate's events (plan 3.19 a, 3.22). Checks run cheapest first and nothing is
+ * PyCal Gate's events. Checks run cheapest first and nothing is
  * parsed before the signature holds. Only new and reopened items, installation changes
- * and repos made private or public, renamed, transferred or deleted (plan 3.26, 4.1)
+ * and repos made private or public, renamed, transferred or deleted
  * touch D1, GitHub or pycal.org; every other event is answered 204 at once. Each delivery
  * is handled once, by its GUID. A close is sent after the response, so GitHub's 10
  * second limit holds, and the cron retries it if that fails.

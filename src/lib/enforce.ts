@@ -10,7 +10,7 @@ import { ALERT_MAX_AGE_MS, KEPT_UNTIL_SENT } from "./matrix";
 import { actingSubject, pidRead } from "./subjects";
 import { DAY_MS, HOUR_MS, MINUTE_MS, shiftIso } from "./time";
 
-/** How long an op stays with whoever took it before the cron may take it (plan 3.22, 2.3). */
+/** How long an op stays with whoever took it before the cron may take it. */
 const OP_LEASE_MS = 15 * MINUTE_MS;
 /** The wait before each retry, in hours. An op that fails once more after the last wait is failed. */
 export const BACKOFF_HOURS = [1, 2, 4, 8, 16] as const;
@@ -20,16 +20,16 @@ export function isLastTry(attemptsBefore: number, backoffHours: readonly number[
   return backoffHours[attemptsBefore] === undefined;
 }
 
-/** Ops the cron sends per run, keeping a run within the free plan's limits (plan 3.22, 2.3). */
+/** Ops the cron sends per run, keeping a run within the free plan's limits. */
 export const OPS_PER_RUN = 4;
 
 /**
- * How far back the hourly safety pass looks (plan 3.22, 2.7). Well inside how long items
+ * How far back the hourly safety pass looks. Well inside how long items
  * are kept, so an item it already saw, such as one a maintainer reopened, never looks new.
  */
 export const SAFETY_WINDOW_DAYS = 30;
 
-/** How long each record is kept (plan 3.22, 2.8). */
+/** How long each record is kept. */
 export const KEPT_DAYS = { deliveries: 14, items: 90, ops: 14 } as const;
 
 /** Which comment an item gets: for people who never agreed, or for people who lapsed. */
@@ -38,7 +38,7 @@ export type Variant = "first" | "lapsed" | "banned";
 /**
  * One close for the outbox. `key` finds the op again after the write that queued it.
  * The login and author id are needed to greet and re-check the author, and are removed
- * once the op is done (plan 3.22, 2.2).
+ * once the op is done.
  */
 export interface GateAction {
   key: string;
@@ -51,7 +51,7 @@ export interface GateAction {
   login: string;
   author_id: number;
   comment: Variant | null;
-  /** Whether the comment links to reopening it once its author agrees (plan 3.32, 2.1). Missing reads as false. */
+  /** Whether the comment links to reopening it once its author agrees. Missing reads as false. */
   reopen?: boolean;
 }
 
@@ -70,7 +70,7 @@ export function gateAction(item: Item, comment: Variant | null, reopen = false):
 }
 
 /**
- * One reopen for the outbox (plan 3.32, 2.3): the item, and nothing about the person.
+ * One reopen for the outbox: the item, and nothing about the person.
  * The op's `subject_id` names who asked, and deleting their data deletes the op.
  */
 export interface ReopenAction {
@@ -87,7 +87,7 @@ export function reopenKey(repoId: number, kind: Kind, number: number): string {
   return `reopen:${repoId}:${kind}:${number}`;
 }
 
-/** Why a reopen was dropped instead of sent (plan 3.32, 2.4). */
+/** Why a reopen was dropped instead of sent. */
 export const REOPEN_SKIPS = [
   "reopen-off",
   "not-gate-closed",
@@ -107,7 +107,7 @@ export function leaseEnd(ts: string): string {
   return shiftIso(ts, OP_LEASE_MS);
 }
 
-/** The outbox's kinds of op that are sent: closes, alerts (plan 3.23) and reopens (plan 3.32). */
+/** The outbox's kinds of op that are sent: closes, alerts and reopens. */
 export type OpKind = "gate_action" | "matrix_send" | "reopen";
 
 /**
@@ -149,7 +149,7 @@ function payloadField(name: (typeof ITEM_FIELDS)[number]): string {
 
 /**
  * A done close's payload: the repo and the item, which are public, and nothing about the
- * person. Alerts carry nothing about anyone (plan 3.23 e), so they keep theirs.
+ * person. Alerts carry nothing about anyone, so they keep theirs.
  */
 const REDACTED = `CASE WHEN kind = 'gate_action' THEN json_object(
   ${ITEM_FIELDS.map((f) => `'${f}', ${payloadField(f)}`).join(", ")}) ELSE payload END`;
@@ -225,7 +225,7 @@ export interface EndedOp {
 }
 
 /**
- * The ops panel's reads, for the admin page's batch (plan 3.22, 2.10): how many closes
+ * The ops panel's reads, for the admin page's batch: how many closes
  * are waiting and the soonest due, then every failed or cancelled one still kept.
  */
 export function opsReads(db: D1Database): D1PreparedStatement[] {
@@ -281,12 +281,12 @@ export async function decideRetry(
   };
 }
 
-/** The text PyCal Gate writes on an item it closes (plan 3.22, 2.5). */
+/** The text PyCal Gate writes on an item it closes. */
 export function gateComment(action: GateAction, variant: Variant, origin: string): string {
   const t = copy.gateComment;
   // No greeting and no explanation for a ban: the moderators tell the person in private.
   if (variant === "banned") return fillText(t.banned, { email: CONTACT_EMAIL });
-  // A repo that reopens links to doing so once the author agrees (plan 3.32, 2.1).
+  // A repo that reopens links to doing so once the author agrees.
   const reopen = action.reopen === true;
   const text = reopen
     ? variant === "first"
@@ -326,7 +326,7 @@ async function rest(token: string, method: string, path: string, body?: object) 
 
 /**
  * The GraphQL operation that closes and locks a discussion, and its variables, built
- * together from one field list so every declared variable is used (plan 3.10, F99).
+ * together from one field list so every declared variable is used.
  */
 function discussionClose(nodeId: string, body: string | null) {
   const fields = [
@@ -358,7 +358,7 @@ export async function graphql<T>(token: string, request: object): Promise<Graphq
 }
 
 /**
- * Comments on, closes and locks the item (plan 3.22, 2.4). A comment already posted,
+ * Comments on, closes and locks the item. A comment already posted,
  * `commentRef`, is never posted again; closing and locking are repeated on a retry.
  * Returns what it did, with GitHub's failure as a short code instead of throwing.
  */
@@ -418,8 +418,8 @@ const REOPENED = "reopened";
 
 /**
  * Reopens and unlocks an item the gate closed, for the person whose GitHub id is
- * `authorId` (plan 3.32, 2.4). It reads the item first: it must be theirs, of the
- * expected kind, and still closed. A 422 from the reopen (a deleted branch, F120) and a
+ * `authorId`. It reads the item first: it must be theirs, of the
+ * expected kind, and still closed. A 422 from the reopen (a deleted branch) and a
  * 404 or 410 are final. Returns the skip reason, or GitHub's failure as a short code.
  */
 export async function sendReopen(
@@ -483,7 +483,7 @@ export async function sendReopen(
           variables: { id: d.id },
         });
         if (error !== null) {
-          // Mutation fields run in order (F96): when the reopen went through, a retry only
+          // Mutation fields run in order: when the reopen went through, a retry only
           // unlocks.
           if (d.closed && data?.r != null) return { resultRef: REOPENED, error };
           throw new GitHubError("gate", error);
@@ -536,7 +536,7 @@ export async function sendReopen(
 }
 
 /**
- * Sends a close the webhook just queued, and records the result (plan 3.22, 2.2). Runs
+ * Sends a close the webhook just queued, and records the result. Runs
  * after the response, under the op's lease; anything that fails is retried by the cron.
  */
 export async function sendQueued(env: Env, action: GateAction, clock: Clock): Promise<void> {
@@ -621,7 +621,7 @@ export function settleOp(
 
 /**
  * Deletes what the gate no longer needs: old delivery GUIDs, items, and finished closes
- * and alerts (plan 3.22, 2.8), and alerts that waited unsent past ALERT_MAX_AGE_MS,
+ * and alerts, and alerts that waited unsent past ALERT_MAX_AGE_MS,
  * apart from those KEPT_UNTIL_SENT.
  */
 export async function purgeGate(db: D1Database, now: string): Promise<void> {

@@ -114,7 +114,7 @@ function noWrite(c: Context<Admin>) {
 
 /**
  * What pycal.org's package data says about an installed public repo, as of the last
- * refresh (plan 3.27, 2.5), with an entry to paste when it isn't listed.
+ * refresh, with an entry to paste when it isn't listed.
  */
 function PackageLine({
   repo,
@@ -498,8 +498,7 @@ gate.get(PATHS.gate, async (c) => {
 });
 
 // Saves what an admin changed about one repo, all at once: its mode for each kind, and
-// whether it reopens items (plan 3.32, 3). Enforce waits until PyCal Gate may write (plan
-// 3.22, 2.1).
+// whether it reopens items. Enforce waits until PyCal Gate may write.
 gate.post(`${PATHS.gate}/repo`, async (c) => {
   const body = await c.req.parseBody();
   const repoId = Number(body.repo_id);

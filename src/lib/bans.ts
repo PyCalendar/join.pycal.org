@@ -1,4 +1,4 @@
-// Suspensions and bans under the Code of Conduct (plan 3.31). A ban is kept under a keyed
+// Suspensions and bans under the Code of Conduct. A ban is kept under a keyed
 // fingerprint of the GitHub id, never the id itself, so deleting someone's data can't
 // clear it and nothing in the table names them without BAN_PEPPER.
 import { BANS, isBanClause } from "../config";
@@ -35,7 +35,7 @@ export const MIN_PEPPER_LENGTH = 32;
 /** What every fingerprint is made of, so a change of scheme can't match old rows. */
 const MAC_PREFIX = "ban-v1|";
 
-/** Whether a ban is in force at the time bound as `?`, in SQL (plan 3.31, 2.1). */
+/** Whether a ban is in force at the time bound as `?`, in SQL. */
 export const ACTIVE_BAN = "(confirmed_at IS NOT NULL AND (expires_at IS NULL OR expires_at > ?))";
 
 /** The usable peppers: the current one first, then the previous one while bans move. */
@@ -106,7 +106,7 @@ export function plusDays(iso: string, days: number): string {
 
 /**
  * Deletes proposals nobody confirmed in time, and bans that are over once their appeal
- * window has passed with no appeal waiting (plan 3.31, 2.1 and 2.9). Both follow from
+ * window has passed with no appeal waiting. Both follow from
  * dates the log already holds, so neither writes an audit row.
  */
 export function purgeBansStatement(db: D1Database, now: string): D1PreparedStatement {

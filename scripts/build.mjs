@@ -1,6 +1,7 @@
-// Builds the site's wording from content/ into src/generated/ (plan 3.33, C.2), after
-// checking it, with the addresses of the stylesheets. Wrangler runs it before `wrangler dev` and `wrangler deploy`, the tests
-// run it before they start, and `npm run typecheck` runs it before tsc.
+// Builds the site's wording from content/ into src/generated/, after
+// checking it, with the addresses of the stylesheets. Wrangler runs it before `wrangler dev`
+// and `wrangler deploy`, the tests run it before they start, and `npm run typecheck` runs it
+// before tsc.
 //
 //   node scripts/build.mjs             check, then write src/generated/
 //   node scripts/build.mjs --check     check only (npm run check:content)

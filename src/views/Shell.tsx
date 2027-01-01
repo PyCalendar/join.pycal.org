@@ -164,7 +164,7 @@ function Footer() {
   );
 }
 
-/** A whole page in pycal.org's look (plan 3.33, B). */
+/** A whole page in pycal.org's look. */
 export function shell(title: string, { viewer, at, header, body, error }: ShellOptions) {
   return html`<!DOCTYPE html>${(
     <html lang="en">

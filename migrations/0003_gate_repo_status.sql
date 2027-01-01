@@ -1,4 +1,4 @@
--- Plan 3.25, 3.4: where each repo stands, so reading the repos no longer scans the audit
+-- Where each repo stands, so reading the repos no longer scans the audit
 -- log. The gate.installation_changed rows stay as the history.
 ALTER TABLE gate_repos ADD COLUMN status TEXT NOT NULL DEFAULT 'installed'
   CHECK (status IN ('installed', 'suspended', 'removed'));

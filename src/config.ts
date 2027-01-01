@@ -8,7 +8,7 @@ export const ORG = "PyCalendar";
 export const CONTACT_EMAIL = "team@pycal.org";
 
 /**
- * The documents everyone signs, in the order pages list them (plan 3.26, 3.3). The schema
+ * The documents everyone signs, in the order pages list them. The schema
  * CHECK lists one more, retired: 0001 is frozen.
  */
 export const REQUIRED_DOCS = ["coc", "ai-policy"] as const;
@@ -20,15 +20,15 @@ export function isDocId(value: string): value is DocId {
 }
 
 /**
- * Documents that are no longer part of the rules, but that people agreed to (plan 3.26,
- * 3.3; 3.29, 2.8). Their versions stay readable at their versioned path.
+ * Documents that are no longer part of the rules, but that people agreed to. Their versions
+ * stay readable at their versioned path.
  */
 export const RETIRED_DOCS = ["contributor-terms"] as const;
 export type RetiredDocId = (typeof RETIRED_DOCS)[number];
 
 /**
- * Codes deleted before this time can be claimed back by the admin who used them (plan
- * 3.30, 2.8): from 3.30 on, every admin deletion keeps the link by itself.
+ * Codes deleted before this time can be claimed back by the admin who used them: every later
+ * admin deletion keeps the link by itself.
  */
 export const CLAIMS_BEFORE = "2026-12-22T00:00:00.000Z";
 
@@ -113,9 +113,8 @@ const JOIN_REPO = `${ORG}/join.pycal.org`;
 
 /**
  * Repos whose collaborators the hourly checks watch even when PyCal Gate doesn't register
- * them, with PyCal Join's token, since write access to them is power over the rules
- * (plan 3.25, 3.1; 3.26, 4.3). They're the website, not packages, so pycal.org's package
- * data never lists them (plan 3.27).
+ * them, with PyCal Join's token, since write access to them is power over the rules. They're
+ * the website, not packages, so pycal.org's package data never lists them.
  */
 export const SITE_REPOS: readonly string[] = [SITE_REPO, JOIN_REPO];
 
@@ -130,12 +129,12 @@ export const DOCS: Record<DocId, Doc> = {
 };
 
 /**
- * pycal.org's package data, where each package's repo and contributing guide come from
- * (plan 3.26, 4.2). It's public, so it's read without a token.
+ * pycal.org's package data, where each package's repo and contributing guide come from. It's
+ * public, so it's read without a token.
  */
 export const PACKAGES_URL = `${PYCAL_ORIGIN}/packages.json`;
 
-/** Where pycal.org keeps its package data and the category ids it may use (plan 3.27, 2.6). */
+/** Where pycal.org keeps its package data and the category ids it may use. */
 export const PACKAGES_SOURCE_PATH = "_data/packages.yml";
 export const CATEGORIES_SOURCE_PATH = "_data/categories.yml";
 
@@ -147,7 +146,7 @@ export function isSiteRepo(fullName: string): boolean {
 /** The Code of Conduct's section on how reports are handled and what can follow. */
 export const COC_ENFORCEMENT = `${DOCS.coc.link}#addressing-and-repairing-harm`;
 
-/** The Code of Conduct's appeals section (plan 3.31, Section 6). */
+/** The Code of Conduct's appeals section. */
 export const COC_APPEALS = `${DOCS.coc.link}#appeals`;
 
 /**
@@ -157,10 +156,9 @@ export const COC_APPEALS = `${DOCS.coc.link}#appeals`;
 export const PRIVACY_POLICY = `${PYCAL_ORIGIN}/privacy/#join-pycal-org`;
 
 /**
- * The day each rule applies from: conduct before it can't be acted on under that rule
- * (plan 3.10). /rules shows these, and proposing a ban checks against them. They aren't the
- * documents' version dates: a new rule, or a stricter one, gets its own entry, and no other
- * edit changes them.
+ * The day each rule applies from: conduct before it can't be acted on under that rule. /rules
+ * shows these, and proposing a ban checks against them. They aren't the documents' version
+ * dates: a new rule, or a stricter one, gets its own entry, and no other edit changes them.
  */
 export const CLAUSE_STARTS = {
   "coc.*": "2026-04-16",
@@ -171,7 +169,7 @@ export const CLAUSE_STARTS = {
 export type Clause = keyof typeof CLAUSE_STARTS;
 
 /**
- * The rules a suspension or ban can be under (plan 3.31, 2.3), from the Code of Conduct's
+ * The rules a suspension or ban can be under, from the Code of Conduct's
  * restricted behaviors and other restrictions, and the AI policy. Each starts on the
  * date of the longest CLAUSE_STARTS key that matches it.
  */
@@ -212,13 +210,13 @@ export function clauseStart(clause: BanClause): string {
   return CLAUSE_STARTS[longest];
 }
 
-/** How the Code of Conduct process runs here (plan 3.31). */
+/** How the Code of Conduct process runs here. */
 export const BANS = {
   /** A proposal lapses unless a second admin confirms it within this many days. */
   confirmDays: 7,
   /** The longest suspension, in days. */
   maxSuspensionDays: 730,
-  /** How long someone has to appeal, from the confirmation (plan 3.31). */
+  /** How long someone has to appeal, from the confirmation. */
   appealDays: 7,
 } as const;
 
@@ -236,7 +234,7 @@ const ORG_REPO = new RegExp(`^${ORG}/[\\w.-]+$`);
 
 /**
  * Whether `fullName` names a repo of ORG. A repo GitHub renamed away holds a placeholder
- * until GitHub names it again, which this refuses (plan 3.26, 4.1).
+ * until GitHub names it again, which this refuses.
  */
 export function isOrgRepo(fullName: string): boolean {
   return ORG_REPO.test(fullName);
@@ -269,9 +267,8 @@ export function itemUrl(fullName: string, kind: Kind, number: number): string {
 }
 
 /**
- * The link a gate comment gives to reopen an item once its author agrees (plan 3.32,
- * 2.2). It names the repo by id, which survives renames, and its path passes NEXT_PATH,
- * so it survives signing in.
+ * The link a gate comment gives to reopen an item once its author agrees. It names the repo by
+ * id, which survives renames, and its path passes NEXT_PATH, so it survives signing in.
  */
 export function fromPath(repoId: number, kind: Kind, number: number): string {
   return `${PATHS.from}/${repoId}/${kind}/${number}`;
@@ -284,7 +281,7 @@ export interface Bot {
 
 /**
  * Bots whose new items the gate lets through, matched by numeric id only; the login is
- * for people reading this (plan 3.12). Each id comes from `gh api "users/<login>" --jq .id`.
+ * for people reading this. Each id comes from `gh api "users/<login>" --jq .id`.
  * A repo's list is `default` plus its `perRepo` entry. PyCal Gate always skips `self`.
  */
 export const BOTS: { default: Bot[]; perRepo: Record<string, Bot[]>; self: Bot } = {

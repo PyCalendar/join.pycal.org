@@ -10,7 +10,7 @@ import { HOUR_MS, SECOND_MS, shiftIso } from "./time";
 export const COOKIE = "session";
 /** What the browser may keep of a page that's someone's own: nothing. */
 export const OWN_PAGE = "private, no-store";
-/** How long every session lasts (plan 3.16). */
+/** How long every session lasts. */
 const LIFETIME_MS = 8 * HOUR_MS;
 export const LIFETIME_SECONDS = LIFETIME_MS / SECOND_MS;
 
@@ -113,11 +113,11 @@ export const requireSession = sessionGuard((c) => toSignIn(c));
 
 /**
  * For the admin pages: people who aren't signed in get the plain 404 of an unknown path,
- * so nothing says the page exists. Owners sign in with `/login?next=` (plan 3.26, 2).
+ * so nothing says the page exists. Owners sign in with `/login?next=`.
  */
 export const sessionOrNotFound = sessionGuard((c) => c.notFound());
 
-/** Deletes sessions expired at `now`, which still hold a GitHub id (plan 3.20). */
+/** Deletes sessions expired at `now`, which still hold a GitHub id. */
 export function purgeSessions(db: D1Database, now: string): Promise<D1Result> {
   return db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
 }

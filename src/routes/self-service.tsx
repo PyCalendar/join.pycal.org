@@ -22,10 +22,10 @@ import { emailLink, page } from "../views/Layout";
 import { Actions, ButtonLink, Notice, Sections, Submit, Tick } from "../views/Parts";
 import { PersonalDataView } from "../views/PersonalDataView";
 
-/** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
+/** Deleting your data needs a sign-in this recent. */
 export const ERASE_FRESH_MS = 10 * MINUTE_MS;
 
-/** Tells the done page that an admin's code stayed linked (plan 3.30); it reveals nothing. */
+/** Tells the done page that an admin's code stayed linked; it reveals nothing. */
 const KEPT_PARAM = "kept";
 const KEPT_QUERY = `${KEPT_PARAM}=1`;
 
@@ -43,7 +43,7 @@ const PAGE_STYLE =
   "body{font-family:system-ui,sans-serif;max-width:42rem;margin:2rem auto;padding:0 1rem;line-height:1.5}";
 
 /**
- * Someone's data in plain words as a standalone page to download (plan 3.29, 2.6): its
+ * Someone's data in plain words as a standalone page to download: its
  * links are absolute and its style is inline, so it reads the same once saved.
  */
 export async function pageDownload(view: Child): Promise<Response> {
@@ -88,7 +88,7 @@ for (const path of [PATHS.data, PATHS.withdraw, PATHS.exportData, PATHS.erase]) 
 /** The query the data page reads to say a download was held back. */
 const WAIT = "wait";
 
-// Your data in plain words (plan 3.29, 2.3): viewing it writes no log entry, but counts
+// Your data in plain words: viewing it writes no log entry, but counts
 // against a daily limit on reading the log.
 selfService.get(PATHS.data, async (c) => {
   const db = c.env.DB;

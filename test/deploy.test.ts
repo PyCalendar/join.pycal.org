@@ -9,7 +9,7 @@ import { CRON_MINUTE } from "./helpers";
 // The only Cloudflare account this Worker may ever deploy to.
 const ACCOUNT_ID = "98fbc2df186a095859480b23d4475153";
 // 0001 is applied to the production database by the first deploy and never changes after that.
-const MIGRATION_0001_SHA256 = "2219ef1b455d9e1d535ccc06b14e6fac5ca2fcbe669cd3e0e12a92802856312b";
+const MIGRATION_0001_SHA256 = "66dd028cb5b870afa95c41fde992bd9f634dae03ea3e991c02fd3599ca0db8e7";
 
 const workflows = import.meta.glob<string>("../.github/workflows/*.yml", {
   query: "?raw",

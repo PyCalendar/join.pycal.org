@@ -1,7 +1,7 @@
 # /thanks, after agreeing.
 # How to change wording: content/README.md
 
-# After agreeing (plan 3.26, 3.4).
+# After agreeing.
 thanks:
   title: Thank you for agreeing
   text: You can now open issues, pull requests, and discussions in every PyCalendar project. Each project has its own contributing guide, so read it before you start.

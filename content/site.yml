@@ -22,7 +22,6 @@ menu:
   # Only the PyCalendar owners see these.
   admin: Admin pages
   adminLabel: Admin pages
-# The same as on pycal.org.
 footer:
   about: A home for Python calendaring. Software, tools, and specifications maintained in the open.
   projectTitle: Project

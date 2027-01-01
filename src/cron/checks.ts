@@ -33,12 +33,12 @@ import {
 } from "../lib/settings";
 import { DAY_MS, HOUR_MS } from "../lib/time";
 
-/** The job's share of the cron's D1 statements, the audit head and the read included (plan 3.25, 3.3). */
+/** The job's share of the cron's D1 statements, the audit head and the read included. */
 export const CHECK_STATEMENTS = 6;
 
 /**
  * The UTC hour from which a day's run also checks invitations and the alert room: the
- * hour after the digest's, so that run stays light (plan 3.25, 3.3).
+ * hour after the digest's, so that run stays light.
  */
 export const DAILY_CHECKS_HOUR = 1;
 
@@ -147,8 +147,8 @@ async function invitationsFinding(env: Env, hash: StateHash, clock: Clock): Prom
 }
 
 /**
- * The alert room against plan 3.11's target. Its drift never alerts in the room it's
- * about: it shows on the admin pages, since when it began (plan 3.25, 3.1).
+ * The alert room against how it should be. Its drift never alerts in the room it's
+ * about: it shows on the admin pages, since when it began.
  */
 async function roomFinding(watch: RoomWatch, now: string): Promise<Finding> {
   const { flags } = await roomNow(watch.config, watch.bot, watch.people);
@@ -251,7 +251,7 @@ async function look(
 }
 
 /**
- * The hourly security checks (plan 3.25): the org's owners and one watched repo's
+ * The hourly security checks: the org's owners and one watched repo's
  * collaborators every run, and invitations and the alert room once a day. Each check
  * keeps its last state in a `check:*` row and records only a change: the row, its alert
  * and its audit row, in one audited write. A change past CHECK_STATEMENTS isn't stored,

@@ -1,5 +1,5 @@
 // Copies pycal.org's stylesheet, fonts and icon here, byte for byte, from one commit, so
-// this site looks like pycal.org and loads nothing from it (plan 3.33, A).
+// this site looks like pycal.org and loads nothing from it.
 //
 //   node scripts/sync-pycal-assets.mjs <commit>    copy them from that commit
 //   node scripts/sync-pycal-assets.mjs --check     fail if a copy was edited here

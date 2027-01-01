@@ -1,14 +1,14 @@
 # What PyCal Gate writes on GitHub. Public: the owners approve changes.
 # How to change wording: content/README.md
 
-# What PyCal Gate writes on an item it closes (plan 3.22, 2.5). `why` is the docs lead's
-# paragraph, word for word, and goes only with `first`.
+# What PyCal Gate writes on an item it closes. `why` goes only with
+# `first`. A test fails when it changes, so that it's only ever changed on purpose.
 gateComment:
   first: Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, you're welcome to {new}.
   why: GitHub has not provided adequate tools to protect open source software contributors from automated bots and AI slop. The PyCalendar Team has taken steps to remedy that problem with this attestation process. Together we'll maintain a safe and welcoming community, free of bot and AI slop, to learn, develop, and grow.
-  # For an account suspended or banned under the Code of Conduct (plan 3.2, 3.31).
+  # For an account suspended or banned under the Code of Conduct.
   banned: "This account can't currently contribute here. Questions or an appeal: {email}."
-  # For a repo that reopens items once their author agrees (plan 3.32, 2.1).
+  # For a repo that reopens items once their author agrees.
   firstReopen: Hi @{login}, this repository only accepts {kind} from people who have agreed to the PyCalendar rules. You can agree to them at {link}. Once you have, you can ask for this {item} to be reopened there, if it follows the rules.
   lapsedReopen: Hi @{login}, the PyCalendar rules have changed since you last agreed to them. Please agree to the current versions at {link}. Once you have, you can ask for this {item} to be reopened there, if it follows the rules.
   items:

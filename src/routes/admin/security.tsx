@@ -27,7 +27,7 @@ import { utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
 import { Actions, ButtonLink, Fold, Notice, Rows, Submit, Table } from "../../views/Parts";
 
-/** The security checks' page (plan 3.25, 3.1). */
+/** The security checks' page. */
 export const security = new Hono<Admin>();
 
 /** The watched repos and every check's row, as they are now. */

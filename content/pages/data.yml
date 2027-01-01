@@ -1,7 +1,6 @@
 # /status/data, a person's data in plain words.
 # How to change wording: content/README.md
 
-# A person's data in plain words (plan 3.29). Steve rewrites these in the docs pass.
 data:
   title: Your data
   intro: This is everything we keep about you. You can download the same data as a file that other programs can read.

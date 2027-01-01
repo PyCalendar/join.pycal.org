@@ -28,7 +28,7 @@ export function utcDate(iso: string): string {
   return `${d.getUTCDate()} ${MONTH.format(d)} ${d.getUTCFullYear()}`;
 }
 
-/** "9 December 2026, 06:43 UTC" for an ISO timestamp (plan 3.20, 3.5). */
+/** "9 December 2026, 06:43 UTC" for an ISO timestamp. */
 export function utcDateTime(iso: string): string {
   return `${utcDate(iso)}, ${new Date(iso).toISOString().slice(11, 16)} UTC`;
 }

@@ -1,9 +1,9 @@
 // Takes a screenshot of every page in every state, at a phone's and a desktop's width, and
 // checks each one: accessibility (axe, WCAG 2.2 AA), valid HTML, nothing wider than the
-// screen, and nothing loaded from another site (plan 3.33, D).
+// screen, and nothing loaded from another site.
 //
-//   npm run preview             every page
-//   npm run preview -- status   only the states whose name contains "status"
+//   npm run screenshots             every page
+//   npm run screenshots -- status   only the states whose name contains "status"
 //
 // Open preview/index.html for the result. Any problem makes the run fail.
 import {

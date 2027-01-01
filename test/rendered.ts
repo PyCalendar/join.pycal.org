@@ -57,7 +57,7 @@ export async function renderedPages(): Promise<Rendered[]> {
     await get(PATHS.callback),
     await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`),
   ];
-  // A repo that reopens, and the person's reopen in each state it can end in (plan 3.32).
+  // A repo that reopens, and the person's reopen in each state it can end in.
   await addGateRepo({ id: 1, full_name: `${ORG}/example` }, 1);
   await env.DB.prepare("UPDATE gate_repos SET reopen_on_join = 1, in_packages = 1").run();
   responses.push(await get(PATHS.projects), await get(`${PATHS.thanks}${fromPath(1, "pr", 7)}`));
@@ -95,7 +95,7 @@ export async function renderedPages(): Promise<Rendered[]> {
   // Past grace, a lapse.
   await env.DB.prepare("UPDATE memberships SET state = 'removed', removed_reason = 'lapsed'").run();
   responses.push(await get(PATHS.status, cookie));
-  // A suspension, a ban, then a proposal (plan 3.31).
+  // A suspension, a ban, then a proposal.
   await env.DB.prepare("UPDATE memberships SET state = 'active', removed_reason = NULL").run();
   for (const level of [3, 4] as const) {
     await env.DB.prepare("DELETE FROM bans").run();

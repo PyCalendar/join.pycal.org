@@ -33,7 +33,7 @@ status:
   exportData: Download my data
   exportWait: You downloaded your data a moment ago. Try again in an hour.
   erase: Delete my data
-  # A reopen the person asked for (plan 3.32, 2.5).
+  # A reopen the person asked for.
   reopenTitle: What you asked us to reopen
   itemName: "{kind} {number} in {repo}"
   reopenQueued: We'll reopen {item} within the hour.
@@ -47,7 +47,7 @@ status:
     reopen-off: "{repo} no longer reopens what PyCal Gate closed. Open a new one instead."
     not-agreed: We didn't reopen {item}, because you haven't agreed to the current rules.
   reopenFailed: We couldn't reopen {item}. Open a new one instead, or write to {email}.
-  # A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
+  # A suspension or ban under the Code of Conduct.
   suspended: This is a decision under our Code of Conduct. Until then, this account can't agree to the rules, and PyCal Gate closes what it opens in repositories that ask people to agree first.
   banned: This is a decision under our Code of Conduct. This account can't agree to the rules, and PyCal Gate closes what it opens in repositories that ask people to agree first.
   proposed: An admin has proposed suspending or banning this account under our Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then, nothing changes.

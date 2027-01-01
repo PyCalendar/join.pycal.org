@@ -30,7 +30,7 @@ import type { Clock } from "../lib/github-app";
 import { alert, itemArgs } from "../lib/matrix";
 import { utcDay } from "../lib/time";
 
-/** A claimed op with its payload read: a close, or a reopen (plan 3.32, 2.4). */
+/** A claimed op with its payload read: a close, or a reopen. */
 type Op =
   | (Claimed & { kind: "gate_action"; action: GateAction })
   | (Claimed & { kind: "reopen"; action: ReopenAction });
@@ -69,7 +69,7 @@ interface ModeState extends ItemRef {
 }
 
 /**
- * Sends the ops that are due (plan 3.22, 2.3; 3.32, 2.4): closes the webhook's send or the
+ * Sends the ops that are due: closes the webhook's send or the
  * safety pass left, and reopens people asked for by agreeing. Each is checked again first.
  * A close is dropped when its repo stopped enforcing, its author has agreed or a
  * maintainer reopened the item; one that fails for the last time queues an urgent alert,
@@ -133,7 +133,7 @@ export async function runOps(env: Env, clock: Clock): Promise<number> {
             : await sendReopen(env, a, person.githubId, op.result_ref, clock);
       const ts = new Date().toISOString();
       const repo = { repo: { id: a.repo_id }, kind: a.kind };
-      // A skip is final: no more tries (plan 3.32, decision 4).
+      // A skip is final: no more tries.
       const final = result.skip !== undefined;
       writes.push(settleOp(db, { id: op.id }, op.attempts, result, ts, final ? [] : undefined));
       if (result.error === null) {

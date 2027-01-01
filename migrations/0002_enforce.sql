@@ -1,4 +1,4 @@
--- Plan 3.22, 2.2 and addendum A: github_ops.payload now holds a login and a GitHub id
+-- github_ops.payload now holds a login and a GitHub id
 -- while an op is queued; they are removed when it is confirmed or cancelled, and a failed
 -- op keeps them until it's purged, for a manual retry. The 0001 column comment ("ids,
 -- slugs, counts and fixed strings only") is frozen and no longer complete.
@@ -22,5 +22,5 @@ CREATE TABLE gate_items (
 );
 CREATE INDEX gate_items_seen ON gate_items (seen_at);
 
--- destructive-ok: unused since 3.20 (re-agreeing is always instant)
+-- destructive-ok: unused, because agreeing again is always instant
 DELETE FROM settings WHERE key = 'auto_restore_days';

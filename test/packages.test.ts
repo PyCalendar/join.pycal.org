@@ -1,4 +1,4 @@
-// Plan 3.27: telling the maintainers when a registered repo isn't on pycal.org.
+// Telling the maintainers when a registered repo isn't on pycal.org.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

@@ -148,7 +148,7 @@ function closes(numbers = [7], routes: Record<string, Route> = {}): Record<strin
   };
 }
 
-/** The comment a closed item of `kind` gets, written out from the copy (plan 3.22, 2.5). */
+/** The comment a closed item of `kind` gets, written out from the copy. */
 function expectedComment(kind: Kind, variant: Variant) {
   const t = copy.gateComment;
   const lead = fillText(t[variant] as string, {
@@ -458,7 +458,7 @@ describe("enforce, new items", () => {
     expect(expectedComment("issue", "lapsed")).not.toContain(copy.gateComment.why);
   });
 
-  it("keeps the docs lead's paragraph exactly as written", async () => {
+  it("changes the comment's `why` paragraph only on purpose", async () => {
     expect(await sha256Hex(copy.gateComment.why)).toBe(
       "d5882bda1921cb9c74154888eace0d027318efed076c73f7d5187c29d1e54c5d",
     );

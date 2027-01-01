@@ -2,7 +2,7 @@ import type { Child } from "hono/jsx";
 import { copy, fillParts } from "../copy";
 import { utcDateTime } from "../lib/time";
 
-/** What the timer rule says about someone (plan 3.20, 3.1), as `/status` and the data page need it. */
+/** What the timer rule says about someone, as `/status` and the data page need it. */
 export interface Stands {
   derived?: unknown;
   deadline?: unknown;

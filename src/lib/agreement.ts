@@ -16,14 +16,14 @@ export interface CurrentVersion {
   version: number;
   content_sha256: string;
   published_at: string;
-  /** The stored snapshot, read only for /join, which shows it inline (plan 3.26, 3.2). */
+  /** The stored snapshot, read only for /join, which shows it inline. */
   html?: string;
   /** How long the text takes to read, read along with it. */
   min_read_seconds?: number;
 }
 
 /**
- * A membership state worked out from the stored one and the clock (plan 3.20): an
+ * A membership state worked out from the stored one and the clock: an
  * entitled person with an unsigned material version is in the re-sign window until its
  * deadline, then in grace for `grace_days`, then lapsed. `lapsed` is never stored: the
  * timers job stores it as `removed` with reason `lapsed`.
@@ -79,7 +79,7 @@ export interface Standing {
   pid: string | null;
   /** The stored state and the derived one, or null for a person with no membership. */
   timing: Timing | null;
-  /** Suspensions and bans kept under the person's fingerprints, proposed ones too (plan 3.31). */
+  /** Suspensions and bans kept under the person's fingerprints, proposed ones too. */
   bans: BanRow[];
 }
 
@@ -117,11 +117,11 @@ function stageOf(column: string): string {
 
 /**
  * A `WITH` clause ending in `states`: each membership in `scope` with its derived
- * state at `?1` (plan 3.20, 3.1). The single place the timer rule lives: request-time
+ * state at `?1`. The single place the timer rule lives: request-time
  * reads and the timers job both select from it. `scope` filters on `subject_id`.
  * Each document's deadline is that of the oldest material version the person hasn't
  * signed, and the earliest across documents applies. Only REQUIRED_DOCS count, so a
- * retired document's signatures change nothing (plan 3.26, 3.3). Times compare as text, so every
+ * retired document's signatures change nothing. Times compare as text, so every
  * one is normalised to the `toISOString` form that callers pass as `?1`.
  */
 export function derivedStates(scope: string): string {
@@ -187,7 +187,7 @@ function currentVersions(result: D1Result | undefined): CurrentVersion[] | null 
 
 /**
  * The reads `standing` needs at `now`, for one batch; `withText` adds the versions' text.
- * `macs` are the person's ban fingerprints, from `banMacs` (plan 3.31, 2.4).
+ * `macs` are the person's ban fingerprints, from `banMacs`.
  */
 export function standingReads(
   db: D1Database,
@@ -267,7 +267,7 @@ const PEOPLE = derivedStates(
 
 /**
  * The reads `agreementsOf` needs at `now`, for one batch: for jobs that judge several
- * authors at once (plan 3.22, 2.3 and 2.7).
+ * authors at once.
  */
 export function agreementReads(
   db: D1Database,
@@ -288,7 +288,7 @@ export function agreementReads(
 
 /**
  * Each person's agreement and GitHub id by subject id, from `agreementReads`: for ops
- * that name the person by their subject (plan 3.32, 2.4).
+ * that name the person by their subject.
  */
 export function agreementsBySubject([versions, people]: D1Result[]): (
   subjectId: number,
@@ -314,7 +314,7 @@ export function agreementsOf([versions, people]: D1Result[]): (githubId: number)
   return (githubId) => ({ versions: current, timing: byId.get(githubId) ?? null });
 }
 
-/** Whether the person may contribute: in the re-sign window and grace too (plan 3.20). */
+/** Whether the person may contribute: in the re-sign window and grace too. */
 export function hasAgreed(s: Agreement): boolean {
   const derived = s.timing?.derived;
   return (
@@ -324,7 +324,7 @@ export function hasAgreed(s: Agreement): boolean {
   );
 }
 
-/** Whether the person agreed once and the rules have since moved on without them (plan 3.22, 2.5). */
+/** Whether the person agreed once and the rules have since moved on without them. */
 export function hasLapsed(s: Agreement): boolean {
   const t = s.timing;
   return t?.derived === "lapsed" || (t?.state === "removed" && t.removed_reason === "lapsed");
@@ -350,7 +350,7 @@ export interface StoredStage {
 }
 
 /**
- * Moving a person's stored state forward to the derived one (plan 3.20, 3.3): the row
+ * Moving a person's stored state forward to the derived one: the row
  * to store and its audit entry, or null when there's nothing to move. A skipped stage
  * gets no entry of its own: `previous` says where the person was. A lapse is stored as
  * `removed` with reason `lapsed`.
@@ -388,7 +388,7 @@ export function transition(
   }
 }
 
-/** Stored rows whose derived state is further along, for the timers job (plan 3.20, 3.4). */
+/** Stored rows whose derived state is further along, for the timers job. */
 export const BEHIND = `${stageOf("t.derived")} > ${stageOf("t.state")}`;
 
 /** Why the agree form came back: the versions changed, or some documents' boxes weren't ticked. */
@@ -396,12 +396,12 @@ export type AgreeProblem = { kind: "changed" } | { kind: "unticked"; docs: DocId
 
 export type AgreeOutcome =
   | { kind: "not-open" }
-  /** Suspended or banned under the Code of Conduct, so they can't agree (plan 3.31, 2.4). */
+  /** Suspended or banned under the Code of Conduct, so they can't agree. */
   | { kind: "banned" }
   /** Agreed already, before this request. */
   | { kind: "agreed" }
   /** Agreed by this request. */
-  /** `thanks` is where to go next: the reopen page when a reopen was queued (plan 3.32, 2.3). */
+  /** `thanks` is where to go next: the reopen page when a reopen was queued. */
   | { kind: "joined" }
   | {
       kind: "form";
@@ -409,7 +409,7 @@ export type AgreeOutcome =
       /**
        * The current versions that each need a tick: every one for someone who hasn't
        * agreed, so a return records fresh assent, and only the unsigned ones while
-       * renewing (plan 3.28, 2.1).
+       * renewing.
        */
       toSign: CurrentVersion[];
       problem?: AgreeProblem;
@@ -425,7 +425,7 @@ export function agreePage(s: Standing, now = new Date().toISOString()): AgreeOut
 }
 
 export interface AgreeForm {
-  /** The documents whose box was ticked (plan 3.26, 3.2). */
+  /** The documents whose box was ticked. */
   ticked: ReadonlySet<string>;
   /** The `document_versions.id` of each document the page showed. */
   shown: string[];
@@ -438,10 +438,9 @@ function showedCurrent(shown: string[], versions: CurrentVersion[]): boolean {
 /**
  * Decides what agreeing does for this person and builds the change: their subject
  * when they have none, a signature for each version the page asked them to tick (a
- * version signed before gets its time updated; the audit log keeps every agreement,
- * plan 3.28, decision 2), an active membership, and the audit entries describing it. A timer transition the
- * timers job hasn't stored yet is audited first, so a lapse always shows before the
- * return (plan 3.20, 3.2).
+ * version signed before gets its time updated; the audit log keeps every agreement), an
+ * active membership, and the audit entries describing it. A timer transition the timers
+ * job hasn't stored yet is audited first, so a lapse always shows before the return.
  */
 export async function decideAgreement(
   db: D1Database,
@@ -502,7 +501,7 @@ export async function decideAgreement(
 export type WithdrawOutcome = "not-agreed" | "withdrawn";
 
 /**
- * Withdrawing an agreement (plan 3.28, 2.2): only someone who has agreed can. Their
+ * Withdrawing an agreement: only someone who has agreed can. Their
  * stored state becomes `left`, guarded on the state read, after any timer transition the
  * timers job hasn't stored yet. Signatures stay: they show which rules applied while
  * the person contributed.

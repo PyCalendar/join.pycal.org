@@ -1,4 +1,4 @@
--- Plan 3.31: what the Code of Conduct process needs on top of 0001's bans table.
+-- What the Code of Conduct process needs on top of 0001's bans table.
 -- confirmed_at: when a second admin confirmed; the end and the appeal window count from it.
 ALTER TABLE bans ADD COLUMN confirmed_at TEXT;
 ALTER TABLE bans ADD COLUMN appeal_received_at TEXT;

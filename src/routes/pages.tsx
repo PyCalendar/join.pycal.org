@@ -106,7 +106,7 @@ pages.get("/", noteSession, (c) => {
 });
 
 /**
- * The public pages about the rules (plan 3.21). They read no cookie and set none, so
+ * The public pages about the rules. They read no cookie and set none, so
  * browsers may keep them a few minutes; a changed mode or setting shows soon after.
  */
 export const PUBLIC_CACHE = "public, max-age=300";
@@ -220,7 +220,7 @@ pages.get(PATHS.contact, (c) => c.redirect(`${PATHS.rules}#${CONTACT}`));
 // The privacy policy lives on pycal.org, so there's one copy to keep right.
 pages.get(PATHS.privacy, (c) => c.redirect(PRIVACY_POLICY));
 
-/** The repos the public pages list, read in one round trip (plan 3.26, 4.3). */
+/** The repos the public pages list, read in one round trip. */
 async function readProjects(db: D1Database): Promise<ListedProject[]> {
   return (await listedProjects(db).all<ListedProject>()).results;
 }
@@ -327,10 +327,10 @@ async function thanksPage(
   });
 }
 
-// Where agreeing leads: public and cookie-free, like /projects (plan 3.26, 3.4).
+// Where agreeing leads: public and cookie-free, like /projects.
 pages.get(PATHS.thanks, async (c) => c.html(await thanksPage(c.env.DB, null)));
 
-// After agreeing through a gate comment's link (plan 3.32, 2.5). Anyone can build this
+// After agreeing through a gate comment's link. Anyone can build this
 // URL, so the line about the reopen only says what happens if the item was theirs.
 pages.get(
   `${PATHS.thanks}${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/:number{[1-9][0-9]{0,9}}`,
@@ -346,7 +346,7 @@ pages.get(
   },
 );
 
-/** Where a person stands, in a heading and a sentence, and whether agreeing changes it (plan 3.20, 3.5). */
+/** Where a person stands, in a heading and a sentence, and whether agreeing changes it. */
 function standsAt({ timing, bans }: Standing, now: string) {
   const ban = relevantBan(bans, now);
   if (ban !== undefined && banState(ban, now) === "active") {
@@ -355,7 +355,7 @@ function standsAt({ timing, bans }: Standing, now: string) {
   return standingText(timing);
 }
 
-/** The person's newest reopen, if any, as the line about it reads it (plan 3.32, 2.5). */
+/** The person's newest reopen, if any, as the line about it reads it. */
 function reopenOf(op: ReopenStatus | undefined): Reopen | null {
   if (op === undefined) return null;
   const a = JSON.parse(op.payload) as { kind?: string; number?: number; full_name?: string };
@@ -453,7 +453,7 @@ pages.get(PATHS.status, requireSession, async (c) => {
 // The stored snapshot people signed. Signatures link here for years, so these paths never change.
 async function agreement(c: Context<SignedIn>) {
   const version = c.req.param("version");
-  // A retired document stays readable at its versioned path only (plan 3.29, 2.8).
+  // A retired document stays readable at its versioned path only.
   const doc = version === undefined ? docParam(c) : signedDocParam(c);
   if (doc === null) return c.notFound();
   const v = await versionPage(c.env.DB, doc, version === undefined ? undefined : Number(version));

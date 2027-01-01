@@ -4,7 +4,7 @@ import { rowsOf } from "../lib/d1";
 
 /**
  * Transitions stored per run, each an UPDATE and an audit row, keeping the job within its
- * share of the cron's D1 statements (plan 3.22 addendum A, 3.25, 3.3).
+ * share of the cron's D1 statements.
  */
 export const TIMERS_PER_RUN = 2;
 

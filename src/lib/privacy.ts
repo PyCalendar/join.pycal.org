@@ -15,11 +15,11 @@ export const KEPT = {
   // A close that keeps failing is retried over the backoff, then purged after KEPT_DAYS.ops.
   closingDays:
     KEPT_DAYS.ops + Math.ceil((BACKOFF_HOURS.reduce((a, b) => a + b, 0) * HOUR_MS) / DAY_MS),
-  // Cloudflare D1's Time Travel on Workers Free, which is always on (F187): deleted data
+  // Cloudflare D1's Time Travel on Workers Free, which is always on: deleted data
   // stays in backups this long.
   backupDays: 7,
   // How long the link from an admin's old code to their GitHub account outlives the
-  // deletion of their data, after their last admin action (plan 3.30, decision 3).
+  // deletion of their data, after their last admin action.
   adminLinkYears: 3,
   banAppealDays: BANS.appealDays,
 } as const;

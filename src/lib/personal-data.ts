@@ -15,7 +15,7 @@ import { describe, isRetired, type LogRow, sentenceText } from "./plain-data";
 import { KEPT } from "./privacy";
 import { addUtcYears, HOUR_MS, utcDay } from "./time";
 
-/** How often a person may download their own data (plan 3.28, 2.3). */
+/** How often a person may download their own data. */
 export const EXPORT_EVERY_MS = HOUR_MS;
 
 /** The format a downloaded file says it's in, so a later one can be told apart. */
@@ -23,7 +23,7 @@ export const EXPORT_FORMAT = "join-export-v1";
 
 /**
  * Whose data a request is about: the signed-in person or an admin's lookup by GitHub id,
- * or an admin's lookup by pid, to apply an erasure again after a restore (plan 3.28, 2.4.7).
+ * or an admin's lookup by pid, to apply an erasure again after a restore.
  */
 export type Who = { githubId: number } | { pid: string };
 
@@ -34,7 +34,7 @@ function subjectWhere(who: Who): [string, number | string] {
 
 /**
  * The person's GitHub id as a SQL expression with its one value. A pid finds it through the
- * person's subject, or through a kept admin link once the subject is gone (plan 3.30).
+ * person's subject, or through a kept admin link once the subject is gone.
  */
 function githubOf(who: Who): [string, number | string] {
   if ("githubId" in who) return ["?", who.githubId];
@@ -46,7 +46,7 @@ function githubOf(who: Who): [string, number | string] {
   ];
 }
 
-/** The old codes kept as an admin's for the person `who` names (plan 3.30, 2.6). */
+/** The old codes kept as an admin's for the person `who` names. */
 export function linksRead(db: D1Database, who: Who): D1PreparedStatement {
   const [githubWhere, githubValue] = githubOf(who);
   return db
@@ -75,8 +75,8 @@ export interface SubjectRow {
 export type Guard = "export" | "view" | "none";
 
 /**
- * How many times a day one person's log is read for the data page (plan 3.29, 2.4). Each
- * read scans the whole log, which counts against D1's daily rows read (F198).
+ * How many times a day one person's log is read for the data page. Each
+ * read scans the whole log, which counts against D1's daily rows read.
  */
 export const VIEW_LIMIT = 30;
 
@@ -84,7 +84,7 @@ export const VIEW_LIMIT = 30;
 const VIEW_PREFIX = "view:";
 
 /**
- * The reads for a person's data, for one batch (plan 3.28, 2.3; 3.29, 2.1): their
+ * The reads for a person's data, for one batch: their
  * subject, whether `guard` holds them back, their agreement, signatures, sign-ins, gate
  * closes about their items, the log rows about them or by them, and repo names for the
  * log. The log scan, the costly read, runs only for someone with a subject and only when
@@ -156,9 +156,9 @@ export function personalReads(
          ORDER BY id`,
       )
       .bind(githubValue),
-    // The first two terms refer to no table, so SQLite checks them once before scanning (F206).
-    // The person's codes: their current one, and any old ones kept as an admin's (plan 3.30,
-    // 2.6). Only an admin's lookup reads the log for someone with old codes alone.
+    // The first two terms refer to no table, so SQLite checks them once before scanning.
+    // The person's codes: their current one, and any old ones kept as an admin's. Only an
+    // admin's lookup reads the log for someone with old codes alone.
     db
       .prepare(
         `WITH mine(p) AS (SELECT pid FROM subjects WHERE ${where}
@@ -171,9 +171,9 @@ export function personalReads(
       .bind(value, githubValue, ...recentBinds, ...(guard === "none" ? [] : [value])),
     db.prepare("SELECT repo_id, full_name FROM gate_repos"),
     linksRead(db, who),
-    // Suspensions and bans under the person's fingerprints (plan 3.31, 2.4).
+    // Suspensions and bans under the person's fingerprints.
     bansRead(db, macs),
-    // Reopens the person asked for by agreeing (plan 3.32, 2.3).
+    // Reopens the person asked for by agreeing.
     db
       .prepare(
         `SELECT json_extract(payload, '$.full_name') AS repo, json_extract(payload, '$.kind') AS kind,
@@ -235,11 +235,11 @@ export interface PersonalData {
   }[];
   audit: AuditRowOut[];
   repos: Map<number, string>;
-  /** Old codes kept as an admin's after a deletion (plan 3.30, 2.6). */
+  /** Old codes kept as an admin's after a deletion. */
   links: AdminLink[];
-  /** Suspensions and bans of the person's account, proposed ones too (plan 3.31). */
+  /** Suspensions and bans of the person's account, proposed ones too. */
   bans: BanRow[];
-  /** Reopens the person asked for by agreeing (plan 3.32). */
+  /** Reopens the person asked for by agreeing. */
   reopens: {
     repo: string;
     kind: string;
@@ -284,7 +284,7 @@ export function personPids(data: PersonalData): string[] {
   return [...(data.person ? [data.person.pid] : []), ...data.links.map((l) => l.pid)];
 }
 
-/** What the downloaded file says about itself (plan 3.29, Section 4). */
+/** What the downloaded file says about itself. */
 function aboutFile() {
   const f = copy.dataFile;
   const { retiredNote, ...codes } = f.codes;
@@ -305,11 +305,10 @@ function aboutFile() {
 }
 
 /**
- * Everything join keeps about the person, as the downloaded file (plan 3.28, 2.3; 3.29,
- * 2.5): never their key or session hashes. It explains itself in `about`, and each log
- * row says what it means. Each signature links the exact text signed, and the log rows
- * keep their hashes, so they can be checked against the chain. Fields are only ever
- * added under the same format name.
+ * Everything join keeps about the person, as the downloaded file: never their key or session
+ * hashes. It explains itself in `about`, and each log row says what it means. Each signature
+ * links the exact text signed, and the log rows keep their hashes, so they can be checked
+ * against the chain. Fields are only ever added under the same format name.
  */
 export function exportFile(data: PersonalData, generatedAt: string, origin: string) {
   const ctx = { pids: personPids(data), repos: data.repos, origin };
@@ -334,7 +333,7 @@ export function exportFile(data: PersonalData, generatedAt: string, origin: stri
     gate_reopens: data.reopens,
     audit: data.audit.map((r) => ({ ...r, says: sentenceText(describe(r, ctx)) })),
     kept_admin_codes: data.links,
-    // Never which admins decided, nor which key made the fingerprint (plan 3.31, 2.4).
+    // Never which admins decided, nor which key made the fingerprint.
     bans: data.bans.map((b) => ({
       id_mac: b.id_mac,
       basis: b.basis,
@@ -363,7 +362,7 @@ export type ExportForm = "json" | "page";
 
 /**
  * The audit entry for a download, by `actor`, of the data of the person whose code is
- * `subject`. A row without `form` means the file (plan 3.29, 2.6).
+ * `subject`. A row without `form` means the file.
  */
 export function exportEntry(
   subject: string,
@@ -376,7 +375,7 @@ export function exportEntry(
 }
 
 /**
- * Records a download (plan 3.28, 2.3): the audit row, and for the person's own download
+ * Records a download: the audit row, and for the person's own download
  * the throttle row, purging other people's old ones as it goes.
  */
 export function exportStatements(
@@ -399,7 +398,7 @@ export function exportStatements(
 }
 
 /**
- * Deleting a person's data (plan 3.28, 2.4.3): their signatures, agreement, throttle row
+ * Deleting a person's data: their signatures, agreement, throttle row
  * and sessions, then their subject, which shreds their key, GitHub id and the link to
  * their pid. The audit log stays as it is. Child rows are deleted explicitly, so the
  * result doesn't depend on foreign keys cascading. Someone with no subject only has
@@ -425,7 +424,7 @@ export function eraseStatements(
       .prepare("DELETE FROM throttle WHERE key IN (?, ?)")
       .bind(exportKey(person.id), `${VIEW_PREFIX}${person.id}`),
     ...sessions,
-    // An admin's code stays linked to their GitHub account for a while (plan 3.30, 2.3).
+    // An admin's code stays linked to their GitHub account for a while.
     ...(link === null
       ? []
       : [
@@ -442,7 +441,7 @@ export function eraseStatements(
 
 /**
  * The audit entry for deleting `person`'s data, by `actor`. It says when an admin's code
- * stays linked, so the log shows a link exists (plan 3.30, decision 10).
+ * stays linked, so the log shows a link exists.
  */
 export function eraseEntry(person: SubjectRow, actor: string, by: By, kept: boolean): AuditEntry {
   const data = { by, previous: person.state };
@@ -463,7 +462,7 @@ export interface KeptLink {
 
 /**
  * When the person whose subject `who` names last did something as an admin: the newest
- * log entry they wrote that isn't about themselves (plan 3.30, 2.2, F215). It scans the
+ * log entry they wrote that isn't about themselves. It scans the
  * whole log, so it only runs when data is deleted.
  */
 export function adminLastRead(db: D1Database, who: Who): D1PreparedStatement {
@@ -486,7 +485,7 @@ export function keptLink(result: D1Result | undefined, now: string): KeptLink | 
   return keepUntil > now ? { lastAdminAt: last, keepUntil, now } : null;
 }
 
-/** Deletes the admin links whose time is up (plan 3.30, 2.4). */
+/** Deletes the admin links whose time is up. */
 export function purgeAdminLinks(db: D1Database, now: string): Promise<D1Result> {
   return adminLinksPurge(db, now).run();
 }
@@ -497,7 +496,7 @@ function adminLinksPurge(db: D1Database, now: string): D1PreparedStatement {
 
 /**
  * The cron's purge of what's kept past a deletion: admin links whose time is up, and
- * bans that are over or were never confirmed (plan 3.31, 2.9), in one round trip.
+ * bans that are over or were never confirmed, in one round trip.
  */
 export function purgeKept(db: D1Database, now: string): Promise<D1Result[]> {
   return db.batch([adminLinksPurge(db, now), purgeBansStatement(db, now)]);

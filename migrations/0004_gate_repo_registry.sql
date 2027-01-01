@@ -1,4 +1,4 @@
--- Plan 3.26, 4.4: every public PyCalendar repo in PyCal Gate's installation is registered,
+-- Every public PyCalendar repo in PyCal Gate's installation is registered,
 -- so a repo's row says whether it is public, and holds its contributing guide from
 -- pycal.org's package data. The existing rows are public repos, so the default is right.
 ALTER TABLE gate_repos ADD COLUMN public INTEGER NOT NULL DEFAULT 1 CHECK (public IN (0, 1));

@@ -1,7 +1,7 @@
 # Admin: /admin/security.
 # How to change wording: content/README.md
 
-# Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
+# Admin-only: the security checks' page, and the admin pages' notes about them.
 security:
   title: Security
   intro: "join.pycal.org watches who could take over our projects: who owns the PyCalendar org, who can write to its repos, and who reads our alerts."

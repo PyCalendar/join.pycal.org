@@ -356,7 +356,7 @@ describe("agreeing again", () => {
       (await auditTuples()).map(([action, data, actor]) => [action, data.previous, actor]),
     ).toEqual([
       ["member.removed", "active", TIMERS_ACTOR],
-      // Someone who lapsed agrees to every document again (plan 3.28, 2.1).
+      // Someone who lapsed agrees to every document again.
       ...REQUIRED_DOCS.map(() => ["agreement.signed", undefined, pidActor("p1")]),
       ["member.joined", "removed", pidActor("p1")],
     ]);

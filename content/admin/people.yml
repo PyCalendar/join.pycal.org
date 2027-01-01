@@ -1,7 +1,7 @@
 # Admin: /admin/people.
 # How to change wording: content/README.md
 
-# Admin-only: data requests that come by email (plan 3.28, 2.4.7).
+# Admin-only: data requests that come by email.
 people:
   title: People
   intro: When someone emails us about the data join.pycal.org keeps about them, and can't sign in to get or delete it themselves, do it for them here.

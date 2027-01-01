@@ -13,7 +13,7 @@ routes = [{ pattern = "join.pycal.org", custom_domain = true }]
 # No [vars] here: the deploy passes them with --var (see src/env.ts), and wrangler dev
 # reads them from .dev.vars.
 
-# Builds the wording in content/ into src/generated/ before dev and deploy (plan 3.33, C.2).
+# Builds the wording in content/ into src/generated/ before dev and deploy.
 # It writes into src/, so `wrangler dev` watches the wording and the script, not src/:
 # the build's own writes would otherwise start it again.
 [build]
@@ -24,7 +24,7 @@ watch_dir = ["content", "scripts", "public"]
 [assets]
 directory = "public"
 
-# The site's only cron (plan 3.20). The free plan allows 5 per account, shared with
+# The site's only cron. The free plan allows 5 per account, shared with
 # other projects, so later jobs join this one's handler (src/cron/index.ts).
 [triggers]
 crons = ["17 * * * *"]

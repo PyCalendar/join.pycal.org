@@ -1,7 +1,7 @@
 # /status/withdraw, withdrawing an agreement.
 # How to change wording: content/README.md
 
-# Withdrawing an agreement, and deleting your data (plan 3.28).
+# Withdrawing an agreement, and deleting your data.
 withdraw:
   title: Withdraw my agreement
   intro: After you withdraw, PyCal Gate closes what you open in repositories that ask people to agree first. What you've already opened stays open, and we keep the record of what you agreed to. You can agree again at any time.

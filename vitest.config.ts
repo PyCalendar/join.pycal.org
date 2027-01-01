@@ -13,7 +13,7 @@ function appKey() {
 }
 
 export default defineConfig(async () => {
-  // The wording in content/, checked and built into src/generated/ (plan 3.33, C.2).
+  // The wording in content/, checked and built into src/generated/.
   execFileSync(process.execPath, ["scripts/build.mjs"], { stdio: "inherit" });
   const migrations = await readD1Migrations("./migrations");
   // One key per App, so a test can tell if one App signs with the other's key.

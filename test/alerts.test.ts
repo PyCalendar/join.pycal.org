@@ -76,7 +76,7 @@ const PR_ARGS = itemArgs(REPO.full_name, "pr", 7);
 /** A close_failed alert's arguments for REPO's pr 7, failed on its last try. */
 const CLOSE_FAILED_ARGS = { ...PR_ARGS, attempts: TRIES };
 
-/** Arguments each security check's alert may carry (plan 3.25). */
+/** Arguments each security check's alert may carry. */
 const SECURITY_ARGS: [Alert["template"], Record<string, unknown>][] = [
   ["owners_changed", { unexpected: 1, missing: 0 }],
   ["write_access_changed", { repo: REPO.full_name, before: 0, after: 1 }],
@@ -110,7 +110,7 @@ describe("what an alert may carry", () => {
     ["repo_lost", { repo: REPO.full_name, action: "privatized" }],
     ...SECURITY_ARGS,
     ["write_access_changed", { repo: SITE_REPO, before: 2, after: 1 }],
-    // Any repo of the org, by its shape: registration comes from the installation (plan 3.26, 4.1).
+    // Any repo of the org, by its shape: registration comes from the installation.
     ["override", { ...ISSUE_ARGS, repo: `${ORG}/recurring-ical-events` }],
     ["ban_confirmed", {}],
   ];
@@ -119,7 +119,7 @@ describe("what an alert may carry", () => {
   });
 
   // Every template, with one repo and with several, so a placeholder the code stopped
-  // filling in shows here (plan 3.33, C.3): alerts aren't pages, so the page test misses them.
+  // filling in shows here: alerts aren't pages, so the page test misses them.
   const every: Record<Alert["template"], Record<string, unknown>> = {
     close_failed: CLOSE_FAILED_ARGS,
     installation_lost: { action: "suspend", count: 2, repos: [REPO.full_name] },
@@ -436,7 +436,7 @@ describe("the daily digest", () => {
   });
 });
 
-describe("a digest queued before 3.26", () => {
+describe("a digest queued by an older version", () => {
   it("still sends with its old project list flag, which is ignored", async () => {
     const old = {
       key: crypto.randomUUID(),

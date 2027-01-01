@@ -30,11 +30,11 @@ import {
   tokenUrl,
 } from "./helpers";
 
-// Placeholder ids and logins, shaped like the sandbox captures (plan 3.19 g). Repos carry
-// `private` as installation events and the installation's repo list do (F169).
+// Placeholder ids and logins, shaped like the sandbox captures. Repos carry
+// `private` as installation events and the installation's repo list do.
 export const REPO = { id: 101, full_name: `${ORG}/icalendar`, private: false };
 export const OTHER_REPO = { id: 102, full_name: `${ORG}/ical2jcal`, private: false };
-/** A repo the gate never registers: private (plan 3.26, 4.1). */
+/** A repo the gate never registers: private. */
 export const PRIVATE_REPO = { id: 103, full_name: `${ORG}/private-notes`, private: true };
 /** A repo the gate never registers: outside ORG. */
 export const OUTSIDE_REPO = { id: 106, full_name: "someone/elsewhere", private: false };
@@ -50,12 +50,12 @@ export const REPO_GUIDE = "https://icalendar.readthedocs.io/en/latest/contribute
 export const PACKAGES = `GET ${PACKAGES_URL}`;
 
 /**
- * pycal.org's package data as `/packages.json` publishes it (plan 3.26, 4.2): REPO with
+ * pycal.org's package data as `/packages.json` publishes it: REPO with
  * a guide, a package without one, and entries the reader must ignore.
  */
 export const packagesJson: Route = () =>
   Response.json([
-    // Every field pycal.org publishes (F180), so the entry to paste can be checked against it.
+    // Every field pycal.org publishes, so the entry to paste can be checked against it.
     {
       name: "icalendar",
       url: "https://icalendar.readthedocs.io/",
@@ -227,7 +227,7 @@ export function addCommented(kind: Kind) {
   ).bind(REPO.id, kind, NOW);
 }
 
-/** How many times the outbox tries a close before failing it (plan 3.22, 2.3 and addendum A). */
+/** How many times the outbox tries a close before failing it. */
 export const TRIES = BACKOFF_HOURS.length + 1;
 
 /** The alert arguments naming REPO's issue 7. */
@@ -249,7 +249,7 @@ export function everyKind(repoId: number, mode: string) {
   return [...KINDS].sort().map((kind) => ({ repo_id: repoId, kind, mode }));
 }
 
-/** Checks a delivery kept to plan 3.19 f: ≤ 3 D1 round trips, ≤ 50 statements, ≤ 2 reads of GitHub. */
+/** Checks a delivery kept to its budget: ≤ 3 D1 round trips, ≤ 50 statements, ≤ 2 reads of GitHub. */
 export function expectWithinBudget(d1: D1Counts, github: FetchSpy) {
   expectD1Budget(d1);
   const requests = calledRequests(github);

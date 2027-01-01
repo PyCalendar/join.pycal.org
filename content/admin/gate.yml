@@ -31,7 +31,7 @@ gate:
   hidden: private
   reopens: Reopens after agreeing
   notListed: Not on pycal.org yet
-  # What happens to a closed item once its author agrees (plan 3.32, 3).
+  # What happens to a closed item once its author agrees.
   reopenLabel: After its author agrees
   reopenOff: Stays closed
   reopenOn: Can be reopened
@@ -67,7 +67,7 @@ gate:
     not-enforced: the repo stopped enforcing
   enforceRefused: PyCal Gate can't write to this repository yet. Approve its permissions on {apps}, then try again.
   appsLink: PyCalendar's GitHub Apps page
-  # Reopen-on-join for one repo (plan 3.32, 3).
+  # Reopen-on-join for one repo.
   # The table of what happened to new items. Each cell is today's number, then the week's.
   countCaption: New items today / in the last {days} days
   countHead: What happened
@@ -78,7 +78,7 @@ gate:
   private: This repo is private, so the gate stays off.
   noGuide: pycal.org lists this repo, but without a contributing guide.
   guide: Contributing guide
-  # What pycal.org's package data says about a repo, as of the last refresh (plan 3.27, 2.5).
+  # What pycal.org's package data says about a repo, as of the last refresh.
   notPackage: This repo is part of the website, not a package, so pycal.org doesn't list it.
   packagesUnchecked: pycal.org's package list hasn't been checked for this repo yet. Refresh from GitHub to check it.
   notOnSite: "pycal.org doesn't list this repo yet. Add this entry to {file}, fill in the description and categories, and refresh from GitHub once it's merged:"

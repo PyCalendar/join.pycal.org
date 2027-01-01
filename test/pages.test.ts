@@ -267,7 +267,7 @@ describe("agreement pages", () => {
   it.each([
     agreementPath("coc"),
     agreementPath("membership-terms"),
-    // Retired in plan 3.26, decision 6.
+    // Retired.
     agreementPath("contributor-terms"),
     agreementPath("contributor-terms", 1),
     agreementPath("ai-policy", 2),

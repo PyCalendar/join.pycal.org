@@ -30,10 +30,10 @@ import { type Viewer, viewerOf } from "../lib/viewer";
 import { emailLink, messagePage, type ProblemProps, page } from "../views/Layout";
 import { Actions, Band, ButtonLink, DocText, Heading, Submit, Tick } from "../views/Parts";
 
-// A field people never see and form-filling bots fill in (plan 3.12).
+// A field people never see and form-filling bots fill in.
 export const HONEYPOT = "website_url";
 
-/** What each document's checkbox is named, before its id (plan 3.26, 3.2). */
+/** What each document's checkbox is named, before its id. */
 const AGREE_PREFIX = "agree-";
 
 /** The checkbox of a document, by its id and name. */
@@ -64,7 +64,7 @@ function nested(html: string): string {
 /**
  * One document on /join: an unsigned version's stored text inline, with its ids
  * prefixed so documents can't clash, then its own box, so reaching the box means
- * scrolling past the text. A signed one only says so (plan 3.26, 3.2).
+ * scrolling past the text. A signed one only says so.
  */
 async function DocBand({
   v,
@@ -266,7 +266,7 @@ function landingPage(from: From) {
   });
 }
 
-// fromOf takes the route's own parts, which the pattern already checked. Someone signed out
+// targetOf takes the route's own parts, which the pattern already checked. Someone signed out
 // sees why they're here before GitHub asks them anything; a post goes to sign in.
 join.use(
   FROM_ROUTE,
@@ -313,7 +313,7 @@ join.get(FROM_ROUTE, async (c) => {
   return c.html(reopenPage(from, viewerOf(c)));
 });
 
-// "Reopen it", from someone who has already agreed (plan 3.32).
+// "Reopen it", from someone who has already agreed.
 join.post(FROM_ROUTE, async (c) => {
   const db = c.env.DB;
   const githubId = c.var.githubId;
@@ -359,13 +359,13 @@ join.post(PATHS.join, async (c) => {
     standingReads(db, githubId, ts, true, macs),
     async (results) => {
       const s = standing(results);
-      // A ban is checked by fingerprint, so deleting your data doesn't clear it (plan 3.31, 2.4).
+      // A ban is checked by fingerprint, so deleting your data doesn't clear it.
       if (activeBan(s.bans, ts)) return { result: { kind: "banned" } as const };
       return decideAgreement(db, githubId, form, s, ts);
     },
   );
   // Agreeing through a gate comment's link leads back to it, where the person asks for the
-  // reopen with a button, confirming the item follows the rules (plan 3.32).
+  // reopen with a button, confirming the item follows the rules.
   if (from !== null && outcome.kind === "joined") {
     return c.redirect(fromPath(from.repo, from.kind, from.number), 303);
   }

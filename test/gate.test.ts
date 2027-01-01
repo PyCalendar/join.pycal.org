@@ -314,7 +314,7 @@ describe("observing new items", () => {
     const stray = await deliver(...newItem("issue", { repo: PRIVATE_REPO }));
     expect(await counted()).toEqual([]);
     expect(github).not.toHaveBeenCalled();
-    // Step 0a is the decision batch's mode read, then the delivery count (plan 3.26, 4.1).
+    // Step 0a is the decision batch's mode read, then the delivery count.
     expect(stray.d1.roundTrips).toBe(2);
     expect(await deliveries()).toMatchObject({ events: 2 });
   });
@@ -372,7 +372,7 @@ describe("installation events", () => {
       },
     ]);
     expect(await guides()).toEqual([{ repo_id: REPO.id, public: 1, guide_url: REPO_GUIDE }]);
-    // Plan 3.26, 4.4: one read, one write, one fetch.
+    // One read, one write, one fetch.
     expect(d1.roundTrips).toBeLessThanOrEqual(3);
   });
 

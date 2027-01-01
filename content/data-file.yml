@@ -1,7 +1,7 @@
 # What a person's downloaded data says about itself. The owners approve changes.
 # How to change wording: content/README.md
 
-# What the downloaded file says about itself, in its `about` field (plan 3.29, Section 4).
+# What the downloaded file says about itself, in its `about` field.
 dataFile:
   fields:
     format: The name of this file's layout. It changes only if a field changes meaning or is removed.

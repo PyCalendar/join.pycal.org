@@ -115,7 +115,7 @@ export async function wordCount(html: string): Promise<number> {
 
 /**
  * `html` with every heading id and every same-page link prefixed with `prefix`, so
- * several documents on one page can't clash (plan 3.26, 3.2). The stored text is untouched.
+ * several documents on one page can't clash. The stored text is untouched.
  */
 export function prefixIds(html: string, prefix: string): Promise<string> {
   const rewriter = new HTMLRewriter()

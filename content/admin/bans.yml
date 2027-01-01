@@ -1,7 +1,7 @@
 # Admin: /admin/bans.
 # How to change wording: content/README.md
 
-# Admin-only: suspensions and bans under the Code of Conduct (plan 3.31, 2.2).
+# Admin-only: suspensions and bans under the Code of Conduct.
 bans:
   title: Suspensions and bans
   # The parts of the page: what needs doing comes first.

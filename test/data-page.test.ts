@@ -1,4 +1,4 @@
-// Plan 3.29: a person's data in plain words, on /status/data and in the download.
+// A person's data in plain words, on /status/data and in the download.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agreementPath, PATHS } from "../src/config";

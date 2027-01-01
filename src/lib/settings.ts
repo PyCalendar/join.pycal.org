@@ -2,9 +2,9 @@
 export const SETTINGS = {
   resignDays: "resign_days",
   graceDays: "grace_days",
-  /** Says alerts stopped, and since when (plan 3.23 c). */
+  /** Says alerts stopped, and since when. */
   matrixBrokenSince: "matrix_broken_since",
-  /** The security checks' last-seen states (plan 3.25, 3.1); a missing row is the clean state. */
+  /** The security checks' last-seen states; a missing row is the clean state. */
   ownersCheck: "check:owners",
   invitationsCheck: "check:invitations",
   /** The watched repo the collaborator check looked at last; the next run takes the one after it. */
@@ -20,7 +20,7 @@ export type SettingKey = (typeof SETTINGS)[keyof typeof SETTINGS];
 /** What every security check's row starts with. */
 export const CHECK_PREFIX = "check:";
 
-/** The row holding a watched repo's collaborator baseline (plan 3.25, 3.1). */
+/** The row holding a watched repo's collaborator baseline. */
 export type RepoCheckKey = `${typeof CHECK_PREFIX}repo:${string}`;
 
 export function repoCheckKey(fullName: string): RepoCheckKey {

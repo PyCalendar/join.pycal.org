@@ -19,7 +19,7 @@ join:
   reopenIntro: If you opened this {item} and PyCal Gate closed it, we'll reopen it within the hour. Make sure it follows the rules you agreed to. If it doesn't, we can close it again and handle it under our Code of Conduct.
   reopenButton: Reopen it
   reopenNo: Not now
-  # One box per document (plan 3.26, 3.2).
+  # One box per document.
   agreeDoc: I agree to follow the {doc} of the PyCalendar organization.
   # Above each document.
   meta: Version {version}, published {date}. About {minutes} min to read.

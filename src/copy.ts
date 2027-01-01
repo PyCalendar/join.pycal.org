@@ -4,7 +4,7 @@ import type { CancelReason, ReopenSkip } from "./lib/enforce";
 import type { InstallAction, InstallStatus, Mode, Outcome } from "./lib/gate";
 import type { RoomFlag } from "./lib/matrix";
 
-// Every user-facing string lives in content/, as YAML (plan 3.33, C). scripts/build.mjs
+// Every user-facing string lives in content/, as YAML. scripts/build.mjs
 // checks it and builds src/generated/copy.ts; content/README.md says how to change it.
 export { copy };
 
@@ -13,7 +13,7 @@ export const PLACEHOLDER = /\{([a-z-]+)\}/g;
 
 /**
  * The `{name}` placeholders in a copy string's type, so a fill that misses one, or fills
- * one the text doesn't have, fails tsc (plan 3.33, C.3). A text whose wording isn't known
+ * one the text doesn't have, fails tsc. A text whose wording isn't known
  * when compiling takes any names.
  */
 export type Slots<S extends string> = string extends S

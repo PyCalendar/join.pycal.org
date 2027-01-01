@@ -1,7 +1,7 @@
 # One sentence for each log entry a person can see about themselves. The owners approve changes.
 # How to change wording: content/README.md
 
-# One sentence for each log entry that can be about a person (plan 3.29, Section 3).
+# One sentence for each log entry that can be about a person.
 log:
   signed: You agreed to the {doc}, version {version}.
   joinedFirst: You agreed to the rules, so you could contribute.

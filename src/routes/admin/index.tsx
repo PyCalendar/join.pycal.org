@@ -13,7 +13,7 @@ import { gate } from "./gate";
 import { people } from "./people";
 import { security } from "./security";
 
-/** Every admin page, behind the admin check: anyone else gets a plain 404 (plan 3.26, 2). */
+/** Every admin page, behind the admin check: anyone else gets a plain 404. */
 export const admin = new Hono<Admin>();
 
 const SECTIONS: AdminSection[] = [

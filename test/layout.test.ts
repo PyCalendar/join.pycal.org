@@ -1,4 +1,4 @@
-// Plan 3.33: every page has the site's layout, and nothing the design rules out.
+// Every page has the site's layout, and nothing the design rules out.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import checksYml from "../content/checks.yml?raw";
 import headersFile from "../public/_headers?raw";
@@ -14,7 +14,7 @@ import { type Rendered, renderedPages } from "./rendered";
 
 afterEach(() => vi.restoreAllMocks());
 
-/** What join.css may weigh, in bytes (plan 3.33, decision 4). */
+/** What join.css may weigh, in bytes. */
 const CSS_BUDGET = 8192;
 const CSP =
   "default-src 'self'; script-src 'none'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
@@ -109,7 +109,7 @@ describe("the styles", () => {
     for (const [, value] of rules.matchAll(/[\s;{](?:background|color|accent-color): ([^;]+);/g)) {
       expect(value).toMatch(/^(?:var\(--[\w-]+\)|none)$/);
     }
-    // Too pale to read, or to show where a control ends (plan 3.33, F260).
+    // Too pale to read, or to show where a control ends.
     expect(rules).not.toMatch(/color: var\(--stone-(?:200|400)\)/);
   });
 

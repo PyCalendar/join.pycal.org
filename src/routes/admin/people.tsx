@@ -29,7 +29,7 @@ import { Actions, Field, hintId, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
-/** Data requests that come by email (plan 3.28, 2.4.7). */
+/** Data requests that come by email. */
 export const people = new Hono<Admin>();
 
 /** The field naming whose data: a GitHub account's ID number, or a pid. */
@@ -208,7 +208,7 @@ function nobody(c: Context<Admin>, status: 400 | 404) {
 }
 
 /**
- * Someone's data for an admin to send with an email reply (plan 3.28, 2.4.7; 3.29, 2.6):
+ * Someone's data for an admin to send with an email reply:
  * the file programs read, or the same data in plain words as a page to read. Either way
  * it's downloaded and audited, so every admin look at someone's data is on record.
  */
@@ -225,7 +225,7 @@ function adminDownload(form: ExportForm) {
       ts,
       [
         pidRead(db, adminId),
-        // A pid lookup can't make fingerprints: those need the GitHub id (plan 3.31, deferrals).
+        // A pid lookup can't make fingerprints: those need the GitHub id.
         ...personalReads(
           db,
           who,
@@ -236,7 +236,7 @@ function adminDownload(form: ExportForm) {
       ],
       async ([adminPid, ...results]) => {
         const found = personalData(results);
-        // Someone whose data is deleted can still have old admin codes kept (plan 3.30, 2.6).
+        // Someone whose data is deleted can still have old admin codes kept.
         const subject = found.person?.pid ?? found.links.at(-1)?.pid;
         if (subject === undefined) return { result: null };
         const acting = await actingSubject(db, adminId, adminPid, ts);
@@ -301,7 +301,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
 });
 
 /**
- * "This code was mine" (plan 3.30, 2.8): an admin links back a code they used before they
+ * "This code was mine": an admin links back a code they used before they
  * deleted their data, from before every deletion kept such links. The claim is in the log.
  */
 people.post(`${PATHS.people}/claim`, async (c) => {

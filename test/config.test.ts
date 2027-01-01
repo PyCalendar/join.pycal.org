@@ -8,7 +8,7 @@ describe("documents config", () => {
 });
 
 describe("rule start dates", () => {
-  it("cover the clauses of plan 3.10 with real dates", () => {
+  it("cover every document with real dates", () => {
     expect(Object.keys(CLAUSE_STARTS).sort()).toEqual([
       "ai-policy.*",
       "coc.*",

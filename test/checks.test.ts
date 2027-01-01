@@ -188,7 +188,7 @@ describe("the owner check", () => {
     expect(row).not.toBe(await otherKey?.(drift));
   });
 
-  it("counts an expected owner GitHub doesn't list, such as a private one, as missing (until S25 a)", async () => {
+  it("counts an expected owner GitHub doesn't list, such as a private one, as missing", async () => {
     mockFetch(quietOrg({ [OWNERS]: listed([]) }));
     await check(HOURLY_RUN);
     expect(await queuedAlerts()).toEqual([["owners_changed", { unexpected: 0, missing: 1 }]]);

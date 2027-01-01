@@ -194,7 +194,7 @@ describe("the way to the admin pages", () => {
 });
 
 describe("admin guard", () => {
-  // Plan 3.26, 2: everyone GitHub doesn't confirm as an owner gets an unknown path's 404.
+  // Everyone GitHub doesn't confirm as an owner gets an unknown path's 404.
   it.each<[string, () => Promise<string>]>([
     ["isn't signed in", async () => ""],
     ["hasn't agreed", () => signIn(1)],

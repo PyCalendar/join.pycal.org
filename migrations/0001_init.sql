@@ -1,4 +1,4 @@
--- join.pycal.org schema, as of plan revision 3.14.
+-- join.pycal.org schema.
 -- Privacy rule: a GitHub numeric id is kept long-term only in `subjects`.
 -- Everything else refers to people by `subjects.id` or by `pid`.
 
@@ -54,10 +54,10 @@ CREATE TABLE signatures (
 );
 
 -- Membership ------------------------------------------------------------
--- Joining is instant on the checkbox plus signatures (3.12): no applications,
+-- Joining is instant on the checkbox plus signatures: no applications,
 -- no review queue, no signals.
 
--- One membership for every PCE project (3.7). No GitHub role (3.6).
+-- One membership for every PCE project. No GitHub role.
 CREATE TABLE memberships (
   subject_id     INTEGER PRIMARY KEY REFERENCES subjects (id) ON DELETE CASCADE,
   state          TEXT NOT NULL CHECK (state IN
@@ -93,8 +93,8 @@ CREATE TABLE throttle (
   PRIMARY KEY (key, window_start)
 );
 
--- Outbox: notifications, gate actions and reopen-on-join. No access changes (3.6).
--- A reopen exists only as an op here and is removed once done (3.12).
+-- Outbox: notifications, gate actions and reopen-on-join. No access changes.
+-- A reopen exists only as an op here and is removed once done.
 CREATE TABLE github_ops (
   id            INTEGER PRIMARY KEY,
   kind          TEXT NOT NULL CHECK (kind IN
@@ -121,7 +121,7 @@ CREATE TABLE gate_repos (
   installation_id    INTEGER NOT NULL,
   outside            INTEGER NOT NULL DEFAULT 0 CHECK (outside IN (0, 1)),
   consent_ref        TEXT,                              -- URL of the repo admin's written consent
-  consent_checked_at TEXT,                              -- role_name admin check (F28)
+  consent_checked_at TEXT,                              -- role_name admin check
   reopen_on_join     INTEGER NOT NULL DEFAULT 0 CHECK (reopen_on_join IN (0, 1)),
   updated_at         TEXT    NOT NULL,
   CHECK ((consent_ref IS NULL) = (consent_checked_at IS NULL)),

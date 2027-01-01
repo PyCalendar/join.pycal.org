@@ -197,7 +197,7 @@ describe("agreeing", () => {
     expect(body).toContain(
       `<button type="submit" class="btn btn-primary">${copy.join.submit}</button>`,
     );
-    // No frame, no script and nothing from another site (plan 3.26, 3.1).
+    // No frame, no script and nothing from another site.
     expect(body).not.toMatch(/<iframe|<script|src="https?:/);
     expect(csp).not.toContain("frame-src");
     expect(csp).toContain("script-src 'none'");

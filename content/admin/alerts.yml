@@ -1,7 +1,7 @@
 # Admin: what the alert bot posts in the maintainers' room.
 # How to change wording: content/README.md
 
-# Admin-only: what the alert bot posts in the maintainers' room (plan 3.23), and the admin
+# Admin-only: what the alert bot posts in the maintainers' room, and the admin
 # pages' notes about it.
 alerts:
   closeFailed: PyCal Gate couldn't close {item} after {attempts} tries. {link}
@@ -42,7 +42,7 @@ alerts:
     removed: removed
   digest:
     title: Daily summary from join.pycal.org for {date} (UTC)
-    # Counts use the gate page's outcome names, and this for overrides.
+    # Counts use the gate page's names for what happened.
     gate: "PyCal Gate yesterday:"
     nothingNew: nothing new.
     overridden: Reopened by a maintainer

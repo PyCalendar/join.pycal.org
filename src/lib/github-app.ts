@@ -39,7 +39,7 @@ export function joinApp(env: Env): AppInstallation {
   };
 }
 
-/** PyCal Gate, the private, read-only App that watches new items (plan 3.19). */
+/** PyCal Gate, the private, read-only App that watches new items. */
 export function gateApp(env: Env): GitHubApp {
   const s = settings(env, "PyCal Gate", ["GATE_APP_CLIENT_ID", "GATE_APP_PRIVATE_KEY"]);
   return {
@@ -54,7 +54,7 @@ export function gateInstallation(env: Env, installationId: number): AppInstallat
   return { ...gateApp(env), installationId: String(installationId) };
 }
 
-/** What an installation token may do. Each job asks only for what it needs (plan 3.9). */
+/** What an installation token may do. Each job asks only for what it needs. */
 export interface Scope {
   /** Repo names without the owner; omitted for org-only permissions. */
   repositories?: string[];
@@ -85,7 +85,7 @@ export function repoMetadata(fullName: string): Scope {
   return { repositories: [repoName(fullName)], ...INSTALLED_REPOS };
 }
 
-/** The permissions PyCal Gate needs to close and lock each kind (plan 3.22, 2.1). */
+/** The permissions PyCal Gate needs to close and lock each kind. */
 export const ITEM_PERMISSIONS = ["issues", "pull_requests", "discussions"] as const;
 
 /**
@@ -109,9 +109,9 @@ const PKCS8 = /^-----BEGIN PRIVATE KEY-----([A-Za-z0-9+/=\s]+)-----END PRIVATE K
 /** The role GitHub gives an org owner, in memberships, owner lists and invitations. */
 const OWNER_ROLE = "admin";
 
-/** How long a "not an owner" answer is reused (plan 3.16). */
+/** How long a "not an owner" answer is reused. */
 export const NOT_OWNER_MS = 10 * MINUTE_MS;
-/** How many "not an owner" answers one isolate keeps (plan 3.16). */
+/** How many "not an owner" answers one isolate keeps. */
 export const NOT_OWNER_MAX = 1000;
 
 /**
@@ -242,8 +242,8 @@ export interface FoundAccount {
 }
 
 /**
- * Looks up an account by login with PyCal Join's token (plan 3.31, 2.2; GitHub lists
- * `GET /users/{username}` for installation tokens, F221). Null when GitHub has no such
+ * Looks up an account by login with PyCal Join's token (GitHub allows
+ * `GET /users/{username}` for installation tokens). Null when GitHub has no such
  * account; throws GitHubError when it can't answer.
  */
 export async function findAccount(
@@ -293,11 +293,12 @@ export async function isOrgOwner(
   return false;
 }
 
-// GitHub's base roles: maintain reads as write and triage as read, so custom roles count by their base.
+// GitHub's base roles: maintain reads as write and triage as read, so custom roles count by
+// their base.
 const CAN_WRITE = new Set(["admin", "write"]);
 
 /**
- * Whether `login` can write to `fullName`, asked live (plan 3.19 step 4). An account
+ * Whether `login` can write to `fullName`, asked live. An account
  * GitHub doesn't know can't. Throws GitHubError when GitHub can't answer.
  */
 export async function canWrite(
@@ -320,14 +321,14 @@ export interface Repo {
   full_name: string;
 }
 
-/** A repo as installation events and the installation's repo list bring it (F169). */
+/** A repo as installation events and the installation's repo list bring it. */
 export interface ListedRepo extends Repo {
   private?: boolean;
 }
 
 /**
  * Whether `installationId` has accepted write on every item permission, asked with the
- * App's own token (plan 3.22, 2.1). Throws GitHubError when GitHub can't answer.
+ * App's own token. Throws GitHubError when GitHub can't answer.
  */
 export async function canAct(env: Env, installationId: number, clock: Clock): Promise<boolean> {
   const jwt = await appJwt(gateApp(env), clock);
@@ -415,13 +416,13 @@ interface RepoPermissions {
 
 /**
  * Whether `p` reaches write. Listed permissions that are missing count as write, so a
- * gap in GitHub's answer never hides a grant (plan 3.9).
+ * gap in GitHub's answer never hides a grant.
  */
 export function mayWrite(p: RepoPermissions | undefined): boolean {
   return p === undefined || p.admin === true || p.maintain === true || p.push === true;
 }
 
-/** ORG's owners as GitHub lists them to PyCal Join, read with org Members: read (plan 3.25, F164). */
+/** ORG's owners as GitHub lists them to PyCal Join, read with org Members: read. */
 export async function orgOwners(env: Env, clock: Clock): Promise<Account[]> {
   const token = await installationToken(joinApp(env), MEMBERSHIP_READS, clock);
   const owners = await listOf<Account>(`/orgs/${ORG}/members`, token, { role: OWNER_ROLE });
@@ -430,8 +431,7 @@ export async function orgOwners(env: Env, clock: Clock): Promise<Account[]> {
 
 /**
  * A repo the security checks watch: a repo PyCal Gate registered and is installed on,
- * under its installation, or one of SITE_REPOS it doesn't, read by PyCal Join (null)
- * (plan 3.25, 3.1; 3.26, 4.3).
+ * under its installation, or one of SITE_REPOS it doesn't, read by PyCal Join (null).
  */
 export interface WatchedRepo {
   full_name: string;
@@ -447,7 +447,7 @@ export interface Collaborator extends Account {
 /**
  * Everyone with access to `repo`, directly or through a team, read with Metadata: read
  * only, with a token for that repo alone, so one renamed or removed repo can't fail
- * another's read. GitHub leaves org owners out of an App's list (F81); the owner check
+ * another's read. GitHub leaves org owners out of an App's list; the owner check
  * covers them.
  */
 export async function repoCollaborators(

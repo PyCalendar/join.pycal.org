@@ -9,7 +9,7 @@ import { DAY_MS, HOUR_MS } from "./time";
 
 /**
  * How many watched repos are checked every day: the hourly cron takes one per run. Past
- * this, some aren't, and /admin/security says so (plan 3.26, 4.3).
+ * this, some aren't, and /admin/security says so.
  */
 export const REPOS_PER_DAY = DAY_MS / HOUR_MS;
 
@@ -19,7 +19,7 @@ const OWNER_IDS = "EXPECTED_OWNER_IDS" satisfies keyof Env;
 /** A GitHub id as EXPECTED_OWNER_IDS lists it: digits only, no leading zero. */
 const GITHUB_ID = /^[1-9]\d*$/;
 
-/** The settings only the security checks read (plan 3.25, 3.2). A check whose setting is unset is skipped. */
+/** The settings only the security checks read. A check whose setting is unset is skipped. */
 const CHECK_SETTINGS = [
   "CHECKS_HASH_KEY",
   OWNER_IDS,
@@ -53,7 +53,7 @@ export interface RoomWatch {
   people: string[];
 }
 
-/** The room check's settings, or null while any is unset and the check is skipped (plan 3.25, 3.2). */
+/** The room check's settings, or null while any is unset and the check is skipped. */
 export function roomWatch(env: Env): RoomWatch | null {
   const config = matrixConfig(env);
   const bot = env.MATRIX_BOT_USER;
@@ -65,7 +65,7 @@ export function roomWatch(env: Env): RoomWatch | null {
 export type StateHash = (value: unknown) => Promise<string>;
 
 /**
- * The hash the checks keep in place of who they found (plan 3.25, 3.1), keyed by
+ * The hash the checks keep in place of who they found, keyed by
  * CHECKS_HASH_KEY so nobody can try every small GitHub id against it. Null while the key
  * is unset, and the checks that hash are skipped.
  */
@@ -96,7 +96,7 @@ export interface Writers {
   writers: number;
 }
 
-/** Who of `listed` can write, hashed as sorted (id, role_name) pairs (plan 3.25, 3.1). */
+/** Who of `listed` can write, hashed as sorted (id, role_name) pairs. */
 export async function writersOf(listed: Collaborator[], hash: StateHash): Promise<Writers> {
   const people = listed.filter((c) => mayWrite(c.permissions)).sort((a, b) => a.id - b.id);
   return {
@@ -164,7 +164,7 @@ export function checksRead(db: D1Database): D1PreparedStatement {
 
 /**
  * What `checksRead` found: the watched repos, those PyCal Gate registered and is installed
- * on first, then SITE_REPOS it doesn't, each once (plan 3.26, 4.3); and each check's row
+ * on first, then SITE_REPOS it doesn't, each once; and each check's row
  * by key.
  */
 export interface Checked {

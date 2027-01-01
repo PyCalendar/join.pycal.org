@@ -48,7 +48,7 @@ export interface DataViewProps {
 }
 
 /**
- * A person's data in plain words (plan 3.29, 2.3): their account, agreement, signatures,
+ * A person's data in plain words: their account, agreement, signatures,
  * sign-ins, gate closes and log. Admin entries come last, folded away.
  */
 export function PersonalDataView({ data, githubId, origin, signedInAt }: DataViewProps) {

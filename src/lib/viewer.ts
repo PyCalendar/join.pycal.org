@@ -11,7 +11,7 @@ export interface Viewer {
 
 /**
  * The viewer of a signed-in page. Owners are told apart by EXPECTED_OWNER_IDS, which
- * costs no GitHub call; the admin pages still ask GitHub every time (plan 3.16).
+ * costs no GitHub call; the admin pages still ask GitHub every time.
  */
 export function viewerOf<E extends SignedIn>(c: Context<E>): Viewer {
   return viewerFor(c.env, c.var.githubId);

@@ -55,7 +55,7 @@ export const OUTCOMES = [
   "closed",
   "missed_caught",
   "skipped_transfer",
-  // Reopening once the author agrees (plan 3.32, 2.4).
+  // Reopening once the author agrees.
   "reopened_on_join",
   "reopen_skipped",
 ] as const;
@@ -85,12 +85,12 @@ export interface Item {
   author: Account;
 }
 
-/** A new item. A transferred one needs write on both repos (plan 3.12, F118). */
+/** A new item. A transferred one needs write on both repos. */
 export interface NewItem extends Item {
   transferred: boolean;
 }
 
-/** What an item event brings: a new item, or a closed one someone reopened (plan 3.22, 2.6). */
+/** What an item event brings: a new item, or a closed one someone reopened. */
 export type ItemEvent =
   { type: "new"; item: NewItem } | { type: "reopened"; item: Item; sender: Account };
 
@@ -114,7 +114,7 @@ interface Payload {
   [field: string]: unknown;
 }
 
-/** The item event a delivery brings, or null for every other event and action (plan 3.19 a). */
+/** The item event a delivery brings, or null for every other event and action. */
 export function itemEvent(event: string, payload: Payload): ItemEvent | null {
   const wanted = ITEM_EVENTS.get(event);
   if (wanted === undefined) return null;
@@ -189,7 +189,7 @@ export function itemRef(item: Item): ItemRef {
 interface ModeRow {
   mode: Mode;
   enforce_since: string | null;
-  /** Whether the repo reopens items once their author agrees (plan 3.32, 2.1). */
+  /** Whether the repo reopens items once their author agrees. */
   reopen_on_join?: number;
 }
 
@@ -252,7 +252,7 @@ export function heldIn(
 
 /**
  * Which of `items` the gate already saw and already commented on, in one read: rows of
- * repo_id, kind, number and the table they're from (plan 3.31, 2.4).
+ * repo_id, kind, number and the table they're from.
  */
 export function seenAndCommented(db: D1Database, items: Item[]): D1PreparedStatement {
   const sql = (table: string) =>
@@ -361,7 +361,7 @@ export type WriteCheck = ReturnType<typeof writeChecks>;
 
 /**
  * Queues closing and locking `item`, with a comment unless it already `commented`, and
- * returns the statements, the audit entry and the op to send (plan 3.22, 2.2). The
+ * returns the statements, the audit entry and the op to send. The
  * comment greets people who lapsed differently from people who never agreed. The caller
  * records the item's outcome, since only it knows whether the gate saw the item before.
  */
@@ -415,12 +415,12 @@ function nothingToSend(): Handled {
 }
 
 /**
- * Decides a new item (plan 3.19 and 3.22): step 0a (the repo is registered and the
- * kind's mode isn't off, from the decision batch's mode read, plan 3.26, 4.1), then 2
- * (allowed bot), 3 (has agreed) and 4 (can write, asked live). Observe counts what it would close; enforce
- * queues closing it, in one audited write. Everything is written with the delivery's
- * GUID, so a redelivery changes nothing. Throws GitHubError when GitHub can't answer
- * step 4, writing nothing, so GitHub can deliver it again.
+ * Decides a new item: step 0a (the repo is registered and the
+ * kind's mode isn't off, from the decision batch's mode read), then 2
+ * (allowed bot), 3 (has agreed) and 4 (can write, asked live). Observe counts what it would
+ * close; enforce queues closing it, in one audited write. Everything is written with the
+ * delivery's GUID, so a redelivery changes nothing. Throws GitHubError when GitHub can't
+ * answer step 4, writing nothing, so GitHub can deliver it again.
  */
 export async function handleNew(
   env: Env,
@@ -463,7 +463,7 @@ export async function handleNew(
 /**
  * Steps 0a (transfers) to 4 for a new item `mode` reaches. Step 0c, a ban under the Code
  * of Conduct, comes before bots, agreement and write access, and closes only where the
- * kind enforces, since observe promises to close nothing (plan 3.31, decision 4).
+ * kind enforces, since observe promises to close nothing.
  */
 async function judge(
   item: NewItem,
@@ -482,9 +482,9 @@ async function judge(
 }
 
 /**
- * Decides a reopened item the gate closed (plan 3.22, 2.6). Only enforce looks at
+ * Decides a reopened item the gate closed. Only enforce looks at
  * reopens. A sender who can write overrides the gate: the item stays open, any close
- * still queued is cancelled, and the room gets a notice (plan 3.23 a). An author who has
+ * still queued is cancelled, and the room gets a notice. An author who has
  * agreed by now keeps it open. Anyone else gets it closed and locked again, without a
  * second comment.
  */
@@ -591,7 +591,7 @@ export function countItem(
     .bind(day, item.repo.id, item.kind, outcome);
 }
 
-/** Counts a delivery past the action filter for its UTC day, keeping the largest body (plan 3.3). */
+/** Counts a delivery past the action filter for its UTC day, keeping the largest body. */
 function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedStatement {
   return db
     .prepare(
@@ -603,14 +603,14 @@ function countDelivery(db: D1Database, day: string, bytes: number): D1PreparedSt
 }
 
 /**
- * Whether the gate registers `r`: a public repo of ORG (plan 3.26, 4.1). A repo whose
- * visibility isn't given counts as private. Outside repos come with their own slice.
+ * Whether the gate registers `r`: a public repo of ORG. A repo whose
+ * visibility isn't given counts as private.
  */
 function registrable(r: ListedRepo): boolean {
   return r.private === false && isOrgRepo(r.full_name);
 }
 
-/** What happened to an installation, as GitHub names its actions (F149). */
+/** What happened to an installation, as GitHub names its actions. */
 export type InstallAction = "created" | "added" | "deleted" | "suspend" | "unsuspend" | "removed";
 
 /** Where each action leaves the repos it touches, as the admin page shows it. */
@@ -635,7 +635,7 @@ export interface InstallationChange {
 type RepoList = "repositories" | "repositories_added" | "repositories_removed";
 
 /**
- * The installation events GitHub sends every App (F149), keyed "event.action", with the
+ * The installation events GitHub sends every App, keyed "event.action", with the
  * payload field that lists their repos, or null when they cover the whole installation.
  */
 const INSTALL_EVENTS = new Map<string, [InstallAction, RepoList | null]>([
@@ -659,7 +659,7 @@ export function installationChange(event: string, p: Payload): InstallationChang
   };
 }
 
-/** The `repository` event's actions the gate acts on (plan 3.26, 4.1, F168). */
+/** The `repository` event's actions the gate acts on. */
 const REPO_ACTIONS = ["privatized", "publicized", "renamed", "transferred", "deleted"] as const;
 
 export type RepoAction = (typeof REPO_ACTIONS)[number];
@@ -696,21 +696,21 @@ export interface StoredRepo {
   full_name: string;
   installation_id: number;
   status: InstallStatus;
-  /** 1 for a public repo, 0 once GitHub says it's private (plan 3.26, 4.4). */
+  /** 1 for a public repo, 0 once GitHub says it's private. */
   public: number;
   guide_url: string | null;
   /**
    * 1 when pycal.org's package data lists it, 0 when it doesn't, null before the first
-   * check and for the website repos (plan 3.27, 2.2).
+   * check and for the website repos.
    */
   in_packages: number | null;
-  /** 1 when it reopens a gate-closed item once its author agrees (plan 3.32). */
+  /** 1 when it reopens a gate-closed item once its author agrees. */
   reopen_on_join: number;
   /** 1 when any kind closes items on it. */
   enforcing: number;
 }
 
-/** Reads every stored repo with its status, which install handling keeps (plan 3.25, 3.4). */
+/** Reads every stored repo with its status, which install handling keeps. */
 export function storedRepos(db: D1Database): D1PreparedStatement {
   return db.prepare(
     `SELECT repo_id, full_name, installation_id, status, public, guide_url, in_packages,
@@ -759,7 +759,7 @@ function touched({ action, installationId, repos }: InstallationChange, stored: 
 /**
  * The changes `changes` implies once the stored repos are known: each add, followed by
  * any stored public repo it lists as private, which GitHub made private while the event
- * saying so was missed (plan 3.26, 4.1).
+ * saying so was missed.
  */
 function withPrivatized(changes: GateChange[], stored: StoredRepo[]): GateChange[] {
   return changes.flatMap((c) => {
@@ -777,7 +777,7 @@ function withPrivatized(changes: GateChange[], stored: StoredRepo[]): GateChange
 }
 
 /**
- * The alert for a change that touched `repos` (plan 3.23 a): urgent when the gate went
+ * The alert for a change that touched `repos`: urgent when the gate went
  * off for them, a notice otherwise. Repos waiting for GitHub to name them are counted only.
  */
 function installationAlert(action: InstallAction, repos: Repo[]): Alert {
@@ -788,7 +788,7 @@ function installationAlert(action: InstallAction, repos: Repo[]): Alert {
   });
 }
 
-/** A notice for repos an installation event adds that the gate doesn't register (plan 3.26, 4.1). */
+/** A notice for repos an installation event adds that the gate doesn't register. */
 function unknownRepos(changes: GateChange[]): Alert[] {
   const names = changes
     .filter(isAdd)
@@ -822,7 +822,7 @@ function freeNames(db: D1Database, repos: Repo[], ts: string): D1PreparedStateme
     .bind(ts, idNamePairs(repos));
 }
 
-/** Turns every kind of `ids` off, modes first as the 0004 triggers expect (plan 3.26, 4.1). */
+/** Turns every kind of `ids` off, modes first as the 0004 triggers expect. */
 function modesOff(db: D1Database, ids: number[], ts: string): D1PreparedStatement {
   return db
     .prepare(
@@ -884,7 +884,7 @@ function installationStatements(
       ),
     );
   }
-  // Where the change leaves its repos, in the same write as its audit row (plan 3.25, 3.4).
+  // Where the change leaves its repos, in the same write as its audit row.
   statements.push(
     db
       .prepare(
@@ -896,10 +896,10 @@ function installationStatements(
 }
 
 /**
- * What a repo change writes, or null when the stored repo is already where it leaves it
- * (plan 3.26, 4.1): made private, deleted or transferred out of ORG, its modes go off and
- * it's hidden; made public, it shows again with its modes still off; renamed, it takes
- * its new name. A repo the gate doesn't keep is left alone.
+ * What a repo change writes, or null when the stored repo is already where it leaves it: made
+ * private, deleted or transferred out of ORG, its modes go off and it's hidden; made public,
+ * it shows again with its modes still off; renamed, it takes its new name. A repo the gate
+ * doesn't keep is left alone.
  */
 function repoStatements(
   db: D1Database,
@@ -931,7 +931,7 @@ function repoStatements(
 
 /**
  * Whether a repo change turns the gate off for the repo: made private, deleted or moved
- * out of ORG. A repo that was closing items then alerts the room (owner, 2026-12-10).
+ * out of ORG. A repo that was closing items then alerts the room.
  */
 function stopsGating({ action, repo }: RepoChange): boolean {
   return (
@@ -941,7 +941,7 @@ function stopsGating({ action, repo }: RepoChange): boolean {
   );
 }
 
-/** What pycal.org's package data says about one checked repo (plan 3.27, 2.2). */
+/** What pycal.org's package data says about one checked repo. */
 interface PackageState {
   id: number;
   guide: string | null;
@@ -989,14 +989,14 @@ export type Reporter = typeof GITHUB_ACTOR | { githubId: number };
 /**
  * Records installation and repo changes in one audited write, together with `alongside`:
  * public repos of ORG added with every kind off, repos removed, suspended or made private
- * turned off (plan 3.19 d, 3.26, 4.1), each installation change with its alert (plan 3.23
- * a). An event that adds repos the gate doesn't register also queues a notice; a refresh
- * lists them every time, so it doesn't. When something is added, pycal.org's package data
- * is read, at most once, and each added repo's guide and listing are written; a failed
- * read leaves them as they were (plan 3.26, 4.2). An added repo it doesn't list, and
- * didn't list last time either, is reported once with an audit row (plan 3.27, 2.3). `changes` is worked out from the stored
- * repos, read in the same batch as the chain head. When nothing changes, `alongside`, the
- * listing and any notice are written on their own. Returns the alerts to send.
+ * turned off, each installation change with its alert. An event that adds repos the gate
+ * doesn't register also queues a notice; a refresh lists them every time, so it doesn't. When
+ * something is added, pycal.org's package data is read, at most once, and each added repo's
+ * guide and listing are written; a failed read leaves them as they were. An added repo it
+ * doesn't list, and didn't list last time either, is reported once with an audit row.
+ * `changes` is worked out from the stored repos, read in the same batch as the chain head.
+ * When nothing changes, `alongside`, the listing and any notice are written on their own.
+ * Returns the alerts to send.
  */
 export async function recordInstallations(
   db: D1Database,
@@ -1087,7 +1087,7 @@ export async function recordInstallations(
 /**
  * The changes a `repository` event brings, once the stored repos are known: a public repo
  * of ORG the gate doesn't keep yet, such as one made public, is registered like an add,
- * unless it was deleted; anything else is the repo change itself (plan 3.26, 4.1).
+ * unless it was deleted; anything else is the repo change itself.
  */
 export function repositoryChanges(change: RepoChange, stored: StoredRepo[]): GateChange[] {
   const kept = stored.some((r) => r.repo_id === change.repo.id);
@@ -1123,13 +1123,13 @@ export interface ListedProject {
   outside: number;
   /** Each kind's mode, as a JSON object. */
   modes: string;
-  /** Whether it reopens items once their author agrees (plan 3.32, 2.5). */
+  /** Whether it reopens items once their author agrees. */
   reopen_on_join: number;
 }
 
 /**
  * The repos the public pages list, for a batch: registered, installed and public, by
- * name (plan 3.26, 4.3). A repo waiting for GitHub to name it again isn't listed.
+ * name. A repo waiting for GitHub to name it again isn't listed.
  */
 export function listedProjects(db: D1Database): D1PreparedStatement {
   return db.prepare(
@@ -1145,11 +1145,14 @@ export function listedProjects(db: D1Database): D1PreparedStatement {
 
 export type RepoOutcome = "saved" | "missing" | "private" | "no-write";
 
-/** What an admin changed about one repo. What they left alone isn't here, so saving an old page can't undo someone else's change. */
+/**
+ * What an admin changed about one repo. What they left alone isn't here, so saving an old
+ * page can't undo someone else's change.
+ */
 export interface RepoRequest {
   repoId: number;
   modes: Partial<Record<Kind, Mode>>;
-  /** Whether it reopens items once their author agrees (plan 3.32, 3). */
+  /** Whether it reopens items once their author agrees. */
   reopen?: boolean;
   githubId: number;
   ts: string;
@@ -1173,8 +1176,8 @@ export function repoReads(db: D1Database, { repoId, githubId }: RepoRequest) {
 /**
  * Decides an admin's changes to one repo, all of them or none: what already is as asked is
  * left out, and each change gets its own audit entry. Turning anything on needs a public
- * repo. Enforcing and reopening also need `canWrite` to confirm the installation may write
- * (plan 3.22, 2.1), and enforcing starts from now.
+ * repo. Enforcing and reopening also need `canWrite` to confirm the installation may write,
+ * and enforcing starts from now.
  */
 export async function decideRepo(
   db: D1Database,
@@ -1199,7 +1202,7 @@ export async function decideRepo(
   const reopens = reopen !== row.reopen_on_join;
   if (modes.length === 0 && !reopens) return { result: "saved" };
   const reopenOn = reopens && reopen === 1;
-  // The 0004 triggers refuse a private repo too; this answers with a page (plan 3.26, 4.4).
+  // The 0004 triggers refuse a private repo too; this answers with a page.
   if (row.public === 0 && (reopenOn || modes.some((m) => m.to !== "off"))) {
     return { result: "private" };
   }

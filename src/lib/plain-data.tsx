@@ -35,7 +35,7 @@ export interface LogRow {
 
 /**
  * What describing a row needs: the person's codes (their current one and any old ones kept
- * as an admin's, plan 3.30), repo names by id, and the site's origin.
+ * as an admin's), repo names by id, and the site's origin.
  */
 export interface Context {
   pids: readonly string[];
@@ -44,7 +44,7 @@ export interface Context {
 }
 
 /**
- * The actions this page has a sentence for (plan 3.29, Section 3). `member.joined` and
+ * The actions this page has a sentence for. `member.joined` and
  * `member.renewed` are chosen in code, so they're listed here for the coverage test.
  */
 export const DESCRIBED_ACTIONS = [

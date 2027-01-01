@@ -1,4 +1,4 @@
-// Plan 3.28: withdrawing an agreement, downloading your data and deleting it.
+// Withdrawing an agreement, downloading your data and deleting it.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agreementPath, PATHS, PRIVACY_POLICY, REQUIRED_DOCS } from "../src/config";
@@ -140,7 +140,7 @@ describe("downloading your data", () => {
   it("gives someone who never agreed an empty file, recording nothing", async () => {
     const res = await post(PATHS.exportData, [], await signIn(PERSON_ID));
     expect(res.status).toBe(200);
-    // Their sign-in is kept by GitHub id, so it's in the file (plan 3.29, F199).
+    // Their sign-in is kept by GitHub id, so it's in the file.
     expect(await res.json()).toMatchObject({
       person: null,
       signatures: [],
@@ -224,7 +224,7 @@ describe("/admin/people", () => {
       cookie,
     );
     expect(res.status).toBe(200);
-    // Admin posts read the session, then the admin check, then the audited write (F193).
+    // Admin posts read the session, then the admin check, then the audited write.
     expect(d1.roundTrips).toBeLessThanOrEqual(4);
     expect(await tablesHolding(PERSON_ID)).toEqual([]);
     expect((await auditEntries()).at(-1)).toMatchObject({

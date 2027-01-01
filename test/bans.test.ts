@@ -1,4 +1,4 @@
-// Plan 3.31: suspensions and bans under the Code of Conduct.
+// Suspensions and bans under the Code of Conduct.
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PATHS } from "../src/config";
