@@ -22,7 +22,7 @@ rules:
   handledLink: how reports are handled and what can follow
   appealLink: how to appeal a decision
   bans: While an account is suspended or banned, it can't agree to the rules, and PyCal Gate closes what it opens in the repositories that ask people to agree first. One admin proposes a suspension or ban, and it takes effect only when a second admin confirms it.
-  starts: "The rules apply to what people do from these dates:"
+  starts: "We only act on what someone did after the rule started:"
   clauses:
     coc.*: The Code of Conduct
     coc.other.5-ai-policy: The Code of Conduct's rule on following the AI policy

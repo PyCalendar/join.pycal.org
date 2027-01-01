@@ -1,5 +1,13 @@
 import { type Context, Hono } from "hono";
-import { DOCS, type DocId, PATHS, REQUIRED_DOCS, repoUrl } from "../../config";
+import {
+  DOCS,
+  type DocId,
+  PATHS,
+  REQUIRED_DOCS,
+  RULE_DATES_PATH,
+  RULE_DATES_URL,
+  repoUrl,
+} from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { countActive } from "../../lib/agreement";
@@ -73,6 +81,11 @@ function checkPage(
                 <label for="material">{copy.admin.material}</label>
               </div>
               <p>{fillParts(copy.admin.materialMoves, { count: moves })}</p>
+              <p>
+                {fillParts(copy.admin.startDates, {
+                  file: <a href={RULE_DATES_URL}>{RULE_DATES_PATH}</a>,
+                })}
+              </p>
             </fieldset>
           )}
           <Submit primary>

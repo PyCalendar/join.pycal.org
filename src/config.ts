@@ -158,7 +158,9 @@ export const PRIVACY_POLICY = `${PYCAL_ORIGIN}/privacy/#join-pycal-org`;
 
 /**
  * The day each rule applies from: conduct before it can't be acted on under that rule
- * (plan 3.10). /rules shows these, and the bans slice checks against them.
+ * (plan 3.10). /rules shows these, and proposing a ban checks against them. They aren't the
+ * documents' version dates: a new rule, or a stricter one, gets its own entry, and no other
+ * edit changes them.
  */
 export const CLAUSE_STARTS = {
   "coc.*": "2026-04-16",
@@ -245,6 +247,10 @@ export function repoUrl(fullName: string): string {
 
 /** Where an owner approves what the org's GitHub Apps ask for. */
 export const ORG_APPS_URL = `${GITHUB_WEB}/organizations/${ORG}/settings/installations`;
+
+/** Where CLAUSE_STARTS is, for admins publishing a version with a new rule. */
+export const RULE_DATES_PATH = "src/config.ts";
+export const RULE_DATES_URL = `${repoUrl(JOIN_REPO)}/blob/HEAD/${RULE_DATES_PATH}`;
 
 /** pycal.org's package data on GitHub, on its default branch, for admins to edit. */
 export const PACKAGES_SOURCE_URL = `${repoUrl(SITE_REPO)}/blob/HEAD/${PACKAGES_SOURCE_PATH}`;

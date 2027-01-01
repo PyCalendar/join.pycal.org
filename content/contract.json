@@ -14,6 +14,7 @@
   "admin.publish": ["version"],
   "admin.readingTime": ["minutes"],
   "admin.source": ["commit", "date", "repo"],
+  "admin.startDates": ["file"],
   "admin.title": [],
   "admin.unchanged": ["version"],
   "adminHome.lead": [],

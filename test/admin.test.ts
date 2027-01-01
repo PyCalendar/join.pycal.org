@@ -1,6 +1,13 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { agreementPath, DOCS, type DocId, PATHS, REQUIRED_DOCS } from "../src/config";
+import {
+  agreementPath,
+  DOCS,
+  type DocId,
+  PATHS,
+  REQUIRED_DOCS,
+  RULE_DATES_URL,
+} from "../src/config";
 import { copy, fillText, PLACEHOLDER } from "../src/copy";
 import { FRESH_SIGN_IN_MS } from "../src/lib/admin";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
@@ -464,6 +471,8 @@ describe("publishing", () => {
     expect(check).toContain(source);
     expect(check).toContain('value="minor" checked');
     expect(check).toContain(escaped(fillText(copy.admin.materialMoves, { count: 0 })));
+    // And a reminder that a new rule needs a start date.
+    expect(check).toContain(`href="${RULE_DATES_URL}"`);
     expect(check).toContain(fillText(copy.admin.publish, { version: 2 }));
 
     const form = await checked("ai-policy", cookie);

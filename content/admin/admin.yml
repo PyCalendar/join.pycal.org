@@ -19,4 +19,6 @@ admin:
   minor: "Minor: people who agreed to an earlier version don't need to agree again"
   material: "Material: everyone agrees to this version again"
   materialMoves: Publishing it as material starts the window to agree again for {count} of the people who have agreed.
+  # The days /rules shows, which a ban can't reach back before.
+  startDates: If this version adds a rule or makes one stricter, add its start date in {file} too. People can't be suspended or banned for what they did before it.
   publish: Publish version {version}
