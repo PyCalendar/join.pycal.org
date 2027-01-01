@@ -4,10 +4,11 @@
 # Admin-only: the gate's page.
 gate:
   title: Gate
-  intro: PyCal Gate watches new issues, pull requests, and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment, but only the ones opened after you turn it on. If you reopen one by hand, unlock it too.
+  intro: Choose what PyCal Gate does with new issues, pull requests, and discussions in each public PyCalendar repo it's installed on.
   none: PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.
   notInstalled: PyCal Gate isn't installed on the PyCalendar organization.
   refresh: Refresh from GitHub
+  refreshMeans: Use this when a repo is missing here, or after you change its entry on pycal.org.
   installationChanged: PyCal Gate was removed or suspended on some repos, so they're off. Once it's back, set their modes again.
   status:
     installed: installed
@@ -17,10 +18,31 @@ gate:
     off: Off
     observe: Observe
     enforce: Enforce
-  since: Enforcing since {date}
+  # What each mode does, at the top of the page.
+  modeMeans:
+    off: PyCal Gate does nothing.
+    observe: It counts what it would close, and changes nothing on GitHub.
+    enforce: It closes and locks new ones from people who haven't agreed, with a comment saying how to agree. Anything opened before you turned it on stays as it is. If you reopen one by hand, unlock it too.
   save: Save
-  # The kind of item a menu of modes is for, and what its button saves.
-  modeFor: "{kind}: what PyCal Gate does"
+  saved: Saved.
+  # A kind's mode on a repo's folded line, when its kinds differ.
+  kindMode: "{kind}: {mode}"
+  since: "{kind}: closing the ones opened after {date}."
+  hidden: private
+  reopens: Reopens after agreeing
+  notListed: Not on pycal.org yet
+  # What happens to a closed item once its author agrees (plan 3.32, 3).
+  reopenLabel: After its author agrees
+  reopenOff: Stays closed
+  reopenOn: Can be reopened
+  # Finding a repo.
+  reposTitle: Repos
+  filterName: Repo name
+  filterMode: Set to
+  anyMode: Anything
+  filter: Filter
+  showAll: Show all
+  showing: Showing {shown} of {total} repos. Open one to change it.
   outcomes:
     compliant: Let through
     observed: Would close
@@ -34,7 +56,7 @@ gate:
   queued: "Waiting to be sent: {count}. The oldest is due {date}."
   noneQueued: Nothing is waiting to be sent.
   failedTitle: Failed
-  failedRecently: Some closes failed in the last day. Check them below.
+  failedRecently: Some closes failed in the last day. See which ones.
   failed: "{item}: the last error was {error}. Tries: {attempts}."
   retry: Retry now
   cancelledTitle: Cancelled
@@ -43,19 +65,15 @@ gate:
     overridden: a maintainer reopened it
     agreed: the author agreed to the rules
     not-enforced: the repo stopped enforcing
-  noneFailed: None.
   enforceRefused: PyCal Gate can't write to this repository yet. Approve its permissions on {apps}, then try again.
   appsLink: PyCalendar's GitHub Apps page
   # Reopen-on-join for one repo (plan 3.32, 3).
-  reopenOn: When someone agrees through the link in a closing comment, PyCal Gate reopens the item they opened.
-  reopenOff: Items PyCal Gate closes here stay closed after their author agrees.
-  reopenTurnOn: Turn on reopening
-  reopenTurnOff: Turn off reopening
   # The table of what happened to new items. Each cell is today's number, then the week's.
   countCaption: New items today / in the last {days} days
   countHead: What happened
+  noItems: No new items in the last {days} days.
   count: "{today} / {week}"
-  deliveries: "Deliveries in the last {days} days: {events}. The largest was {bytes} bytes."
+  deliveries: GitHub sent {events} events in the last {days} days. The largest was {bytes} bytes.
   modeRefused: That isn't a mode PyCal Gate has.
   private: This repo is private, so the gate stays off.
   noGuide: pycal.org lists this repo, but without a contributing guide.

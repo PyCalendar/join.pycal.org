@@ -29,7 +29,6 @@ alerts:
   ownersChanged: "The PyCalendar org's owners changed. Owners not expected: {unexpected}. Expected owners missing: {missing}. {link}"
   writeAccessChanged: "Who can write to {repo} changed: {before} could when it was last accepted, {after} can now. {link}"
   invitationsChanged: "Pending invitations to the PyCalendar org changed: {owners} would make an owner, {others} other. {link}"
-  test: A test notice from join.pycal.org.
   banProposed: A suspension or ban was proposed. A second admin needs to confirm it within {days} days, or it lapses. {link}
   banConfirmed: A suspension or ban was confirmed. An owner may block the account on GitHub, by hand, for the same time. {link}
   banReduced: A suspension or ban was reduced. Change the account's block on GitHub by hand, if it has one. {link}
@@ -52,5 +51,4 @@ alerts:
     honeypot: "Bot traps on the agree form yesterday: {hits}."
     bans: "Suspensions and bans: {proposals} waiting for a second admin, {appeals} appeals waiting, {ending} ending within a week."
   unset: Matrix isn't set up, so alerts aren't sent.
-  broken: Matrix alerts have been failing since {date}. Give the bot a new token, then send a test notice.
-  testButton: Send a test notice
+  broken: Matrix alerts have been failing since {date}. Give the bot a new token. This goes away once the next alert or daily summary gets through.

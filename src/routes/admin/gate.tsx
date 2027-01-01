@@ -1,7 +1,6 @@
 import { type Context, Hono } from "hono";
 import type { Child } from "hono/jsx";
 import {
-  isKind,
   isSiteRepo,
   itemUrl,
   KINDS,
@@ -17,28 +16,26 @@ import { withAudit } from "../../lib/audit";
 import { rowOf, rowsOf } from "../../lib/d1";
 import { cancelReason, decideRetry, type EndedOp, opsReads, retryReads } from "../../lib/enforce";
 import {
-  decideMode,
-  decideReopen,
+  decideRepo,
   GATE_APP,
   ITEM_COUNTS,
   isMode,
   MODES,
-  modeReads,
+  type Mode,
   OUTCOMES,
   OVERRIDDEN,
   recordInstallations,
   refreshChanges,
-  reopenReads,
+  repoReads,
   type StoredRepo,
   storedRepos,
 } from "../../lib/gate";
 import { canAct, clockAt, gateRepos } from "../../lib/github-app";
-import { alert, matrixConfig, queueAlertsNow, sendAlertsNow } from "../../lib/matrix";
+import { sendAlertsNow } from "../../lib/matrix";
 import { packageStub } from "../../lib/packages";
-import { writeAs } from "../../lib/subjects";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
-import { Actions, Badge, Field, Notice, Row, Rows, Submit, Table } from "../../views/Parts";
+import { Actions, ButtonLink, Field, Fold, Notice, Rows, Submit, Table } from "../../views/Parts";
 
 export const gate = new Hono<Admin>();
 
@@ -100,8 +97,8 @@ function opItem(op: EndedOp) {
 }
 
 /** Back to the gate page after a change. */
-function backToGate(c: Context<Admin>) {
-  return c.redirect(PATHS.gate, 303);
+function backToGate(c: Context<Admin>, to = "") {
+  return c.redirect(`${PATHS.gate}${to}`, 303);
 }
 
 function refused(c: Context<Admin>, message: Child, status: 400 | 409 = 400) {
@@ -145,49 +142,281 @@ function PackageLine({
   );
 }
 
-/** The form that sets what the gate does with one kind of a repo's new items. */
-function ModeForm({ repoId, kind, row }: { repoId: number; kind: Kind; row: ModeRow | undefined }) {
-  const id = `mode-${repoId}-${kind}`;
+/** What one repo's line and its settings show. */
+interface RepoView {
+  id: number;
+  name: string;
+  status: StoredRepo["status"];
+  hidden: boolean;
+  guide: string | null;
+  inPackages: number | null;
+  reopen: boolean;
+  modes: Partial<Record<Kind, ModeRow>>;
+}
+
+/** The repos an admin asked to see: by part of the name, and by a mode any kind is in. */
+interface Filter {
+  q: string;
+  mode: Mode | "";
+}
+
+/** The filter in a page's address or a form's hidden fields. */
+function filterOf(read: (name: string) => unknown): Filter {
+  const q = read("q");
+  const mode = String(read("mode") ?? "");
+  return { q: typeof q === "string" ? q.trim() : "", mode: isMode(mode) ? mode : "" };
+}
+
+function isShown(repo: RepoView, { q, mode }: Filter): boolean {
+  return (
+    repo.name.toLowerCase().includes(q.toLowerCase()) &&
+    (mode === "" || KINDS.some((kind) => repo.modes[kind]?.mode === mode))
+  );
+}
+
+/** The hash and hidden field that bring an admin back to a repo after saving it. */
+const repoAnchor = (id: number) => `repo-${id}`;
+
+/** What a repo is set to, for its line while it's folded: one word when every kind is alike. */
+function summaryOf(repo: RepoView): string {
+  const t = copy.gate;
+  if (repo.status !== "installed") return t.status[repo.status];
+  if (repo.hidden) return t.hidden;
+  const set = KINDS.map((kind) => [kind, repo.modes[kind]?.mode ?? "off"] as [Kind, Mode]);
+  const first = set[0]?.[1] ?? "off";
+  const parts = set.every(([, mode]) => mode === first)
+    ? [t.modes[first]]
+    : set.map(([kind, mode]) =>
+        fillText(t.kindMode, { kind: copy.kinds[kind], mode: t.modes[mode] }),
+      );
+  if (repo.reopen) parts.push(t.reopens);
+  if (repo.inPackages === 0 && !isSiteRepo(repo.name)) parts.push(t.notListed);
+  return parts.join(" · ");
+}
+
+/** A menu whose value when the page was made goes with it, so only what changed is saved. */
+function Choice({
+  id,
+  name,
+  label,
+  now,
+  options,
+}: {
+  id: string;
+  name: string;
+  label: string;
+  now: string;
+  options: [value: string, text: string][];
+}) {
+  return (
+    <Field id={id} label={label}>
+      <input type="hidden" name={`was-${name}`} value={now} />
+      <select id={id} name={name}>
+        {options.map(([value, text]) => (
+          <option value={value} selected={value === now}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+/** Everything PyCal Gate does in one repo, saved together. */
+function RepoForm({ repo, filter }: { repo: RepoView; filter: Filter }) {
+  const t = copy.gate;
+  const modes = MODES.map((m) => [m, t.modes[m]] as [string, string]);
+  return (
+    <form method="post" action={`${PATHS.gate}/repo`}>
+      <input type="hidden" name="repo_id" value={repo.id} />
+      <input type="hidden" name="q" value={filter.q} />
+      <input type="hidden" name="mode" value={filter.mode} />
+      <div class="fields">
+        {KINDS.map((kind) => (
+          <Choice
+            id={`mode-${repo.id}-${kind}`}
+            name={kind}
+            label={copy.kinds[kind]}
+            now={repo.modes[kind]?.mode ?? "off"}
+            options={modes}
+          />
+        ))}
+        <Choice
+          id={`reopen-${repo.id}`}
+          name="reopen"
+          label={t.reopenLabel}
+          now={repo.reopen ? "1" : "0"}
+          options={[
+            ["0", t.reopenOff],
+            ["1", t.reopenOn],
+          ]}
+        />
+      </div>
+      <Submit primary>{t.save}</Submit>
+    </form>
+  );
+}
+
+/** From when a repo closes new items: one line for the kinds that started together. */
+function EnforcingSince({ repo }: { repo: RepoView }) {
+  const since = new Map<string, string[]>();
+  for (const kind of KINDS) {
+    const row = repo.modes[kind];
+    if (row?.mode !== "enforce" || row.enforce_since === null) continue;
+    const date = utcDateTime(row.enforce_since);
+    since.set(date, [...(since.get(date) ?? []), copy.kinds[kind]]);
+  }
+  return [...since].map(([date, kinds]) => (
+    <p>{fillParts(copy.gate.since, { kind: kinds.join(", "), date })}</p>
+  ));
+}
+
+/** What happened to a repo's new items: only the outcomes that did, or that nothing did. */
+function Counts({
+  repo,
+  tally,
+  overridden,
+}: {
+  repo: RepoView;
+  tally: CountRow[];
+  overridden: OverrideRow[];
+}) {
+  const t = copy.gate;
+  const mine = tally.filter((n) => n.repo_id === repo.id && n.week > 0);
+  const reopened = overridden.filter((o) => o.repo_id === repo.id);
+  if (mine.length === 0 && reopened.length === 0) {
+    return <p>{fillParts(t.noItems, { days: WEEK_DAYS })}</p>;
+  }
+  const kinds = KINDS.filter((kind) => [...mine, ...reopened].some((n) => n.kind === kind));
+  return (
+    <Table
+      name={repo.name}
+      head={[t.countHead, ...kinds.map((kind) => copy.kinds[kind])]}
+      caption={fillParts(t.countCaption, { days: WEEK_DAYS })}
+    >
+      {OUTCOMES.filter((o) => mine.some((n) => n.outcome === o)).map((outcome) => (
+        <tr>
+          <th scope="row">{t.outcomes[outcome]}</th>
+          {kinds.map((kind) => {
+            const n = mine.find((m) => m.kind === kind && m.outcome === outcome);
+            return <td>{fillParts(t.count, { today: n?.today ?? 0, week: n?.week ?? 0 })}</td>;
+          })}
+        </tr>
+      ))}
+      {reopened.length > 0 && (
+        <tr>
+          <th scope="row">{t.overridden}</th>
+          {kinds.map((kind) => (
+            <td>{reopened.find((o) => o.kind === kind)?.count ?? 0}</td>
+          ))}
+        </tr>
+      )}
+    </Table>
+  );
+}
+
+/** The closes that wait, failed or were cancelled, or that there are none. */
+function Closing({
+  waiting,
+  ended,
+}: {
+  waiting: { count: number; oldest: string | null };
+  ended: EndedOp[];
+}) {
+  const t = copy.gate;
+  const failed = ended.filter((op) => cancelReason(op.last_error) === null);
+  const cancelled = ended.filter((op) => cancelReason(op.last_error) !== null);
   return (
     <>
-      <form method="post" action={`${PATHS.gate}/mode`} class="inline-form">
-        <input type="hidden" name="repo_id" value={repoId} />
-        <input type="hidden" name="kind" value={kind} />
-        <Field id={id} label={fillText(copy.gate.modeFor, { kind: copy.kinds[kind] })}>
-          <select id={id} name="mode">
-            {MODES.map((m) => (
-              <option value={m} selected={m === row?.mode}>
-                {copy.gate.modes[m]}
-              </option>
+      <h2 id="closing">{t.opsTitle}</h2>
+      <p>
+        {waiting.oldest === null
+          ? t.noneQueued
+          : fillParts(t.queued, { count: waiting.count, date: utcDateTime(waiting.oldest) })}
+      </p>
+      {failed.length > 0 && (
+        <>
+          <h3>{t.failedTitle}</h3>
+          <ul>
+            {failed.map((op) => (
+              <li>
+                {fillParts(t.failed, {
+                  item: opItem(op),
+                  attempts: op.attempts,
+                  error: op.last_error,
+                })}
+                <form method="post" action={`${PATHS.gate}/retry`}>
+                  <input type="hidden" name="op_id" value={op.id} />
+                  <Submit>{t.retry}</Submit>
+                </form>
+              </li>
             ))}
-          </select>
-        </Field>
-        <Submit>{copy.gate.save}</Submit>
-      </form>
-      {row?.mode === "enforce" && row.enforce_since !== null && (
-        <p>{fillParts(copy.gate.since, { date: utcDateTime(row.enforce_since) })}</p>
+          </ul>
+        </>
+      )}
+      {cancelled.length > 0 && (
+        <>
+          <h3>{t.cancelledTitle}</h3>
+          <ul>
+            {cancelled.map((op) => {
+              const reason = cancelReason(op.last_error);
+              return (
+                <li>
+                  {fillParts(t.cancelled, {
+                    item: opItem(op),
+                    reason: reason === null ? op.last_error : t.cancelReasons[reason],
+                  })}
+                </li>
+              );
+            })}
+          </ul>
+        </>
       )}
     </>
   );
 }
 
+/** Finds repos by name or mode: a plain form, since the site runs no scripts. */
+function FilterForm({ filter }: { filter: Filter }) {
+  const t = copy.gate;
+  return (
+    <form method="get" action={PATHS.gate} class="inline-form">
+      <Field id="q" label={t.filterName}>
+        <input type="search" id="q" name="q" value={filter.q} />
+      </Field>
+      <Field id="mode" label={t.filterMode}>
+        <select id="mode" name="mode">
+          <option value="">{t.anyMode}</option>
+          {MODES.map((m) => (
+            <option value={m} selected={m === filter.mode}>
+              {t.modes[m]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Submit>{t.filter}</Submit>
+      {(filter.q !== "" || filter.mode !== "") && (
+        <ButtonLink href={PATHS.gate}>{t.showAll}</ButtonLink>
+      )}
+    </form>
+  );
+}
+
 gate.get(PATHS.gate, async (c) => {
+  const t = copy.gate;
   const now = Date.now();
   const today = utcDay(now);
   const since = utcDay(now - (WEEK_DAYS - 1) * DAY_MS);
-  const [stored, modes, counts, deliveries, overrides, queue, ended] = await c.env.DB.batch(
+  const [stored, modes, counts, deliveries, overrides, queue, done] = await c.env.DB.batch(
     pageReads(c.env.DB, today, since),
   );
   const rows = rowsOf<ModeRow>(modes);
   const tally = rowsOf<CountRow>(counts);
   const sent = rowOf<{ events: number; bytes: number }>(deliveries);
   const overridden = rowsOf<OverrideRow>(overrides);
-  const waiting = rowOf<{ count: number; oldest: string | null }>(queue);
-  const done = rowsOf<EndedOp>(ended);
-  const failed = done.filter((op) => cancelReason(op.last_error) === null);
-  const cancelled = done.filter((op) => cancelReason(op.last_error) !== null);
+  const ended = rowsOf<EndedOp>(done);
   const lastDay = new Date(now - DAY_MS).toISOString();
-  const repos = rowsOf<StoredRepo>(stored).map((r) => ({
+  const repos: RepoView[] = rowsOf<StoredRepo>(stored).map((r) => ({
     id: r.repo_id,
     name: r.full_name,
     status: r.status,
@@ -195,184 +424,122 @@ gate.get(PATHS.gate, async (c) => {
     guide: r.guide_url,
     inPackages: r.in_packages,
     reopen: r.reopen_on_join === 1,
+    modes: Object.fromEntries(rows.filter((m) => m.repo_id === r.repo_id).map((m) => [m.kind, m])),
   }));
+  const filter = filterOf((name) => c.req.query(name));
+  const shown = repos.filter((repo) => isShown(repo, filter));
+  const saved = Number(c.req.query("saved"));
   return c.html(
     page(
-      copy.gate.title,
+      t.title,
       <>
         <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
-        <p>{copy.gate.intro}</p>
         {repos.some((r) => r.status !== "installed") && (
-          <Notice role="status">{copy.gate.installationChanged}</Notice>
+          <Notice role="status">{t.installationChanged}</Notice>
         )}
-        {failed.some((op) => op.ended_at >= lastDay) && (
-          <Notice role="status">{copy.gate.failedRecently}</Notice>
+        {ended.some((op) => cancelReason(op.last_error) === null && op.ended_at >= lastDay) && (
+          <Notice role="status">
+            <a href="#closing">{t.failedRecently}</a>
+          </Notice>
         )}
-        {repos.length === 0 && <p>{copy.gate.none}</p>}
-        {repos.length > 0 && (
-          <Rows>
-            {repos.map((repo) => (
-              <Row name={repo.name} badge={<Badge>{copy.gate.status[repo.status]}</Badge>}>
-                {repo.hidden && <p>{copy.gate.private}</p>}
-                {repo.status === "installed" && !repo.hidden && <PackageLine repo={repo} />}
-                <div class="split">
-                  <div>
-                    {KINDS.map((kind) => (
-                      <ModeForm
-                        repoId={repo.id}
-                        kind={kind}
-                        row={rows.find((r) => r.repo_id === repo.id && r.kind === kind)}
-                      />
-                    ))}
-                    {repo.status === "installed" && !repo.hidden && (
-                      <form method="post" action={`${PATHS.gate}/reopen`}>
-                        <input type="hidden" name="repo_id" value={repo.id} />
-                        <input type="hidden" name="on" value={repo.reopen ? "0" : "1"} />
-                        <p>{repo.reopen ? copy.gate.reopenOn : copy.gate.reopenOff}</p>
-                        <Submit>
-                          {repo.reopen ? copy.gate.reopenTurnOff : copy.gate.reopenTurnOn}
-                        </Submit>
-                      </form>
-                    )}
-                  </div>
-                  <Table
-                    name={repo.name}
-                    head={[copy.gate.countHead, ...KINDS.map((kind) => copy.kinds[kind])]}
-                    caption={fillParts(copy.gate.countCaption, { days: WEEK_DAYS })}
-                  >
-                    {OUTCOMES.map((outcome) => (
-                      <tr>
-                        <th scope="row">{copy.gate.outcomes[outcome]}</th>
-                        {KINDS.map((kind) => {
-                          const n = tally.find(
-                            (t) =>
-                              t.repo_id === repo.id && t.kind === kind && t.outcome === outcome,
-                          );
-                          return (
-                            <td>
-                              {fillParts(copy.gate.count, {
-                                today: n?.today ?? 0,
-                                week: n?.week ?? 0,
-                              })}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                    <tr>
-                      <th scope="row">{copy.gate.overridden}</th>
-                      {KINDS.map((kind) => {
-                        const o = overridden.find((x) => x.repo_id === repo.id && x.kind === kind);
-                        return <td>{o?.count ?? 0}</td>;
-                      })}
-                    </tr>
-                  </Table>
-                </div>
-              </Row>
-            ))}
-          </Rows>
-        )}
-        <h2>{copy.gate.opsTitle}</h2>
-        <p>
-          {waiting.oldest === null
-            ? copy.gate.noneQueued
-            : fillParts(copy.gate.queued, {
-                count: waiting.count,
-                date: utcDateTime(waiting.oldest),
-              })}
-        </p>
-        <h3>{copy.gate.failedTitle}</h3>
-        {failed.length === 0 && <p>{copy.gate.noneFailed}</p>}
-        <ul>
-          {failed.map((op) => (
-            <li>
-              {fillParts(copy.gate.failed, {
-                item: opItem(op),
-                attempts: op.attempts,
-                error: op.last_error,
-              })}{" "}
-              <form method="post" action={`${PATHS.gate}/retry`}>
-                <input type="hidden" name="op_id" value={op.id} />
-                <Submit>{copy.gate.retry}</Submit>
-              </form>
-            </li>
+        <dl class="terms">
+          {MODES.map((m) => (
+            <>
+              <dt>{t.modes[m]}</dt>
+              <dd>{t.modeMeans[m]}</dd>
+            </>
           ))}
-        </ul>
-        <h3>{copy.gate.cancelledTitle}</h3>
-        {cancelled.length === 0 && <p>{copy.gate.noneFailed}</p>}
-        <ul>
-          {cancelled.map((op) => {
-            const reason = cancelReason(op.last_error);
-            return (
-              <li>
-                {fillParts(copy.gate.cancelled, {
-                  item: opItem(op),
-                  reason: reason === null ? op.last_error : copy.gate.cancelReasons[reason],
+        </dl>
+        {repos.length === 0 ? (
+          <p>{t.none}</p>
+        ) : (
+          <>
+            <h2>{t.reposTitle}</h2>
+            <FilterForm filter={filter} />
+            <p>{fillParts(t.showing, { shown: shown.length, total: repos.length })}</p>
+            {shown.length > 0 && (
+              <Rows>
+                {shown.map((repo) => {
+                  const ready = repo.status === "installed" && !repo.hidden;
+                  return (
+                    <Fold
+                      id={repoAnchor(repo.id)}
+                      title={<h2>{repo.name}</h2>}
+                      note={summaryOf(repo)}
+                      open={repo.id === saved}
+                    >
+                      {repo.id === saved && <Notice role="status">{t.saved}</Notice>}
+                      {repo.hidden && <p>{t.private}</p>}
+                      {ready && <RepoForm repo={repo} filter={filter} />}
+                      <EnforcingSince repo={repo} />
+                      <Counts repo={repo} tally={tally} overridden={overridden} />
+                      {ready && <PackageLine repo={repo} />}
+                    </Fold>
+                  );
                 })}
-              </li>
-            );
-          })}
-        </ul>
+              </Rows>
+            )}
+          </>
+        )}
+        <form method="post" action={`${PATHS.gate}/refresh`}>
+          <Actions>
+            <Submit>{t.refresh}</Submit>
+            <span class="tile-text">{t.refreshMeans}</span>
+          </Actions>
+        </form>
+        <Closing waiting={rowOf<{ count: number; oldest: string | null }>(queue)} ended={ended} />
         <p>
-          {fillParts(copy.gate.deliveries, {
-            days: WEEK_DAYS,
-            events: sent.events,
-            bytes: sent.bytes,
-          })}
+          {fillParts(t.deliveries, { days: WEEK_DAYS, events: sent.events, bytes: sent.bytes })}
         </p>
-        <Actions>
-          <form method="post" action={`${PATHS.gate}/refresh`}>
-            <Submit>{copy.gate.refresh}</Submit>
-          </form>
-          <form method="post" action={`${PATHS.gate}/test-alert`}>
-            <Submit>{copy.alerts.testButton}</Submit>
-          </form>
-        </Actions>
       </>,
-      adminPage("gate"),
+      { ...adminPage("gate"), lead: t.intro },
     ),
   );
 });
 
-// Sets one repo's mode for one kind. Enforce waits until PyCal Gate may write (plan 3.22, 2.1).
-gate.post(`${PATHS.gate}/mode`, async (c) => {
+// Saves what an admin changed about one repo, all at once: its mode for each kind, and
+// whether it reopens items (plan 3.32, 3). Enforce waits until PyCal Gate may write (plan
+// 3.22, 2.1).
+gate.post(`${PATHS.gate}/repo`, async (c) => {
   const body = await c.req.parseBody();
   const repoId = Number(body.repo_id);
-  const kind = String(body.kind);
-  const mode = String(body.mode);
-  if (!Number.isSafeInteger(repoId) || !isKind(kind) || !isMode(mode)) {
+  if (!Number.isSafeInteger(repoId)) return c.notFound();
+  const changed = (name: string) =>
+    body[name] !== undefined && body[name] !== body[`was-${name}`] ? String(body[name]) : undefined;
+  const modes: Partial<Record<Kind, Mode>> = {};
+  for (const kind of KINDS) {
+    const mode = changed(kind);
+    if (mode === undefined) continue;
+    if (!isMode(mode)) return refused(c, copy.gate.modeRefused);
+    modes[kind] = mode;
+  }
+  const reopen = changed("reopen");
+  if (reopen !== undefined && reopen !== "0" && reopen !== "1") {
     return refused(c, copy.gate.modeRefused);
   }
   const db = c.env.DB;
   const now = new Date();
   const ts = now.toISOString();
-  const req = { repoId, kind, mode, githubId: c.var.githubId, ts };
-  const outcome = await withAudit(db, ts, modeReads(db, req), (results) =>
-    decideMode(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
+  const req = {
+    repoId,
+    modes,
+    ...(reopen !== undefined && { reopen: reopen === "1" }),
+    githubId: c.var.githubId,
+    ts,
+  };
+  const outcome = await withAudit(db, ts, repoReads(db, req), (results) =>
+    decideRepo(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
   );
   if (outcome === "missing") return c.notFound();
   if (outcome === "private") return refused(c, copy.gate.private);
   if (outcome === "no-write") return noWrite(c);
-  return backToGate(c);
-});
-
-// Turns reopen-on-join on or off for one repo (plan 3.32, 3).
-gate.post(`${PATHS.gate}/reopen`, async (c) => {
-  const body = await c.req.parseBody();
-  const repoId = Number(body.repo_id);
-  const on = String(body.on);
-  if (!Number.isSafeInteger(repoId) || (on !== "0" && on !== "1")) return c.notFound();
-  const db = c.env.DB;
-  const now = new Date();
-  const ts = now.toISOString();
-  const req = { repoId, on: on === "1", githubId: c.var.githubId, ts };
-  const outcome = await withAudit(db, ts, reopenReads(db, req), (results) =>
-    decideReopen(db, req, results, (id) => canAct(c.env, id, clockAt(now))),
-  );
-  if (outcome === "missing") return c.notFound();
-  if (outcome === "private") return refused(c, copy.gate.private);
-  if (outcome === "no-write") return noWrite(c);
-  return backToGate(c);
+  const { q, mode } = filterOf((name) => body[name]);
+  const back = new URLSearchParams({
+    ...(q !== "" && { q }),
+    ...(mode !== "" && { mode }),
+    saved: String(repoId),
+  });
+  return backToGate(c, `?${back}#${repoAnchor(repoId)}`);
 });
 
 // Gives a close that failed on GitHub one more try, sent by the next hourly run.
@@ -399,17 +566,5 @@ gate.post(`${PATHS.gate}/refresh`, async (c) => {
     (stored) => refreshChanges(found, stored),
   );
   c.executionCtx.waitUntil(sendAlertsNow(c.env, alerts));
-  return backToGate(c);
-});
-
-// Sends a test notice to the room straight away, audited as `matrix.test` (plan 3.23 c).
-// A success also clears the banner when alerts had stopped.
-gate.post(`${PATHS.gate}/test-alert`, async (c) => {
-  if (matrixConfig(c.env) === null) return refused(c, copy.alerts.unset, 409);
-  const db = c.env.DB;
-  const ts = new Date().toISOString();
-  const test = alert("test", {});
-  await writeAs(db, c.var.githubId, ts, { action: "matrix.test" }, queueAlertsNow(db, [test], ts));
-  await sendAlertsNow(c.env, [test]);
   return backToGate(c);
 });

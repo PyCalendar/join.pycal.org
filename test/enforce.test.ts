@@ -264,7 +264,8 @@ describe("switching a kind to enforce", () => {
       [pidActor(pid), { repo_id: REPO.id, kind: "issue", from: "observe", to: "enforce" }],
     ]);
     const body = await getText(PATHS.gate, cookie);
-    expect(body).toContain(escaped(fillText(copy.gate.since, { date: utcDateTime(since ?? "") })));
+    const date = utcDateTime(since ?? "");
+    expect(body).toContain(escaped(fillText(copy.gate.since, { kind: copy.kinds.issue, date })));
   });
 });
 
@@ -966,7 +967,9 @@ describe("the safety pass", () => {
         await queueClose(last, LONG_AGO);
         await onLastTry();
         for (const n of rest) await queueClose(n, LONG_AGO);
-        await queueDueAlerts(...Array.from({ length: ALERTS_PER_RUN }, () => alert("test", {})));
+        await queueDueAlerts(
+          ...Array.from({ length: ALERTS_PER_RUN }, () => alert("ban_confirmed", {})),
+        );
         const missed = Array.from({ length: 30 }, (_, i) => i + 1);
         const github = mockFetch(
           quietOrg({
@@ -1061,7 +1064,7 @@ describe("purging", () => {
     const old = shiftIso(now, -ALERT_MAX_AGE_MS - MINUTE_MS);
     const kept = alert("owners_changed", { unexpected: 1, missing: 0 });
     await env.DB.batch(
-      [kept, alert("test", {})].map((a) => queueOp(env.DB, "matrix_send", a, old)),
+      [kept, alert("ban_confirmed", {})].map((a) => queueOp(env.DB, "matrix_send", a, old)),
     );
     await purgeGate(env.DB, now);
     expect((await outbox("matrix_send")).map((o) => o.payload.template)).toEqual([

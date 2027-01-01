@@ -46,7 +46,9 @@ import {
   REPO_GUIDE,
   refresh,
   repoEvent,
-  repoHeading,
+  repoLine,
+  savedRepo,
+  saveRepo,
   setMode,
   watch,
 } from "./gate-fixtures";
@@ -61,6 +63,8 @@ import {
   d1With,
   escaped,
   expectPage,
+  fetchCounted,
+  formRequest,
   get,
   getText,
   mockFetch,
@@ -483,8 +487,8 @@ describe("installation events", () => {
       await deliver(...repoEvent(action, [OTHER_REPO]));
     }
     const body = await adminPageText();
-    expect(body).toContain(repoHeading(REPO, "removed"));
-    expect(body).toContain(repoHeading(OTHER_REPO, "installed"));
+    expect(body).toContain(repoLine(REPO, copy.gate.status.removed));
+    expect(body).toContain(`<h2>${OTHER_REPO.full_name}</h2>`);
   });
 
   it("doesn't bring a removed repo back when its installation is suspended and unsuspended", async () => {
@@ -699,10 +703,9 @@ describe("/admin/gate", () => {
     await addGateRepo(recurring, INSTALLATION);
     asOwner();
     const cookie = await signIn(ADMIN_ID);
-    expect(redirectOf(await setMode(cookie, "observe", "issue", String(recurring.id)))).toEqual([
-      303,
-      PATHS.gate,
-    ]);
+    expect(redirectOf(await setMode(cookie, "observe", "issue", recurring.id))).toEqual(
+      savedRepo(recurring.id),
+    );
     expect(await issueMode()).toMatchObject({ repo_id: recurring.id, mode: "observe" });
   });
 
@@ -728,7 +731,7 @@ describe("/admin/gate", () => {
       ).bind(today, earlier),
     ]);
     const body = await adminPageText();
-    expect(body).toContain(repoHeading(REPO, "installed"));
+    expect(body).toContain(`<h2>${REPO.full_name}</h2>`);
     expect(body).toMatch(
       new RegExp(`id="mode-${REPO.id}-issue"[^]*?<option value="observe" selected`),
     );
@@ -749,7 +752,7 @@ describe("/admin/gate", () => {
     await watch({ issue: "off" });
     asOwner();
     const cookie = await signIn(ADMIN_ID);
-    expect(redirectOf(await setMode(cookie, "observe"))).toEqual([303, PATHS.gate]);
+    expect(redirectOf(await setMode(cookie, "observe"))).toEqual(savedRepo());
     expect(await setMode(cookie, "observe")).toMatchObject({ status: 303 });
     expect(await issueMode()).toMatchObject({ mode: "observe" });
     const pid = await pidOf(ADMIN_ID);
@@ -762,20 +765,97 @@ describe("/admin/gate", () => {
     ]);
   });
 
-  it.each([
-    ["an unknown mode", "sweep", "issue"],
-    ["an unknown kind", "observe", "comment"],
-  ])("refuses %s with 400, changing nothing", async (_, mode, kind) => {
+  it("refuses an unknown mode with 400, and ignores an unknown kind, changing nothing", async () => {
     await watch({ issue: "off" });
     asOwner();
-    await expectPage(await setMode(await signIn(ADMIN_ID), mode, kind), 400, copy.gate.modeRefused);
+    const cookie = await signIn(ADMIN_ID);
+    await expectPage(await setMode(cookie, "sweep"), 400, copy.gate.modeRefused);
+    expect((await setMode(cookie, "observe", "comment")).status).toBe(303);
     expect(await issueMode()).toMatchObject({ mode: "off" });
     expect(await auditRows()).toEqual([]);
   });
 
+  it("saves every change to a repo at once, each with its own log entry", async () => {
+    await watch({ issue: "off", pr: "observe", discussion: "off" });
+    asOwner();
+    const cookie = await signIn(ADMIN_ID);
+    const { res, d1 } = await fetchCounted(
+      formRequest(
+        `${PATHS.gate}/repo`,
+        [
+          ["repo_id", String(REPO.id)],
+          ["issue", "observe"],
+          ["pr", "off"],
+          ["discussion", "off"],
+        ],
+        cookie,
+      ),
+    );
+    expect(redirectOf(res)).toEqual(savedRepo());
+    expect(d1.roundTrips).toBeLessThanOrEqual(4);
+    expect((await auditEntries()).map((e) => e.data)).toEqual([
+      { repo_id: REPO.id, kind: "issue", from: "off", to: "observe" },
+      { repo_id: REPO.id, kind: "pr", from: "observe", to: "off" },
+    ]);
+  });
+
+  it("changes nothing at all when one of the changes is refused", async () => {
+    await watch({ issue: "off" });
+    asOwner({
+      [`GET ${API_BASE}/app/installations/${INSTALLATION}`]: () =>
+        Response.json({ permissions: {} }),
+    });
+    const res = await saveRepo(await signIn(ADMIN_ID), [
+      ["issue", "observe"],
+      ["pr", "enforce"],
+    ]);
+    expect(res.status).toBe(409);
+    expect(await issueMode()).toMatchObject({ mode: "off" });
+    expect(await auditRows()).toEqual([]);
+  });
+
+  it("leaves what the admin didn't touch, so an old page can't undo another admin's change", async () => {
+    await watch({ issue: "observe", pr: "off" });
+    asOwner();
+    // The page was made while issues were still off.
+    await saveRepo(await signIn(ADMIN_ID), [
+      ["was-issue", "off"],
+      ["issue", "off"],
+      ["was-pr", "off"],
+      ["pr", "observe"],
+    ]);
+    expect(await issueMode()).toMatchObject({ mode: "observe" });
+    expect((await auditEntries()).map((e) => e.data)).toEqual([
+      { repo_id: REPO.id, kind: "pr", from: "off", to: "observe" },
+    ]);
+  });
+
+  it("finds repos by name and by mode, and keeps the filter after saving", async () => {
+    await watch({ issue: "observe" });
+    await addGateRepo(OTHER_REPO, INSTALLATION);
+    asOwner();
+    const cookie = await signIn(ADMIN_ID);
+    const listed = async (query: string) => {
+      const body = await getText(`${PATHS.gate}?${query}`, cookie);
+      return [REPO, OTHER_REPO].filter((r) => body.includes(`<h2>${r.full_name}</h2>`));
+    };
+    expect(await listed("")).toEqual([REPO, OTHER_REPO]);
+    expect(await listed(`q=${OTHER_REPO.full_name.toUpperCase()}`)).toEqual([OTHER_REPO]);
+    expect(await listed("mode=observe")).toEqual([REPO]);
+    expect(await listed("q=nothing-like-it")).toEqual([]);
+    const res = await saveRepo(cookie, [
+      ["q", "ical"],
+      ["mode", "observe"],
+      ["issue", "off"],
+    ]);
+    expect(redirectOf(res)[1]).toBe(
+      `${PATHS.gate}?q=ical&mode=observe&saved=${REPO.id}#repo-${REPO.id}`,
+    );
+  });
+
   it("answers 404 for a repo it doesn't keep", async () => {
     asOwner();
-    expect((await setMode(await signIn(ADMIN_ID), "observe", "issue", "999")).status).toBe(404);
+    expect((await setMode(await signIn(ADMIN_ID), "observe", "issue", 999)).status).toBe(404);
   });
 
   /** GitHub listing PyCal Gate's installation on ORG with `listing`. */
@@ -800,8 +880,8 @@ describe("/admin/gate", () => {
       ...everyKind(OTHER_REPO.id, "off"),
     ]);
     const body = await getText(PATHS.gate, cookie);
-    expect(body).toContain(repoHeading(REPO, "removed"));
-    expect(body).toContain(repoHeading(OTHER_REPO, "installed"));
+    expect(body).toContain(repoLine(REPO, copy.gate.status.removed));
+    expect(body).toContain(`<h2>${OTHER_REPO.full_name}</h2>`);
     expect(body).toContain(escaped(copy.gate.installationChanged));
   });
 
@@ -822,7 +902,7 @@ describe("/admin/gate", () => {
     const cookie = await signIn(ADMIN_ID);
     expect((await refresh(cookie)).status).toBe(303);
     expect(await modes()).toEqual(everyKind(REPO.id, "off"));
-    expect(await getText(PATHS.gate, cookie)).toContain(repoHeading(REPO, "suspended"));
+    expect(await getText(PATHS.gate, cookie)).toContain(repoLine(REPO, copy.gate.status.suspended));
     expect(calledUrls(github)).not.toContain(GATE_TOKEN_URL);
   });
 

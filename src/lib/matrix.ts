@@ -18,10 +18,7 @@ import { type InstallAction, OUTCOMES, type Outcome } from "./gate";
 import { SETTINGS, settingSql, settingWrite } from "./settings";
 import { HOUR_MS, utcDate } from "./time";
 
-/**
- * What each alert is about (plan 3.23 a, 3.25). The test notice is the admin page's
- * button.
- */
+/** What each alert is about (plan 3.23 a, 3.25). */
 type Template =
   | "close_failed"
   | "installation_lost"
@@ -36,8 +33,7 @@ type Template =
   | "invitations_changed"
   | "ban_proposed"
   | "ban_confirmed"
-  | "ban_changed"
-  | "test";
+  | "ban_changed";
 
 /** The alerts that ping everyone in the room. */
 const URGENT = new Set<Template>([
@@ -166,7 +162,6 @@ const ARGS: Record<Template, Record<string, Check>> = {
   ban_proposed: {},
   ban_confirmed: {},
   ban_changed: { outcome: (v) => v === "reduced" || v === "lifted" },
-  test: {},
 };
 
 /** Whether `args` is exactly what `template` may carry. */
@@ -350,8 +345,6 @@ function alertBlocks(a: Alert, origin: string): Block[] {
           }),
         ),
       ];
-    case "test":
-      return [p(t.test)];
   }
 }
 

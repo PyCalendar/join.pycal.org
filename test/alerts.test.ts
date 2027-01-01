@@ -36,7 +36,6 @@ import {
 } from "./gate-fixtures";
 import {
   ADMIN_ID,
-  auditRows,
   calledRequests,
   copyLead,
   countingD1,
@@ -53,10 +52,8 @@ import {
   mockFetch,
   ORIGIN,
   outbox,
-  post,
   QUIET_RUN,
   queueDueAlerts,
-  type Route,
   rendered,
   setSetting,
   settingValue,
@@ -70,7 +67,8 @@ const [SITE_REPO] = SITE_REPOS;
 
 const brokenSince = () => settingValue(SETTINGS.matrixBrokenSince);
 
-const testAlert = () => alert("test", {});
+/** An alert that says nothing but its template. */
+const testAlert = () => alert("ban_confirmed", {});
 
 /** The alert arguments naming REPO's pr 7. */
 const PR_ARGS = itemArgs(REPO.full_name, "pr", 7);
@@ -114,7 +112,7 @@ describe("what an alert may carry", () => {
     ["write_access_changed", { repo: SITE_REPO, before: 2, after: 1 }],
     // Any repo of the org, by its shape: registration comes from the installation (plan 3.26, 4.1).
     ["override", { ...ISSUE_ARGS, repo: `${ORG}/recurring-ical-events` }],
-    ["test", {}],
+    ["ban_confirmed", {}],
   ];
   it.each(ok)("lets %s carry its arguments", (template, args) => {
     expect(isAllowed(template, args)).toBe(true);
@@ -145,7 +143,6 @@ describe("what an alert may carry", () => {
     ban_proposed: {},
     ban_confirmed: {},
     ban_changed: { outcome: "lifted" },
-    test: {},
   };
   it.each(Object.entries(every))("fills in every placeholder of %s", (template, args) => {
     const event = alertEvent(alert(template as Alert["template"], args), ORIGIN);
@@ -388,7 +385,7 @@ describe("sending alerts", () => {
     for (const run of [QUIET_RUN, DIGEST_RUN]) expect(await runAlerts(env, run)).toBe(0);
     expect(github).not.toHaveBeenCalled();
     expect((await alertOps()).map((o) => [o.status, o.payload.template])).toEqual([
-      ["queued", "test"],
+      ["queued", "ban_confirmed"],
     ]);
   });
 });
@@ -464,29 +461,18 @@ describe("a digest queued before 3.26", () => {
 });
 
 describe("/admin/gate and alerts", () => {
-  const testNotice = `${PATHS.gate}/test-alert`;
-
   beforeEach(() => watch());
 
-  it("says when Matrix isn't set up, and refuses a test notice", async () => {
+  it("says when Matrix isn't set up", async () => {
     asOwner();
     const cookie = await signIn(ADMIN_ID);
     expect(await getText(PATHS.gate, cookie)).toContain(escaped(copy.alerts.unset));
-    expect((await post(testNotice, [], cookie)).status).toBe(409);
   });
 
-  it("sends a test notice at once, audited, and a success clears the banner", async () => {
+  it("says since when alerts have been failing", async () => {
     await setSetting(SETTINGS.matrixBrokenSince, iso(0)).run();
-    asOwner({ [MATRIX_SEND]: matrixSent as Route });
-    const cookie = await signIn(ADMIN_ID);
-    const page = await getText(PATHS.gate, cookie, MATRIX);
+    asOwner();
+    const page = await getText(PATHS.gate, await signIn(ADMIN_ID), MATRIX);
     expect(page).toContain(escaped(copyLead(copy.alerts.broken)));
-    const res = await post(testNotice, [], cookie, ORIGIN, MATRIX);
-    expect(res.status).toBe(303);
-    expect((await alertOps()).map((o) => [o.status, o.payload.template])).toEqual([
-      ["confirmed", "test"],
-    ]);
-    expect((await auditRows()).map((r) => r.action)).toContain("matrix.test");
-    expect(await brokenSince()).toBeNull();
   });
 });

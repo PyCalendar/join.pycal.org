@@ -335,6 +335,13 @@ export async function seed(db) {
       status === "failed" ? at(-0.1) : null,
       at(-0.5),
     );
+  // One repo with a mode of its own for each kind, and some items it would have closed.
+  await run("UPDATE gate_modes SET mode = 'off' WHERE repo_id = 2 AND kind = 'discussion'");
+  await run(
+    "INSERT INTO gate_daily (day, repo_id, kind, subject, outcome, n) VALUES (?, 1, 'pr', 'item', 'closed', 4)",
+    at(-2).slice(0, 10),
+  );
+
   await op("reopen", reopening, {}, "queued", null);
   await op("reopen", notReopened, {}, "failed", "skipped:cannot-reopen");
   const author = { login: `person-${PEOPLE.agreed}`, author_id: PEOPLE.agreed, node_id: "N" };

@@ -1,7 +1,6 @@
 import { env } from "cloudflare:test";
 import { expect } from "vitest";
 import { KINDS, type Kind, ORG, PACKAGES_URL, PATHS } from "../src/config";
-import { copy } from "../src/copy";
 import { hmacSha256Hex } from "../src/lib/crypto";
 import { BACKOFF_HOURS } from "../src/lib/enforce";
 import type { Mode } from "../src/lib/gate";
@@ -15,6 +14,7 @@ import {
   calledRequests,
   calledUrls,
   type D1Counts,
+  escaped,
   expectD1Budget,
   expectOnlyReads,
   type FetchSpy,
@@ -268,25 +268,27 @@ export async function adminPageText() {
   return getText(PATHS.gate, await signIn(ADMIN_ID));
 }
 
-/** How /admin/gate heads `repo` in `status`. */
-export function repoHeading(repo: { full_name: string }, status: keyof typeof copy.gate.status) {
-  return `<h2>${repo.full_name}</h2><span class="badge">${copy.gate.status[status]}</span>`;
+/** How /admin/gate lists `repo`, with `note` beside its name. */
+export function repoLine(repo: { full_name: string }, note: string) {
+  return `<h2>${repo.full_name}</h2><span class="tile-text">${escaped(note)}</span>`;
 }
 
 /** Where PyCal Gate asks GitHub for its installation on ORG, as a mockFetch key. */
 export const ORG_INSTALLATION = `GET ${API_BASE}/orgs/${ORG}/installation`;
 
-/** An admin setting REPO's `kind` to `mode` on /admin/gate. */
-export function setMode(cookie: string, mode: string, kind = "issue", repoId = String(REPO.id)) {
-  return post(
-    `${PATHS.gate}/mode`,
-    [
-      ["repo_id", repoId],
-      ["kind", kind],
-      ["mode", mode],
-    ],
-    cookie,
-  );
+/** An admin saving `settings` for a repo on /admin/gate: each a field of its form. */
+export function saveRepo(cookie: string, settings: [string, string][], repoId: number = REPO.id) {
+  return post(`${PATHS.gate}/repo`, [["repo_id", String(repoId)], ...settings], cookie);
+}
+
+/** An admin setting a repo's `kind` to `mode` on /admin/gate. */
+export function setMode(cookie: string, mode: string, kind = "issue", repoId: number = REPO.id) {
+  return saveRepo(cookie, [[kind, mode]], repoId);
+}
+
+/** Where saving a repo leads: back to it on /admin/gate, open. */
+export function savedRepo(repoId: number = REPO.id) {
+  return [303, `${PATHS.gate}?saved=${repoId}#repo-${repoId}`];
 }
 
 /** An admin asking /admin/gate to read the installation's repos from GitHub again. */

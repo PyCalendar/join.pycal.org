@@ -1116,71 +1116,6 @@ export function refreshChanges(
   ];
 }
 
-export type ModeOutcome = "saved" | "missing" | "private" | "no-write";
-
-export interface ReopenRequest {
-  repoId: number;
-  on: boolean;
-  githubId: number;
-  ts: string;
-}
-
-/** Reads what turning reopening on or off needs: the repo and the admin's pid. */
-export function reopenReads(db: D1Database, { repoId, githubId }: ReopenRequest) {
-  return [
-    db
-      .prepare(
-        "SELECT installation_id, status, public, reopen_on_join FROM gate_repos WHERE repo_id = ?",
-      )
-      .bind(repoId),
-    pidRead(db, githubId),
-  ];
-}
-
-/**
- * Decides an admin turning reopen-on-join on or off (plan 3.32, 3). Turning it on needs an
- * installed public repo PyCal Gate can write to; turning it off always works, and the op
- * runner then cancels any reopen still queued.
- */
-export async function decideReopen(
-  db: D1Database,
-  req: ReopenRequest,
-  [current, pidResult]: D1Result[],
-  canWrite: (installationId: number) => Promise<boolean>,
-): Promise<Decision<ModeOutcome>> {
-  const row = firstOf<{
-    installation_id: number;
-    status: InstallStatus;
-    public: number;
-    reopen_on_join: number;
-  }>(current);
-  if (row === undefined) return { result: "missing" };
-  const to = req.on ? 1 : 0;
-  if (row.reopen_on_join === to) return { result: "saved" };
-  if (req.on && (row.status !== "installed" || row.public === 0)) return { result: "private" };
-  if (req.on && !(await canWrite(row.installation_id))) return { result: "no-write" };
-  const { actor, statements } = await actingSubject(db, req.githubId, pidResult, req.ts);
-  statements.push(
-    db
-      .prepare("UPDATE gate_repos SET reopen_on_join = ?, updated_at = ? WHERE repo_id = ?")
-      .bind(to, req.ts, req.repoId),
-  );
-  const entry: AuditEntry = {
-    actor,
-    action: "gate.reopen_changed",
-    data: { repo_id: req.repoId, from: row.reopen_on_join, to },
-  };
-  return { result: "saved", change: { statements, entries: [entry] } };
-}
-
-export interface ModeRequest {
-  repoId: number;
-  kind: Kind;
-  mode: Mode;
-  githubId: number;
-  ts: string;
-}
-
 /** A repo the public pages list, with its mode for each kind. */
 export interface ListedProject {
   repo_id: number;
@@ -1208,52 +1143,98 @@ export function listedProjects(db: D1Database): D1PreparedStatement {
   );
 }
 
-/** The reads `decideMode` needs, for one batch: the repo's current mode and the admin's pid. */
-export function modeReads(db: D1Database, { repoId, kind, githubId }: ModeRequest) {
+export type RepoOutcome = "saved" | "missing" | "private" | "no-write";
+
+/** What an admin changed about one repo. What they left alone isn't here, so saving an old page can't undo someone else's change. */
+export interface RepoRequest {
+  repoId: number;
+  modes: Partial<Record<Kind, Mode>>;
+  /** Whether it reopens items once their author agrees (plan 3.32, 3). */
+  reopen?: boolean;
+  githubId: number;
+  ts: string;
+}
+
+/** The reads `decideRepo` needs, for one batch: the repo with its modes, and the admin's pid. */
+export function repoReads(db: D1Database, { repoId, githubId }: RepoRequest) {
   return [
     db
       .prepare(
-        `SELECT r.installation_id, r.public, m.mode FROM ${MODES_WITH_REPOS}
-         WHERE m.repo_id = ? AND m.kind = ?`,
+        `SELECT r.installation_id, r.status, r.public, r.reopen_on_join,
+           (SELECT json_group_object(m.kind, m.mode) FROM gate_modes m WHERE m.repo_id = r.repo_id)
+             AS modes
+         FROM gate_repos r WHERE r.repo_id = ?`,
       )
-      .bind(repoId, kind),
+      .bind(repoId),
     pidRead(db, githubId),
   ];
 }
 
 /**
- * Decides an admin's mode change: nothing when it's the same, otherwise the change and
- * `gate.mode_changed`. Switching to enforce needs `canEnforce` to confirm the
- * installation may write (plan 3.22, 2.1), and starts enforcing from now.
+ * Decides an admin's changes to one repo, all of them or none: what already is as asked is
+ * left out, and each change gets its own audit entry. Turning anything on needs a public
+ * repo. Enforcing and reopening also need `canWrite` to confirm the installation may write
+ * (plan 3.22, 2.1), and enforcing starts from now.
  */
-export async function decideMode(
+export async function decideRepo(
   db: D1Database,
-  req: ModeRequest,
+  req: RepoRequest,
   [current, pidResult]: D1Result[],
-  canEnforce: (installationId: number) => Promise<boolean>,
-): Promise<Decision<ModeOutcome>> {
-  const row = firstOf<{ installation_id: number; public: number; mode: string }>(current);
+  canWrite: (installationId: number) => Promise<boolean>,
+): Promise<Decision<RepoOutcome>> {
+  const row = firstOf<{
+    installation_id: number;
+    status: InstallStatus;
+    public: number;
+    reopen_on_join: number;
+    modes: string;
+  }>(current);
   if (row === undefined) return { result: "missing" };
-  // The 0004 triggers refuse it too; this answers with a page instead (plan 3.26, 4.4).
-  if (req.mode !== "off" && row.public === 0) return { result: "private" };
-  if (row.mode === req.mode) return { result: "saved" };
-  if (req.mode === "enforce" && !(await canEnforce(row.installation_id))) {
-    return { result: "no-write" };
+  const now = JSON.parse(row.modes) as Partial<Record<Kind, Mode>>;
+  const modes = KINDS.flatMap((kind) => {
+    const [from, to] = [now[kind], req.modes[kind]];
+    return from === undefined || to === undefined || from === to ? [] : [{ kind, from, to }];
+  });
+  const reopen = req.reopen === undefined ? row.reopen_on_join : Number(req.reopen);
+  const reopens = reopen !== row.reopen_on_join;
+  if (modes.length === 0 && !reopens) return { result: "saved" };
+  const reopenOn = reopens && reopen === 1;
+  // The 0004 triggers refuse a private repo too; this answers with a page (plan 3.26, 4.4).
+  if (row.public === 0 && (reopenOn || modes.some((m) => m.to !== "off"))) {
+    return { result: "private" };
   }
+  if (reopenOn && row.status !== "installed") return { result: "private" };
+  const writes = reopenOn || modes.some((m) => m.to === "enforce");
+  if (writes && !(await canWrite(row.installation_id))) return { result: "no-write" };
   const { actor, statements } = await actingSubject(db, req.githubId, pidResult, req.ts);
-  statements.push(
-    db
-      .prepare(
-        `UPDATE gate_modes SET mode = ?1, updated_at = ?2,
-           enforce_since = CASE WHEN ?1 = 'enforce' THEN ?2 ELSE enforce_since END
-         WHERE repo_id = ?3 AND kind = ?4`,
-      )
-      .bind(req.mode, req.ts, req.repoId, req.kind),
-  );
-  const entry: AuditEntry = {
-    actor,
-    action: "gate.mode_changed",
-    data: { repo_id: req.repoId, kind: req.kind, from: row.mode, to: req.mode },
-  };
-  return { result: "saved", change: { statements, entries: [entry] } };
+  const entries: AuditEntry[] = [];
+  for (const { kind, from, to } of modes) {
+    statements.push(
+      db
+        .prepare(
+          `UPDATE gate_modes SET mode = ?1, updated_at = ?2,
+             enforce_since = CASE WHEN ?1 = 'enforce' THEN ?2 ELSE enforce_since END
+           WHERE repo_id = ?3 AND kind = ?4`,
+        )
+        .bind(to, req.ts, req.repoId, kind),
+    );
+    entries.push({
+      actor,
+      action: "gate.mode_changed",
+      data: { repo_id: req.repoId, kind, from, to },
+    });
+  }
+  if (reopens) {
+    statements.push(
+      db
+        .prepare("UPDATE gate_repos SET reopen_on_join = ?, updated_at = ? WHERE repo_id = ?")
+        .bind(reopen, req.ts, req.repoId),
+    );
+    entries.push({
+      actor,
+      action: "gate.reopen_changed",
+      data: { repo_id: req.repoId, from: row.reopen_on_join, to: reopen },
+    });
+  }
+  return { result: "saved", change: { statements, entries } };
 }

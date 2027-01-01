@@ -284,12 +284,6 @@ summary {
   color: var(--stone-900);
 }
 
-.split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
-  gap: 1rem 3rem;
-}
-
 /* Words and what they mean. */
 .terms {
   display: grid;

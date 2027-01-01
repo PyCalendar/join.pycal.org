@@ -225,6 +225,12 @@ export const STATES = [
     path: PATHS.gate,
     who: owner,
   },
+  {
+    name: "admin-gate-saved",
+    shows: "One repository, just saved, with the others filtered out",
+    path: `${PATHS.gate}?mode=enforce&saved=1`,
+    who: owner,
+  },
   { name: "admin-security", shows: "The security checks", path: PATHS.security, who: owner },
   {
     name: "admin-security-run",

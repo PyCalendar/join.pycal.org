@@ -20,7 +20,7 @@ import { API_BASE } from "../src/lib/github";
 import { clockAt } from "../src/lib/github-app";
 import { thanksFromPath } from "../src/lib/reopen";
 import { HOUR_MS, shiftIso } from "../src/lib/time";
-import { AUTHOR, asOwner, GATE_TOKEN, INSTALLATION, REPO, watch } from "./gate-fixtures";
+import { AUTHOR, asOwner, GATE_TOKEN, INSTALLATION, REPO, saveRepo, watch } from "./gate-fixtures";
 import {
   ADMIN_ID,
   agreeForm,
@@ -663,14 +663,7 @@ describe("the admin toggle", () => {
   const write = { issues: "write", pull_requests: "write", discussions: "write" };
 
   async function toggle(on: "0" | "1") {
-    return post(
-      `${PATHS.gate}/reopen`,
-      [
-        ["repo_id", String(REPO.id)],
-        ["on", on],
-      ],
-      await signIn(ADMIN_ID),
-    );
+    return saveRepo(await signIn(ADMIN_ID), [["reopen", on]]);
   }
 
   beforeEach(() => closedByGate(false));
@@ -709,14 +702,7 @@ describe("the admin toggle", () => {
 
   it("is a plain 404 for someone who isn't an owner", async () => {
     mockFetch({});
-    const res = await post(
-      `${PATHS.gate}/reopen`,
-      [
-        ["repo_id", String(REPO.id)],
-        ["on", "1"],
-      ],
-      await signIn(AUTHOR.id),
-    );
+    const res = await saveRepo(await signIn(AUTHOR.id), [["reopen", "1"]]);
     expect(res.status).toBe(404);
   });
 });
