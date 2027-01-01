@@ -158,6 +158,7 @@ function ProposeForm({ values }: { values: ProposalFields }) {
       </Field>
       <Field id="level" label={t.levelLabel}>
         <select id="level" name="level" required>
+          <option value="">{t.chooseDecision}</option>
           {LEVELS.map((level) => (
             <option value={level} selected={String(level) === values.level}>
               {copy.banLevels[level]}
@@ -328,7 +329,8 @@ function OutcomeForm({ mac }: { mac: string }) {
     <form method="post" action={`${PATHS.bans}/appeal`}>
       <Hidden fields={{ mac, step: "decided" }} />
       <Field id={`${id}-outcome`} label={t.decideLabel}>
-        <select id={`${id}-outcome`} name="outcome">
+        <select id={`${id}-outcome`} name="outcome" required>
+          <option value="">{t.chooseDecision}</option>
           {OUTCOMES.map((o) => (
             <option value={o}>{t.outcomes[o]}</option>
           ))}
@@ -384,13 +386,6 @@ bans.get(PATHS.bans, async (c) => {
             </>
           );
         })}
-        {ready && (
-          <Actions>
-            <ButtonLink href={NEW} primary>
-              {t.propose}
-            </ButtonLink>
-          </Actions>
-        )}
         <h2>{t.stepsTitle}</h2>
         <ol>
           <li>{t.steps.decide}</li>
@@ -400,7 +395,15 @@ bans.get(PATHS.bans, async (c) => {
           <li>{fillParts(t.steps.appeal, { days: BANS.appealDays })}</li>
         </ol>
       </>,
-      { ...adminPage("bans"), lead: t.intro },
+      {
+        ...adminPage("bans"),
+        lead: t.intro,
+        actions: ready && (
+          <ButtonLink href={NEW} primary>
+            {t.propose}
+          </ButtonLink>
+        ),
+      },
     ),
   );
 });
@@ -759,7 +762,7 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
   const step = text(body, "step");
   const outcome = text(body, "outcome");
   if (step === "decided" && !OUTCOMES.includes(outcome as AppealOutcome)) {
-    return refuse(c, t.refused.gone);
+    return refuse(c, t.refused.outcome);
   }
   const fallback = ticked(body, "fallback");
   const db = c.env.DB;

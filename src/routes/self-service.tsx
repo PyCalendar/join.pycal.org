@@ -148,7 +148,7 @@ selfService.get(PATHS.withdraw, (c) => {
       actions: (
         <>
           <form method="post" action={PATHS.withdraw}>
-            <Submit primary>{t.confirm}</Submit>
+            <Submit danger>{t.confirm}</Submit>
           </form>
           <ButtonLink href={PATHS.status}>{t.cancel}</ButtonLink>
         </>

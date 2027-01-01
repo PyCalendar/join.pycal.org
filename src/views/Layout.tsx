@@ -1,19 +1,18 @@
 import type { Child } from "hono/jsx";
-import { agreementPath, CONTACT_EMAIL, type DocId, PATHS } from "../config";
+import { agreementPath, type DocId, PATHS } from "../config";
 import { copy, fillParts } from "../copy";
 import type { AlertsTrouble } from "../lib/matrix";
 import type { SecurityTrouble } from "../lib/security";
 import { utcDate, utcDateTime } from "../lib/time";
 import { Band, ButtonLink, Notice } from "./Parts";
-import { type ShellOptions, shell } from "./Shell";
+import { emailLink, type ShellOptions, shell } from "./Shell";
+
+export { emailLink };
 
 /** `items` on one line, with a dot between each. */
 export function withDots(items: Child[]): Child[] {
   return items.flatMap((item, i) => (i === 0 ? [item] : [" · ", item]));
 }
-
-/** The address to write to, as a link. */
-export const emailLink = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
 export interface PageOptions extends Pick<ShellOptions, "viewer" | "at"> {
   /** The page's heading, when it isn't its title. */

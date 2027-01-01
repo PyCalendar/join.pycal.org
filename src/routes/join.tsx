@@ -127,6 +127,8 @@ async function joinPage(
   from: ReopenTarget | null = null,
   viewer?: Viewer,
 ) {
+  // What's left to agree to comes first, with the button right after it.
+  const isToSign = (v: CurrentVersion) => toSign.some((u) => u.id === v.id);
   const links = toSign.map((v) => <a href={`#${readId(v.doc_id)}`}>{copy.docNames[v.doc_id]}</a>);
   return page(
     copy.join.title,
@@ -141,15 +143,9 @@ async function joinPage(
         <label for={HONEYPOT}>{copy.join.honeypotLabel}</label>
         <input type="text" id={HONEYPOT} name={HONEYPOT} autocomplete="off" tabindex={-1} />
       </div>
-      {versions.map((v, i) => (
-        <DocBand
-          v={v}
-          signed={!toSign.some((u) => u.id === v.id)}
-          ticked={ticked}
-          problems={problems}
-          alt={i % 2 === 1}
-        >
-          {i === versions.length - 1 && (
+      {[...toSign, ...versions.filter((v) => !isToSign(v))].map((v, i) => (
+        <DocBand v={v} signed={!isToSign(v)} ticked={ticked} problems={problems} alt={i % 2 === 1}>
+          {i === toSign.length - 1 && (
             <Actions>
               <Submit primary>{copy.join.submit}</Submit>
             </Actions>

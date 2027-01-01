@@ -265,7 +265,9 @@ describe("switching a kind to enforce", () => {
     ]);
     const body = await getText(PATHS.gate, cookie);
     const date = utcDateTime(since ?? "");
-    expect(body).toContain(escaped(fillText(copy.gate.since, { kind: copy.kinds.issue, date })));
+    expect(body).toContain(
+      escaped(fillText(copy.gate.since, { kind: copy.gateComment.kinds.issue, date })),
+    );
   });
 });
 

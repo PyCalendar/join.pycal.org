@@ -20,10 +20,11 @@ import {
   publishReads,
   type StoredVersion,
 } from "../../lib/publishing";
+import { seeOther } from "../../lib/redirect";
 import { type Snapshot, takeSnapshot } from "../../lib/snapshot";
 import { utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, page, versionLine } from "../../views/Layout";
-import { ButtonLink, DocText, Row, Rows, Submit } from "../../views/Parts";
+import { ButtonLink, DocText, Hidden, Row, Rows, Submit } from "../../views/Parts";
 
 export const agreements = new Hono<Admin>();
 
@@ -45,7 +46,7 @@ function checkPage(
   doc: DocId,
   snap: Snapshot,
   { newest, moves }: { newest: StoredVersion | undefined; moves: number },
-  moved = false,
+  problem?: string,
 ) {
   const { repo } = DOCS[doc].source;
   const commit = <code>{snap.commit.slice(0, 7)}</code>;
@@ -63,21 +64,22 @@ function checkPage(
           </>
         )}
       </p>
+      <p>{fillParts(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
+      <DocText html={snap.html} />
       {newest?.content_sha256 === snap.sha256 ? (
         <p>{fillParts(copy.admin.unchanged, { version: newest.version })}</p>
       ) : (
-        <form method="post" action={`${PATHS.admin}/${doc}`}>
-          <input type="hidden" name="commit" value={snap.commit} />
-          <input type="hidden" name="sha256" value={snap.sha256} />
+        <form method="post" action={`${PATHS.admin}/${doc}`} class="agree">
+          <Hidden fields={{ commit: snap.commit, sha256: snap.sha256 }} />
           {newest && (
             <fieldset>
               <legend>{copy.admin.kind}</legend>
               <div class="tick tick-row">
-                <input type="radio" id="minor" name="kind" value="minor" checked />
+                <input type="radio" id="minor" name="kind" value="minor" required />
                 <label for="minor">{copy.admin.minor}</label>
               </div>
               <div class="tick tick-row">
-                <input type="radio" id="material" name="kind" value="material" />
+                <input type="radio" id="material" name="kind" value="material" required />
                 <label for="material">{copy.admin.material}</label>
               </div>
               <p>{fillParts(copy.admin.materialMoves, { count: moves })}</p>
@@ -93,14 +95,11 @@ function checkPage(
           </Submit>
         </form>
       )}
-      <p>{fillParts(copy.admin.readingTime, { minutes: Math.ceil(snap.minReadSeconds / 60) })}</p>
-      <DocText html={snap.html} />
     </>,
     {
-      viewer: { owner: true },
-      at: "admin",
+      ...adminPage("admin"),
       heading: copy.docNames[doc],
-      problem: moved ? { message: copy.admin.moved } : undefined,
+      problem: problem === undefined ? undefined : { message: problem },
     },
   );
 }
@@ -145,15 +144,22 @@ agreements.post(`${PATHS.admin}/:doc`, async (c) => {
   const db = c.env.DB;
   const body = await c.req.parseBody();
   const snap = await snapshotNow(c, doc);
-  const checkAgain = async (moved = false) =>
-    c.html(checkPage(doc, snap, await stateOf(db, doc), moved), 409);
-  if (body.commit !== snap.commit || body.sha256 !== snap.sha256) return checkAgain(true);
+  const state = await stateOf(db, doc);
+  const checkAgain = (status: 400 | 409, problem?: string) =>
+    c.html(checkPage(doc, snap, state, problem), status);
+  if (body.commit !== snap.commit || body.sha256 !== snap.sha256) {
+    return checkAgain(409, copy.admin.moved);
+  }
+  // The first version has nobody to ask again, so its form doesn't ask.
+  if (state.newest !== undefined && body.kind !== "minor" && body.kind !== "material") {
+    return checkAgain(400, copy.admin.kindMissing);
+  }
   const githubId = c.var.githubId;
   const ts = new Date().toISOString();
   const request = { doc, snapshot: snap, material: body.kind === "material", githubId, ts };
   const outcome = await withAudit(db, ts, publishReads(db, doc, githubId), (results) =>
     decidePublish(db, request, results),
   );
-  if (outcome.kind === "unchanged") return checkAgain();
-  return c.redirect(PATHS.admin, 303);
+  if (outcome.kind === "unchanged") return checkAgain(409);
+  return seeOther(c, PATHS.admin);
 });

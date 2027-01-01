@@ -1,13 +1,14 @@
 import { html } from "hono/html";
 import type { Child } from "hono/jsx";
 import {
-  COMMUNITY_PAGES,
   CONTACT_EMAIL,
   DOCS,
+  JOIN_REPO,
   PATHS,
   PRIVACY_POLICY,
   PYCAL_PAGES,
-  SITE_URL,
+  REQUIRED_DOCS,
+  repoUrl,
 } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import { assets } from "../generated/assets";
@@ -31,20 +32,25 @@ type Page = keyof typeof PATHS;
 
 /** The footer's columns: each label's page, in the order the wording lists them. */
 const FOOTER = [
-  { title: copy.footer.projectTitle, links: linksTo(copy.footer.project, PYCAL_PAGES) },
-  { title: copy.footer.communityTitle, links: linksTo(copy.footer.community, COMMUNITY_PAGES) },
   {
-    title: copy.footer.legalTitle,
-    links: linksTo(copy.footer.legal, {
-      aiPolicy: DOCS["ai-policy"].link,
-      coc: DOCS.coc.link,
-      privacy: PRIVACY_POLICY,
-    }),
+    title: copy.footer.joinTitle,
+    links: [
+      ...linksTo(copy.menu.pages, PATHS),
+      [repoUrl(JOIN_REPO), copy.footer.source] as [string, string],
+    ],
+  },
+  { title: copy.footer.pycalTitle, links: linksTo(copy.footer.pycal, PYCAL_PAGES) },
+  {
+    title: copy.footer.rulesTitle,
+    links: [
+      ...REQUIRED_DOCS.map((doc): [string, string] => [DOCS[doc].link, copy.docNames[doc]]),
+      [PRIVACY_POLICY, copy.footer.privacy] as [string, string],
+    ],
   },
 ];
 
 /** Each label with the address its key has in `pages`. */
-function linksTo<K extends string>(labels: Record<K, string>, pages: Record<K, string>) {
+function linksTo<K extends string>(labels: Record<K, string>, pages: Record<NoInfer<K>, string>) {
   return entries(labels).map(([key, label]): [string, string] => [pages[key], label]);
 }
 
@@ -82,9 +88,7 @@ function Menu({ viewer, at }: { viewer: Viewer | undefined; at: Page | undefined
     <>
       <nav class="join-nav" aria-label={copy.menu.label}>
         <div class="container join-nav-inner">
-          <a class="nav-logo" href="/">
-            pycal <span>join</span>
-          </a>
+          <Logo look="nav-logo" />
           <ul class="join-nav-links">
             {entries(copy.menu.pages).map(([page, label]) => (
               <MenuLink page={page} label={label} at={at} />
@@ -126,7 +130,19 @@ function Menu({ viewer, at }: { viewer: Viewer | undefined; at: Page | undefined
   );
 }
 
-/** pycal.org's own footer, so both sites end the same way, with the address to write to. */
+/** The site's name, which leads to its home page. `look` is the class for where it is. */
+function Logo({ look }: { look: "nav-logo" | "footer-logo" }) {
+  return (
+    <a class={look} href="/">
+      pycal <span>join</span>
+    </a>
+  );
+}
+
+/** The address to write to, as a link. */
+export const emailLink = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
+
+/** Laid out as pycal.org's, with this site's pages first. */
 function Footer() {
   const t = copy.footer;
   return (
@@ -134,9 +150,7 @@ function Footer() {
       <div class="container">
         <div class="footer-grid">
           <div class="footer-brand">
-            <a class="footer-logo" href={SITE_URL}>
-              pycal
-            </a>
+            <Logo look="footer-logo" />
             <p>{t.about}</p>
           </div>
           {FOOTER.map(({ title, links }) => (
@@ -153,11 +167,7 @@ function Footer() {
           ))}
         </div>
         <div class="footer-bottom">
-          <p>
-            {fillParts(t.questions, {
-              email: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>,
-            })}
-          </p>
+          <p>{fillParts(t.questions, { email: emailLink })}</p>
         </div>
       </div>
     </footer>

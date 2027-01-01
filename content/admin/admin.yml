@@ -20,6 +20,7 @@ admin:
   moved: The source changed after you checked it. This is its text now.
   readingTime: About {minutes} min to read.
   kind: What kind of change is this?
+  kindMissing: Say what kind of change this is.
   minor: "Minor: people who agreed to an earlier version don't need to agree again"
   material: "Material: everyone agrees to this version again"
   materialMoves: Publishing it as material starts the window to agree again for {count} of the people who have agreed.

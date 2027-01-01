@@ -4,7 +4,7 @@ import { copy } from "../copy";
 
 /**
  * A button that sends its form. The page's one main thing to do is `primary`, or `danger`
- * when it can't be undone.
+ * when it takes something away.
  */
 export function Submit({
   children,

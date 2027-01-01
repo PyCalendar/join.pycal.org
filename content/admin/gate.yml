@@ -5,10 +5,12 @@
 gate:
   title: Gate
   intro: Choose what PyCal Gate does with new issues, pull requests, and discussions in each public PyCalendar repo it's installed on.
-  none: PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.
+  none: PyCal Gate isn't on any repo yet.
   notInstalled: PyCal Gate isn't installed on the PyCalendar organization.
+  # Opens PyCal Gate's settings on GitHub.
+  add: Add a repo on GitHub
+  addMeans: To add a repo, open PyCal Gate's settings on GitHub, pick the repo under Repository access, and save. It shows up below, switched off. If it doesn't, or if you changed its entry on pycal.org, refresh.
   refresh: Refresh from GitHub
-  refreshMeans: Use this when a repo is missing here, or after you change its entry on pycal.org.
   installationChanged: PyCal Gate was removed or suspended on some repos, so they're off. Once it's back, set their modes again.
   status:
     installed: installed
@@ -27,7 +29,7 @@ gate:
   saved: Saved.
   # A kind's mode on a repo's folded line, when its kinds differ.
   kindMode: "{kind}: {mode}"
-  since: "{kind}: closing the ones opened after {date}."
+  since: Closes new {kind} opened after {date}.
   hidden: private
   reopens: Reopens after agreeing
   notListed: Not on pycal.org yet
@@ -73,7 +75,7 @@ gate:
   countHead: What happened
   noItems: No new items in the last {days} days.
   count: "{today} / {week}"
-  deliveries: GitHub sent {events} events in the last {days} days. The largest was {bytes} bytes.
+  deliveries: GitHub sent {events} events in the last {days} days.
   modeRefused: That isn't a mode PyCal Gate has.
   private: This repo is private, so the gate stays off.
   noGuide: pycal.org lists this repo, but without a contributing guide.

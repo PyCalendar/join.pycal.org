@@ -1,6 +1,5 @@
-/* What join.pycal.org adds to pycal.org's style.css, which it loads first (plan 3.33).
-   Colours and fonts come only from that file's :root, and nothing here changes a page
-   outside body.join. */
+/* What join.pycal.org adds to pycal.org's style.css, which loads first. Colours and fonts
+   come only from that file's :root. */
 
 /* Shared helpers */
 
@@ -69,7 +68,7 @@ main:focus {
   padding-block: 0.25rem;
 }
 
-.nav-logo span {
+:is(.nav-logo, .footer-logo) span {
   color: var(--stone-600);
 }
 
@@ -179,13 +178,13 @@ main:focus {
   text-decoration: none;
 }
 
-.join .btn-primary {
+.join .btn-primary,
+.join .btn-danger {
   color: var(--white);
 }
 
-/* For what can't be undone. */
+/* For what takes something away. */
 .join .btn-danger {
-  color: var(--white);
   background: var(--stone-900);
   border: 1px solid var(--stone-900);
 }
@@ -209,7 +208,10 @@ main:focus {
 /* Grids and rows: pycal.org's, with no grey where the last row isn't full. */
 
 .join .package-grid {
-  background: var(--white);
+  background: none;
+  border: 0;
+  gap: 1px;
+  padding: 1px;
 }
 
 .join .package-grid > .package {
@@ -240,10 +242,6 @@ main:focus {
 .row {
   padding: 1.6rem;
   background: var(--white);
-}
-
-.join .prose .row {
-  margin: 0;
 }
 
 .join .prose .row h2 {
@@ -323,8 +321,7 @@ summary {
   font-size: 1rem;
 }
 
-.join .problem p,
-.join .problem a,
+.join .problem :is(p, a),
 .join .field-error {
   color: var(--ink);
   font-weight: 600;
@@ -373,6 +370,10 @@ summary {
 
 .join .prose form:not(:last-child) {
   margin-bottom: 1.5rem;
+}
+
+.join .prose :is(.row, .actions form) {
+  margin: 0;
 }
 
 /* Menus side by side, as many as fit. */
@@ -466,8 +467,7 @@ summary {
   text-align: left;
 }
 
-.data-table th,
-.data-table td {
+.data-table :is(th, td) {
   padding: 0.6rem 1rem 0.6rem 0;
   text-align: left;
   vertical-align: top;
@@ -485,6 +485,22 @@ summary {
 }
 
 @media (max-width: 640px) {
+  .join-nav-links {
+    gap: 0 1.1rem;
+  }
+
+  .row {
+    padding: 1.1rem;
+  }
+
+  .data-table {
+    font-size: 0.75rem;
+  }
+
+  .data-table :is(th, td) {
+    padding-right: 0.25rem;
+  }
+
   .data-table time {
     white-space: normal;
   }

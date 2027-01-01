@@ -476,7 +476,9 @@ describe("publishing", () => {
       date: utcDateTime(COMMITTED_AT),
     });
     expect(check).toContain(source);
-    expect(check).toContain('value="minor" checked');
+    // Neither kind of change is chosen for them.
+    expect(check).toContain('name="kind" value="minor" required');
+    expect(check).not.toContain(" checked");
     expect(check).toContain(escaped(fillText(copy.admin.materialMoves, { count: 0 })));
     // And a reminder that a new rule needs a start date.
     expect(check).toContain(`href="${RULE_DATES_URL}"`);

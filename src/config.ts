@@ -91,11 +91,6 @@ export interface Doc {
   source: Source;
 }
 
-/** What pycal.org's footer links about its community. */
-export const COMMUNITY_PAGES = {
-  nlnet: "https://nlnet.nl",
-  funding: "https://opencollective.com/python-icalendar",
-} as const;
 /** The website, which holds the documents and the package list. */
 const PYCAL_ORIGIN = "https://pycal.org";
 /** The website this one belongs to. */

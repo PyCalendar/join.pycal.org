@@ -57,6 +57,8 @@ bans:
   clauseHint: Read the rules in the {coc} and the {policy}.
   chooseRule: Choose a rule
   levelLabel: What was decided
+  # The first line of a menu, until something is chosen.
+  chooseDecision: Choose what was decided
   daysLabel: Days
   daysHint: Only for a suspension, up to {max}. Leave it empty for a permanent ban.
   reducedHint: "Only if it's reduced: how long it lasts in all, counted from when it was confirmed."
@@ -81,6 +83,7 @@ bans:
     own: Nobody acts on their own case.
     clause: Choose one of the rules.
     level: Choose a suspension or a permanent ban.
+    outcome: Choose what was decided about the appeal.
     noDays: A permanent ban has no number of days. Leave it empty, or choose a suspension.
     tooEarly: That rule started on {date}, and conduct before that can't be the reason.
     conductDate: Choose the day the conduct happened. It can't be in the future.

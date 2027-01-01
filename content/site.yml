@@ -23,22 +23,20 @@ menu:
   admin: Admin pages
   adminLabel: Admin pages
 footer:
-  about: A home for Python calendaring. Software, tools, and specifications maintained in the open.
-  projectTitle: Project
-  project:
+  about: Agree to the rules here, then contribute to any PyCalendar project.
+  # This site's pages, named as in the menu, and its code.
+  joinTitle: This site
+  source: Source code
+  # Pages on pycal.org.
+  pycalTitle: PyCalendar
+  pycal:
     about: About
     software: Software
     team: Team
     contributing: Contributing
-  communityTitle: Community
-  community:
-    nlnet: NLnet
-    funding: Funding
-  legalTitle: Legal
-  legal:
-    aiPolicy: AI policy
-    coc: Code of Conduct
-    privacy: Privacy
+  # The documents people agree to, by their own names, and the privacy policy.
+  rulesTitle: Rules
+  privacy: Privacy
   questions: Questions? Write to {email}.
 # The heading above what went wrong.
 problem: There's a problem

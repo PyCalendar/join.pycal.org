@@ -1,6 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Child } from "hono/jsx";
 import {
+  appReposUrl,
   isSiteRepo,
   itemUrl,
   KINDS,
@@ -10,7 +11,7 @@ import {
   PACKAGES_SOURCE_URL,
   PATHS,
 } from "../../config";
-import { copy, fillParts, fillText } from "../../copy";
+import { copy, fillParts, fillText, listed } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { withAudit } from "../../lib/audit";
 import { rowOf, rowsOf } from "../../lib/d1";
@@ -33,9 +34,21 @@ import {
 import { canAct, clockAt, gateRepos } from "../../lib/github-app";
 import { sendAlertsNow } from "../../lib/matrix";
 import { packageStub } from "../../lib/packages";
+import { seeOther } from "../../lib/redirect";
 import { DAY_MS, utcDateTime, utcDay } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
-import { Actions, ButtonLink, Field, Fold, Notice, Rows, Submit, Table } from "../../views/Parts";
+import {
+  Actions,
+  ButtonLink,
+  Field,
+  Fold,
+  Hidden,
+  Notice,
+  Rows,
+  Submit,
+  Table,
+  Terms,
+} from "../../views/Parts";
 
 export const gate = new Hono<Admin>();
 
@@ -76,7 +89,7 @@ function pageReads(db: D1Database, today: string, since: string) {
       .bind(today, since),
     db
       .prepare(
-        `SELECT COALESCE(SUM(events), 0) AS events, COALESCE(MAX(max_bytes), 0) AS bytes
+        `SELECT COALESCE(SUM(events), 0) AS events
          FROM webhook_daily WHERE app = '${GATE_APP}' AND day >= ?`,
       )
       .bind(since),
@@ -96,9 +109,15 @@ function opItem(op: EndedOp) {
   return <a href={itemUrl(op.full_name, op.kind, op.number)}>{`${op.full_name}#${op.number}`}</a>;
 }
 
+/** Where an owner gives PyCal Gate another repo: its settings on GitHub once it's installed. */
+function addRepoUrl(stored: StoredRepo[]): string {
+  const repo = stored.find((r) => r.status !== "removed");
+  return repo === undefined ? ORG_APPS_URL : appReposUrl(repo.installation_id);
+}
+
 /** Back to the gate page after a change. */
 function backToGate(c: Context<Admin>, to = "") {
-  return c.redirect(`${PATHS.gate}${to}`, 303);
+  return seeOther(c, `${PATHS.gate}${to}`);
 }
 
 function refused(c: Context<Admin>, message: Child, status: 400 | 409 = 400) {
@@ -210,7 +229,7 @@ function Choice({
 }) {
   return (
     <Field id={id} label={label}>
-      <input type="hidden" name={`was-${name}`} value={now} />
+      <Hidden fields={{ [`was-${name}`]: now }} />
       <select id={id} name={name}>
         {options.map(([value, text]) => (
           <option value={value} selected={value === now}>
@@ -228,9 +247,7 @@ function RepoForm({ repo, filter }: { repo: RepoView; filter: Filter }) {
   const modes = MODES.map((m) => [m, t.modes[m]] as [string, string]);
   return (
     <form method="post" action={`${PATHS.gate}/repo`}>
-      <input type="hidden" name="repo_id" value={repo.id} />
-      <input type="hidden" name="q" value={filter.q} />
-      <input type="hidden" name="mode" value={filter.mode} />
+      <Hidden fields={{ repo_id: repo.id, ...filter }} />
       <div class="fields">
         {KINDS.map((kind) => (
           <Choice
@@ -264,10 +281,10 @@ function EnforcingSince({ repo }: { repo: RepoView }) {
     const row = repo.modes[kind];
     if (row?.mode !== "enforce" || row.enforce_since === null) continue;
     const date = utcDateTime(row.enforce_since);
-    since.set(date, [...(since.get(date) ?? []), copy.kinds[kind]]);
+    since.set(date, [...(since.get(date) ?? []), copy.gateComment.kinds[kind]]);
   }
   return [...since].map(([date, kinds]) => (
-    <p>{fillParts(copy.gate.since, { kind: kinds.join(", "), date })}</p>
+    <p>{fillParts(copy.gate.since, { kind: listed(kinds), date })}</p>
   ));
 }
 
@@ -346,7 +363,7 @@ function Closing({
                   error: op.last_error,
                 })}
                 <form method="post" action={`${PATHS.gate}/retry`}>
-                  <input type="hidden" name="op_id" value={op.id} />
+                  <Hidden fields={{ op_id: op.id }} />
                   <Submit>{t.retry}</Submit>
                 </form>
               </li>
@@ -412,11 +429,12 @@ gate.get(PATHS.gate, async (c) => {
   );
   const rows = rowsOf<ModeRow>(modes);
   const tally = rowsOf<CountRow>(counts);
-  const sent = rowOf<{ events: number; bytes: number }>(deliveries);
+  const sent = rowOf<{ events: number }>(deliveries);
   const overridden = rowsOf<OverrideRow>(overrides);
   const ended = rowsOf<EndedOp>(done);
   const lastDay = new Date(now - DAY_MS).toISOString();
-  const repos: RepoView[] = rowsOf<StoredRepo>(stored).map((r) => ({
+  const installed = rowsOf<StoredRepo>(stored);
+  const repos: RepoView[] = installed.map((r) => ({
     id: r.repo_id,
     name: r.full_name,
     status: r.status,
@@ -442,19 +460,19 @@ gate.get(PATHS.gate, async (c) => {
             <a href="#closing">{t.failedRecently}</a>
           </Notice>
         )}
-        <dl class="terms">
-          {MODES.map((m) => (
-            <>
-              <dt>{t.modes[m]}</dt>
-              <dd>{t.modeMeans[m]}</dd>
-            </>
-          ))}
-        </dl>
+        <Terms items={MODES.map((m) => [t.modes[m], t.modeMeans[m]])} />
+        <h2>{t.reposTitle}</h2>
+        <form method="post" action={`${PATHS.gate}/refresh`}>
+          <p>{t.addMeans}</p>
+          <Actions>
+            <ButtonLink href={addRepoUrl(installed)}>{t.add}</ButtonLink>
+            <Submit>{t.refresh}</Submit>
+          </Actions>
+        </form>
         {repos.length === 0 ? (
           <p>{t.none}</p>
         ) : (
           <>
-            <h2>{t.reposTitle}</h2>
             <FilterForm filter={filter} />
             <p>{fillParts(t.showing, { shown: shown.length, total: repos.length })}</p>
             {shown.length > 0 && (
@@ -481,16 +499,8 @@ gate.get(PATHS.gate, async (c) => {
             )}
           </>
         )}
-        <form method="post" action={`${PATHS.gate}/refresh`}>
-          <Actions>
-            <Submit>{t.refresh}</Submit>
-            <span class="tile-text">{t.refreshMeans}</span>
-          </Actions>
-        </form>
         <Closing waiting={rowOf<{ count: number; oldest: string | null }>(queue)} ended={ended} />
-        <p>
-          {fillParts(t.deliveries, { days: WEEK_DAYS, events: sent.events, bytes: sent.bytes })}
-        </p>
+        <p>{fillParts(t.deliveries, { days: WEEK_DAYS, events: sent.events })}</p>
       </>,
       { ...adminPage("gate"), lead: t.intro },
     ),

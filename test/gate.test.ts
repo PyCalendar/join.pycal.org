@@ -740,7 +740,7 @@ describe("/admin/gate", () => {
     expect(body).toContain(
       `<th scope="row">${escaped(copy.gate.outcomes.observed)}</th><td>${counts}</td>`,
     );
-    const sent = fillText(copy.gate.deliveries, { days: WEEK_DAYS, events: 5, bytes: 9950 });
+    const sent = fillText(copy.gate.deliveries, { days: WEEK_DAYS, events: 5 });
     expect(body).toContain(escaped(sent));
   });
 
