@@ -54,7 +54,7 @@ If pycal.org doesn't list the repo, the gate page shows an entry to paste into p
 
 ## Alerts
 
-Alerts go to the maintainers' private room on chat.pycal.org. Urgent ones mention the whole room, and a summary of the day arrives just after midnight UTC. They hold counts and public links, never who opened an item.
+Alerts go to the maintainers' private room on chat.pycal.org. Urgent ones mention the whole room, and a summary of the day arrives just after midnight UTC. They have counts and public links, but never say who opened an item.
 
 If the summary stops coming, look at the admin pages. They say when alerts are failing, which usually means the bot's token has to be replaced. The site tries once a day until a message gets through. Ordinary alerts that couldn't be sent for a few hours are dropped, and security alerts wait.
 
