@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { agreementPath, PATHS, PRIVACY_POLICY, REQUIRED_DOCS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
+import { API_BASE } from "../src/lib/github";
 import { EXPORT_FORMAT } from "../src/lib/personal-data";
 import { KEPT } from "../src/lib/privacy";
 import { OWN_PAGE } from "../src/lib/session";
@@ -18,11 +19,14 @@ import {
   auditRows,
   escaped,
   expectD1Budget,
+  expectPage,
   fetchCounted,
   formRequest,
+  get,
   getText,
   iso,
   membership,
+  notFound,
   ORIGIN,
   PERSON_ID,
   pidOf,
@@ -211,7 +215,9 @@ describe("/admin/people", () => {
     const cookie = await bothAgree();
     const pid = await pidOf(PERSON_ID);
     const page = await getText(`${PATHS.people}?who=${PERSON_ID}`, cookie);
-    expect(page).toContain(escaped(fillText(copy.people.found, { state: "active" })));
+    expect(page).toContain(
+      escaped(fillText(copy.people.found, { state: copy.people.states.active })),
+    );
     const { res, d1 } = await counted(
       `${PATHS.people}/erase`,
       [["who", String(PERSON_ID)], ...CONFIRMED],
@@ -243,6 +249,26 @@ describe("/admin/people", () => {
       action: "subject.exported",
       data: { by: "admin" },
     });
+  });
+
+  it("finds someone by their GitHub username, and says when GitHub has no such account", async () => {
+    const cookie = await bothAgree();
+    vi.restoreAllMocks();
+    const login = "example-person";
+    asOwner({
+      [`GET ${API_BASE}/users/${login}`]: () =>
+        Response.json({ id: PERSON_ID, login, type: "User" }),
+      [`GET ${API_BASE}/users/nobody-here`]: notFound,
+    });
+    const page = await getText(`${PATHS.people}?who=${login}`, cookie);
+    expect(page).toContain(escaped(fillText(copy.people.account, { login, id: PERSON_ID })));
+    // What's posted next is the ID number, so a renamed account can't be mixed up.
+    expect(page).toContain(`name="who" value="${PERSON_ID}"`);
+    await expectPage(
+      await get(`${PATHS.people}?who=nobody-here`, cookie),
+      400,
+      copy.people.invalid,
+    );
   });
 
   it("refuses something that's neither an id nor a pid", async () => {

@@ -4,21 +4,48 @@
 # Admin-only: data requests that come by email (plan 3.28, 2.4.7).
 people:
   title: People
-  intro: For data requests that come by email, from people who can't sign in to download or delete their data themselves. Look someone up by their GitHub account's ID number, or by their pid to delete again after a restore.
-  lookup: GitHub account ID number or pid
+  intro: When someone emails us about the data join.pycal.org keeps about them, and can't sign in to get or delete it themselves, do it for them here.
+  stepsTitle: Before you do anything
+  # What to do with a request, in order.
+  steps:
+    self: Ask them to sign in and use {page}. They can download and delete everything there, and signing in proves the account is theirs.
+    check: If they can't sign in, make sure the request really comes from the account's owner.
+    act: Find them below, then download or delete their data. The log records that you did.
+  lookup: GitHub username or account ID number
+  lookupHint: If you restored a backup and have to delete someone again, you can use their code from the log instead.
+  lookupTitle: Find the person
+  again: Find someone else
+  # Who was found.
+  account: "{login}, ID number {id}"
+  accountId: The account with ID number {id}
+  accountCode: The person with this code in the log
   find: Find
-  invalid: Enter a GitHub account ID number or a pid.
-  none: join.pycal.org keeps nothing about this person.
-  found: "join.pycal.org keeps data about this person. Their agreement is stored as: {state}."
-  noState: none
-  exportData: Download their data
+  invalid: GitHub has no account with that username or ID number.
+  none: join.pycal.org keeps nothing about this account.
+  found: join.pycal.org keeps data about this person. {state}
+  noState: They haven't agreed to the rules.
+  # Where their agreement stands.
+  states:
+    active: They've agreed to the rules.
+    resign_required: They agreed, and have to agree to a newer version.
+    grace: They agreed, and the date to agree to a newer version has passed.
+    removed: Their agreement ended.
+    left: They withdrew their agreement.
+  exportData: Download as a data file
+  downloadTitle: Get a copy of their data
+  downloadIntro: Attach both files to your reply. The page is for reading, and the data file is for other programs.
   confirmLabel: I've checked this request and understand that this can't be undone.
+  eraseTitle: Delete their data
+  eraseIntro: This removes their agreement, what they signed, and their sign-ins. The log keeps what happened under a code nobody can link to them any more. A suspension or ban stays.
   erase: Delete their data
   erased: Their data is deleted.
-  page: Download their data as a page
+  page: Download as a page
   kept: join.pycal.org keeps only the link to codes this person used as an admin, until {date}.
   erasedKept: Their data is deleted. They had used the admin pages, so the link between their GitHub account's ID number and their old code is kept until {date}. Tell them so in your reply, and that they can object.
-  claimLabel: A code you used before you deleted your data
+  claimLabel: Your old code
+  claimTitle: Did you delete your own data?
+  claimIntro: Before you deleted your data, the log recorded your admin work under a code. If it was deleted without keeping the link, you can say here that the code was yours.
+  claimHint: The long code from the log.
   claim: This code was mine
   claimed: join.pycal.org links that code to your GitHub account again, until {date}.
   claimRefused: That code can't be claimed. It still belongs to someone, is already linked, has no admin entries, or was deleted too recently.

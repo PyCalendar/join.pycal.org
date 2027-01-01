@@ -1,10 +1,11 @@
 import { type Context, Hono } from "hono";
 import type { Child } from "hono/jsx";
 import { CLAIMS_BEFORE, PATHS } from "../../config";
-import { copy, fillParts } from "../../copy";
+import { copy, fillParts, fillText } from "../../copy";
 import type { Admin } from "../../lib/admin";
 import { pidActor, withAudit } from "../../lib/audit";
 import { banMacs } from "../../lib/bans";
+import { accountId, accountNamed } from "../../lib/github-app";
 import {
   type AdminLink,
   adminLastRead,
@@ -24,7 +25,7 @@ import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
 import { addUtcYears, utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, messagePage, type ProblemProps, page } from "../../views/Layout";
-import { Actions, Field, Submit, Tick } from "../../views/Parts";
+import { Actions, Field, hintId, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
@@ -38,9 +39,8 @@ const WHO = "who";
 function whoOf(value: unknown): Who | null {
   if (typeof value !== "string") return null;
   const v = value.trim();
-  if (/^[1-9][0-9]{0,15}$/.test(v) && Number.isSafeInteger(Number(v))) {
-    return { githubId: Number(v) };
-  }
+  const githubId = accountId(v);
+  if (githubId !== null) return { githubId };
   return /^[0-9a-f]{64}$/.test(v) ? { pid: v } : null;
 }
 
@@ -51,9 +51,16 @@ function whoValue(who: Who): string {
 function lookupForm(value = "") {
   const t = copy.people;
   return (
-    <form method="get" action={PATHS.people} class="inline-form">
-      <Field id={WHO} label={t.lookup}>
-        <input type="text" id={WHO} name={WHO} value={value} required />
+    <form method="get" action={PATHS.people}>
+      <Field id={WHO} label={t.lookup} hint={t.lookupHint}>
+        <input
+          type="text"
+          id={WHO}
+          name={WHO}
+          value={value}
+          aria-describedby={hintId(WHO)}
+          required
+        />
       </Field>
       <Submit primary>{t.find}</Submit>
     </form>
@@ -67,9 +74,9 @@ const CLAIM = `${WHO}-claim`;
 function claimForm() {
   const t = copy.people;
   return (
-    <form method="post" action={`${PATHS.people}/claim`} class="inline-form">
-      <Field id={CLAIM} label={t.claimLabel}>
-        <input type="text" id={CLAIM} name={WHO} required />
+    <form method="post" action={`${PATHS.people}/claim`}>
+      <Field id={CLAIM} label={t.claimLabel} hint={t.claimHint}>
+        <input type="text" id={CLAIM} name={WHO} aria-describedby={hintId(CLAIM)} required />
       </Field>
       <Submit>{t.claim}</Submit>
     </form>
@@ -91,21 +98,34 @@ people.get(PATHS.people, async (c) => {
         t.title,
         <>
           <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
-          <p>{t.intro}</p>
           {body}
         </>,
-        { ...adminPage("people"), problem },
+        { ...adminPage("people"), lead: t.intro, problem },
       ),
       problem === undefined ? 200 : 400,
     );
   if (value === undefined)
     return answer(
       <>
+        <h2>{t.stepsTitle}</h2>
+        <ol>
+          <li>{fillParts(t.steps.self, { page: <a href={PATHS.data}>{copy.data.title}</a> })}</li>
+          <li>{t.steps.check}</li>
+          <li>{t.steps.act}</li>
+        </ol>
+        <h2>{t.lookupTitle}</h2>
         {lookupForm()}
-        {claimForm()}
+        <details>
+          <summary>{t.claimTitle}</summary>
+          <p>{t.claimIntro}</p>
+          {claimForm()}
+        </details>
       </>,
     );
-  const who = whoOf(value);
+  // An ID number or a log code as typed, otherwise a username GitHub knows the ID number of.
+  const typed = whoOf(value);
+  const account = typed === null ? await accountNamed(c.env, value.trim()) : null;
+  const who = typed ?? (account && { githubId: account.id });
   if (who === null) return answer(lookupForm(value), { message: t.invalid, field: WHO });
   const db = c.env.DB;
   const [found, linked] = await db.batch([
@@ -114,25 +134,42 @@ people.get(PATHS.people, async (c) => {
   ]);
   const person = subjectOf([found as D1Result]);
   const links = (linked?.results ?? []) as unknown as AdminLink[];
-  if (person === null)
-    return answer(
-      <>
-        {lookupForm(value)}
-        {links.length === 0 ? <p>{t.none}</p> : keptLine(links)}
-        {links.length > 0 && downloadForms(who)}
-      </>,
-    );
+  const name =
+    account !== null
+      ? fillText(t.account, { login: account.login, id: account.id })
+      : "githubId" in who
+        ? fillText(t.accountId, { id: who.githubId })
+        : t.accountCode;
+  const state = person?.state as keyof typeof t.states | null | undefined;
   return answer(
     <>
-      {lookupForm(value)}
-      <p>{fillParts(t.found, { state: person.state ?? t.noState })}</p>
+      <h2>{name}</h2>
+      {person !== null ? (
+        <p>{fillParts(t.found, { state: state ? t.states[state] : t.noState })}</p>
+      ) : (
+        links.length === 0 && <p>{t.none}</p>
+      )}
       {keptLine(links)}
-      {downloadForms(who)}
-      <form method="post" action={`${PATHS.people}/erase`} class="agree">
-        <input type="hidden" name={WHO} value={whoValue(who)} />
-        <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
-        <Submit danger>{t.erase}</Submit>
-      </form>
+      {(person !== null || links.length > 0) && (
+        <>
+          <h2>{t.downloadTitle}</h2>
+          <p>{t.downloadIntro}</p>
+          {downloadForms(who)}
+        </>
+      )}
+      {person !== null && (
+        <>
+          <h2>{t.eraseTitle}</h2>
+          <p>{t.eraseIntro}</p>
+          <form method="post" action={`${PATHS.people}/erase`}>
+            <input type="hidden" name={WHO} value={whoValue(who)} />
+            <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
+            <Submit danger>{t.erase}</Submit>
+          </form>
+        </>
+      )}
+      <h2>{t.again}</h2>
+      {lookupForm(value)}
     </>,
   );
 });
@@ -142,13 +179,13 @@ function downloadForms(who: Who) {
   const t = copy.people;
   return (
     <Actions>
-      <form method="post" action={`${PATHS.people}/export`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
-        <Submit>{t.exportData}</Submit>
-      </form>
       <form method="post" action={`${PATHS.people}/page`}>
         <input type="hidden" name={WHO} value={whoValue(who)} />
         <Submit>{t.page}</Submit>
+      </form>
+      <form method="post" action={`${PATHS.people}/export`}>
+        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <Submit>{t.exportData}</Submit>
       </form>
     </Actions>
   );
