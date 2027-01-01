@@ -19,6 +19,7 @@ import {
   escaped,
   expectD1Budget,
   fetchCounted,
+  formRequest,
   getText,
   iso,
   membership,
@@ -36,14 +37,7 @@ afterEach(() => vi.restoreAllMocks());
 
 /** A POST of `form` to `path` with `cookie`, with its D1 work counted. */
 function counted(path: string, form: [string, string][], cookie: string) {
-  return fetchCounted(
-    new Request(`${ORIGIN}${path}`, {
-      method: "POST",
-      body: new URLSearchParams(form),
-      headers: { cookie, origin: ORIGIN },
-      redirect: "manual",
-    }),
-  );
+  return fetchCounted(formRequest(path, form, cookie));
 }
 
 /** Moves every session's sign-in time back by `ms`. */

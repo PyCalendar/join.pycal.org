@@ -256,6 +256,20 @@ export async function findAccount(
   return user === null ? null : { id: user.id, login: user.login, type: user.type };
 }
 
+const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
+
+/** `value` as a GitHub account's ID number, or null when it isn't one. */
+export function accountId(value: string): number | null {
+  return /^[1-9][0-9]{0,15}$/.test(value) && Number.isSafeInteger(Number(value))
+    ? Number(value)
+    : null;
+}
+
+/** The account with username `value`, or null when it can't be one or GitHub has none. */
+export async function accountNamed(env: Env, value: string): Promise<FoundAccount | null> {
+  return LOGIN.test(value) ? findAccount(joinApp(env), value, clockAt()) : null;
+}
+
 /**
  * Whether GitHub says `githubId` is an active owner of ORG. A yes is asked live every
  * time, so a demotion counts at once; a no is reused for NOT_OWNER_MS, so people who

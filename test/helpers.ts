@@ -641,13 +641,17 @@ export async function post(
   origin = ORIGIN,
   bindings: Partial<typeof env> = {},
 ) {
-  const request = new Request(`${ORIGIN}${path}`, {
+  return (await fetchCounted(formRequest(path, form, cookie, origin), bindings)).res;
+}
+
+/** A form sent to the worker, as a browser on `origin` sends it. */
+export function formRequest(path: string, form: [string, string][], cookie = "", origin = ORIGIN) {
+  return new Request(`${ORIGIN}${path}`, {
     method: "POST",
     body: new URLSearchParams(form),
     headers: { cookie, origin },
     redirect: "manual",
   });
-  return (await fetchCounted(request, bindings)).res;
 }
 
 /** A response's status and where it redirects to. */

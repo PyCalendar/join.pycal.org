@@ -112,6 +112,11 @@ main:focus {
   overflow-wrap: anywhere;
 }
 
+/* On a tall screen the last band reaches the footer, with no gap between them. */
+.join main > .section:last-child {
+  flex: 1;
+}
+
 .join main > .container {
   width: 100%;
 }
@@ -255,10 +260,48 @@ main:focus {
   margin-bottom: 0;
 }
 
+/* Folded parts: a line that opens. */
+
+summary {
+  padding-block: 0.25rem;
+  cursor: pointer;
+}
+
+.row summary h2 {
+  display: inline;
+}
+
+.row summary .tile-text {
+  display: inline-block;
+  margin-left: 0.75rem;
+}
+
+.row[open] > summary {
+  margin-bottom: 1.25rem;
+}
+
+.prose details > summary {
+  color: var(--stone-900);
+}
+
 .split {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
   gap: 1rem 3rem;
+}
+
+/* Words and what they mean. */
+.terms {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 2rem;
+  color: var(--stone-600);
+}
+
+.terms dt {
+  font-weight: 600;
+  color: var(--stone-800);
 }
 
 /* Messages */
@@ -330,6 +373,21 @@ main:focus {
   border-radius: var(--radius);
 }
 
+.join .prose .field p {
+  margin-bottom: 0.5rem;
+}
+
+.join .prose form:not(:last-child) {
+  margin-bottom: 1.5rem;
+}
+
+/* Menus side by side, as many as fit. */
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0 1.25rem;
+}
+
 .join fieldset {
   border: 0;
   margin-block: 1rem;
@@ -396,6 +454,10 @@ main:focus {
 
 .table-wrap {
   overflow-x: auto;
+}
+
+.table-wrap:not(:last-child) {
+  margin-bottom: 1.5rem;
 }
 
 .data-table {

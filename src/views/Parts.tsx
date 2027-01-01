@@ -122,6 +122,31 @@ export function Row({ name, badge, children }: { name: Child; badge?: Child; chi
   );
 }
 
+/** One thing in a list of rows, folded to its name and a short note until it's opened. */
+export function Fold({
+  id,
+  title,
+  note,
+  open = false,
+  children,
+}: {
+  id?: string;
+  title: Child;
+  note?: Child;
+  open?: boolean;
+  children?: Child;
+}) {
+  return (
+    <details class="row" id={id} open={open}>
+      <summary>
+        {title}
+        {note && <span class="tile-text">{note}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 /** Something to notice before the rest of the page. */
 export function Notice({ children, role }: { children?: Child; role?: "status" | "note" }) {
   return (
@@ -131,11 +156,29 @@ export function Notice({ children, role }: { children?: Child; role?: "status" |
   );
 }
 
+/** The id of a field's hint, for the control's `aria-describedby`. */
+export const hintId = (field: string) => `${field}-hint`;
+
 /** A form field: its label, an optional hint, then the control itself. */
-export function Field({ id, label, children }: { id: string; label: string; children?: Child }) {
+export function Field({
+  id,
+  label,
+  hint,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: Child;
+  children?: Child;
+}) {
   return (
     <div class="field">
       <label for={id}>{label}</label>
+      {hint && (
+        <p class="tile-text" id={hintId(id)}>
+          {hint}
+        </p>
+      )}
       {children}
     </div>
   );
