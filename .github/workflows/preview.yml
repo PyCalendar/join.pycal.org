@@ -24,6 +24,7 @@ jobs:
   preview:
     runs-on: ubuntu-latest
     outputs:
+      found: ${{ steps.look.outputs.found }}
       url: ${{ steps.upload.outputs.artifact-url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,7 +36,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
-      - run: npm run screenshots
+      - id: look
+        run: npm run screenshots
       # Also when a page has a problem: that's when the screenshots help most.
       - if: ${{ !cancelled() }}
         id: upload
@@ -45,35 +47,30 @@ jobs:
           path: preview
           retention-days: 14
 
-  # One comment on the pull request with the link, updated on every push. A job of its own,
-  # so the permission to comment never reaches the steps that run the site's code and its
-  # dependencies. Pull requests from forks and Dependabot can't be given that permission.
+  # Links the screenshots in a comment on the pull request, and hides the earlier ones. A job
+  # of its own, so the permission to comment never reaches the site's dependencies. Pull
+  # requests from forks and Dependabot can't be given that permission.
   comment:
     needs: preview
     if: >-
-      !cancelled() && github.event_name == 'pull_request' && needs.preview.outputs.url != ''
+      !cancelled() && github.event_name == 'pull_request'
+      && needs.preview.outputs.found != '' && needs.preview.outputs.url != ''
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       pull-requests: write
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/preview
+      - run: node scripts/preview/comment.mjs
+        env:
           GH_TOKEN: ${{ github.token }}
-          COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
+          PR: ${{ github.event.pull_request.number }}
           COMMIT: ${{ github.event.pull_request.head.sha }}
-          RESULT: ${{ needs.preview.result }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          URL: ${{ needs.preview.outputs.url }}
-        run: |
-          marker='<!-- preview -->'
-          found="No page has a problem."
-          if [ "$RESULT" != success ]; then found="Something needs fixing: [see what]($RUN)."; fi
-          body="$marker
-          **[Download the screenshots]($URL)** of every page on a phone and a desktop, as of ${COMMIT:0:7}. Unzip the file and open \`index.html\`. $found"
-          id=$(gh api --paginate "$COMMENTS" --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id" | head -n 1)
-          if [ -n "$id" ]; then
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" --silent
-          else
-            gh api "$COMMENTS" -f body="$body" --silent
-          fi
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ZIP_URL: ${{ needs.preview.outputs.url }}
+          FOUND: ${{ needs.preview.outputs.found }}

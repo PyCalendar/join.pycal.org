@@ -176,6 +176,12 @@ if (process.env.GITHUB_STEP_SUMMARY)
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary(results));
 
 const bad = results.filter((r) => r.problems.length > 0);
+// For the comment on the pull request (comment.mjs).
+if (process.env.GITHUB_OUTPUT) {
+  const problems = bad.map(({ state, problems }) => ({ shows: state.shows, found: problems }));
+  const found = JSON.stringify({ pages: results.length, problems });
+  appendFileSync(process.env.GITHUB_OUTPUT, `found=${found}\n`);
+}
 for (const { state, problems } of bad)
   for (const p of problems) console.error(`${state.name}: ${p}`);
 for (const failure of new Set(site.failures)) console.error(`the site made an ${failure}`);
