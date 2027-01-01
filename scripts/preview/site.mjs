@@ -6,7 +6,7 @@ import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { ORG, REQUIRED_DOCS } from "../../src/config.ts";
+import { BANS, ORG, REQUIRED_DOCS } from "../../src/config.ts";
 import { SETTINGS } from "../../src/lib/settings.ts";
 
 export const ORIGIN = "https://join.pycal.org";
@@ -374,12 +374,13 @@ export async function seed(db) {
       ends,
       confirmed ? "pid-b" : null,
       confirmed ? at(-2) : null,
-      at(28),
+      at((confirmed ? -2 : -3) + BANS.appealDays),
       pepperId,
     );
   await ban(PEOPLE.suspended, 3, at(60), true, "CASE-2026-001");
   await ban(PEOPLE.banned, 4, null, true, "CASE-2026-002");
   await ban(PEOPLE.proposed, 3, at(30), false, "CASE-2026-003");
+  await run("UPDATE bans SET appeal_received_at = ? WHERE case_ref = 'CASE-2026-001'", at(-1));
 
   // The agreed person's log, and what the owner did, so /status/data has something to say.
   let head = "genesis-v1";

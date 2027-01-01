@@ -1,7 +1,8 @@
 // Suspensions and bans under the Code of Conduct (plan 3.31). A ban is kept under a keyed
 // fingerprint of the GitHub id, never the id itself, so deleting someone's data can't
 // clear it and nothing in the table names them without BAN_PEPPER.
-import { BANS } from "../config";
+import { BANS, isBanClause } from "../config";
+import { copy, fillText } from "../copy";
 import type { Env } from "../env";
 import { hmacSha256Hex, sha256Hex } from "./crypto";
 import { DAY_MS } from "./time";
@@ -117,4 +118,16 @@ export function purgeBansStatement(db: D1Database, now: string): D1PreparedState
              AND appeal_until <= ?2 AND (appeal_received_at IS NULL OR appeal_outcome IS NOT NULL))`,
     )
     .bind(lapsed, now);
+}
+
+/** The document a rule is in, as `bans.basis` stores it. */
+export function basisOf(clause: string): "coc" | "ai_policy" {
+  return clause.startsWith("ai-policy.") ? "ai_policy" : "coc";
+}
+
+/** A rule's name and its document, for a sentence; the stored id for one no longer listed. */
+export function ruleName(clause: string): string {
+  return isBanClause(clause)
+    ? fillText(copy.banBasis[basisOf(clause)], { rule: copy.banClauses[clause] })
+    : clause;
 }

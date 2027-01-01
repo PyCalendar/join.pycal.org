@@ -218,6 +218,8 @@ export const BANS = {
   confirmDays: 7,
   /** The longest suspension, in days. */
   maxSuspensionDays: 730,
+  /** How long someone has to appeal, from the confirmation (plan 3.31). */
+  appealDays: 7,
 } as const;
 
 /** What the gate watches. The schema CHECKs repeat this list. */

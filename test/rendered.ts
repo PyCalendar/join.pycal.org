@@ -123,6 +123,7 @@ export async function renderedPages(): Promise<Rendered[]> {
     PATHS.security,
     PATHS.people,
     PATHS.bans,
+    `${PATHS.bans}/new`,
   ]) {
     responses.push(await get(path, owner));
   }

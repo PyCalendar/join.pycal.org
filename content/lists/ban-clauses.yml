@@ -3,23 +3,27 @@
 
 # The rules a suspension or ban can be under, as admins and the person see them (plan 3.31, 2.3).
 banClauses:
-  coc.restricted.1-harassment: harassment, in the Code of Conduct
-  coc.restricted.2-character-attacks: character attacks, in the Code of Conduct
-  coc.restricted.3-stereotyping: stereotyping or discrimination, in the Code of Conduct
-  coc.restricted.4-sexualization: sexualization, in the Code of Conduct
-  coc.restricted.5-confidentiality: violating confidentiality, in the Code of Conduct
-  coc.restricted.6-endangerment: endangerment, in the Code of Conduct
-  coc.restricted.7-well-being: threatening the community's well-being, in the Code of Conduct
-  coc.other.1-misleading-identity: misleading identity, in the Code of Conduct
-  coc.other.2-attribution: failing to credit sources, in the Code of Conduct
-  coc.other.3-promotion: promotional materials, in the Code of Conduct
-  coc.other.4-communication: irresponsible communication, in the Code of Conduct
-  coc.other.5-ai-policy: breaking the AI policy, in the Code of Conduct
-  ai-policy.read-only: read-only use, in the AI policy
-  ai-policy.not-allowed: what you may not use GenAI for, in the AI policy
-  ai-policy.no-agent-accounts: accounts run by an AI agent, in the AI policy
-  ai-policy.disclosure: disclosure, in the AI policy
-  ai-policy.responsibility: your responsibility, in the AI policy
+  coc.restricted.1-harassment: harassment
+  coc.restricted.2-character-attacks: character attacks
+  coc.restricted.3-stereotyping: stereotyping or discrimination
+  coc.restricted.4-sexualization: sexualization
+  coc.restricted.5-confidentiality: violating confidentiality
+  coc.restricted.6-endangerment: endangerment
+  coc.restricted.7-well-being: threatening the community's well-being
+  coc.other.1-misleading-identity: misleading identity
+  coc.other.2-attribution: failing to credit sources
+  coc.other.3-promotion: promotional materials
+  coc.other.4-communication: irresponsible communication
+  coc.other.5-ai-policy: breaking the AI policy
+  ai-policy.read-only: read-only use
+  ai-policy.not-allowed: what you may not use GenAI for
+  ai-policy.no-agent-accounts: accounts run by an AI agent
+  ai-policy.disclosure: disclosure
+  ai-policy.responsibility: your responsibility
+# The document a rule is in, around its name.
+banBasis:
+  coc: "{rule}, in the Code of Conduct"
+  ai_policy: "{rule}, in the AI policy"
 banLevels:
   3: suspension
   4: permanent ban

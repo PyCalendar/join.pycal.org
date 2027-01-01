@@ -1,6 +1,6 @@
-import { CONTACT_EMAIL, isBanClause } from "../config";
+import { CONTACT_EMAIL } from "../config";
 import { copy, fillParts } from "../copy";
-import { type BanRow, banState, lapsesAt } from "../lib/bans";
+import { type BanRow, banState, lapsesAt, ruleName } from "../lib/bans";
 import { utcDate, utcDateTime } from "../lib/time";
 import { Heading } from "./Parts";
 
@@ -42,7 +42,7 @@ export function BanDetails({
   const state = banState(ban, now);
   const said = headed ? null : banStanding(ban);
   const email = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
-  const rule = isBanClause(ban.clause) ? copy.banClauses[ban.clause] : ban.clause;
+  const rule = ruleName(ban.clause);
   const appeal =
     ban.appeal_outcome !== null
       ? fillParts(t.banAppealDecided, { outcome: copy.bans.outcomes[ban.appeal_outcome] })

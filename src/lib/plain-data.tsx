@@ -2,7 +2,6 @@ import type { Child } from "hono/jsx";
 import {
   agreementPath,
   BANS,
-  isBanClause,
   isKind,
   isSignedDocId,
   itemUrl,
@@ -12,6 +11,7 @@ import {
 } from "../config";
 import { copy, fillParts, fillText } from "../copy";
 import { pidActor } from "./audit";
+import { ruleName } from "./bans";
 import { utcDate, utcDateTime } from "./time";
 
 /** A value in a sentence: words or a number, or a link. */
@@ -191,7 +191,7 @@ export function describe(row: LogRow, ctx: Context): Sentence {
     case "subject.erased":
       return s(t.erasedByYou);
     case "ban.proposed": {
-      const rule = isBanClause(d.clause) ? copy.banClauses[d.clause] : String(d.clause ?? "");
+      const rule = ruleName(String(d.clause ?? ""));
       const level = banLevel(d.level);
       if (you) {
         return s(t.banProposedAbout, {

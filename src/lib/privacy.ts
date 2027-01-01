@@ -1,3 +1,4 @@
+import { BANS } from "../config";
 import { BACKOFF_HOURS, KEPT_DAYS } from "./enforce";
 import { LIFETIME_SECONDS } from "./session";
 import { DAY_MS, HOUR_MS, SECOND_MS } from "./time";
@@ -20,6 +21,5 @@ export const KEPT = {
   // How long the link from an admin's old code to their GitHub account outlives the
   // deletion of their data, after their last admin action (plan 3.30, decision 3).
   adminLinkYears: 3,
-  // How long someone has to appeal a suspension or ban, from its confirmation (plan 3.31).
-  banAppealDays: 7,
+  banAppealDays: BANS.appealDays,
 } as const;

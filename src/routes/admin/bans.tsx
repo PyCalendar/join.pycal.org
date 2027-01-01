@@ -8,22 +8,34 @@ import {
   type BanRow,
   banState,
   bansRead,
+  basisOf,
   currentMac,
   lapsesAt,
   macWith,
   pepperId,
   pepperReady,
   plusDays,
+  ruleName,
 } from "../../lib/bans";
 import { firstOf, rowsOf } from "../../lib/d1";
-import { clockAt, findAccount, joinApp } from "../../lib/github-app";
+import { accountId, accountNamed } from "../../lib/github-app";
 import { alert, queueAlertsNow } from "../../lib/matrix";
 import { type AdminLink, linksRead } from "../../lib/personal-data";
-import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidOf, pidRead } from "../../lib/subjects";
 import { utcDate, utcDateTime, utcDay } from "../../lib/time";
-import { adminPage, page } from "../../views/Layout";
-import { Badge, Field, Notice, Row, Rows, Submit, Tick } from "../../views/Parts";
+import { adminPage, docLink, type ProblemProps, page } from "../../views/Layout";
+import {
+  Actions,
+  Badge,
+  ButtonLink,
+  Field,
+  hintId,
+  Notice,
+  Row,
+  Rows,
+  Submit,
+  Tick,
+} from "../../views/Parts";
 
 /** Suspensions and bans under the Code of Conduct (plan 3.31, 2.2). */
 export const bans = new Hono<Admin>();
@@ -32,15 +44,20 @@ const t = copy.bans;
 
 /** What a case reference looks like; the trigger in 0007 checks the same. */
 const CASE_REF = /^CASE-[0-9]{4}-[0-9]{3,4}$/;
-const LOGIN = /^[A-Za-z0-9-]{1,39}$/;
-const ACCOUNT_ID = /^[1-9][0-9]{0,15}$/;
 
 /** What the account-check page leads to. */
 type CheckFor = "propose" | "confirm" | "rekey";
 const CHECK_FOR: readonly CheckFor[] = ["propose", "confirm", "rekey"];
 
-/** The fields a proposal carries through the account check. */
-const PROPOSAL_FIELDS = ["clause", "level", "days", "conduct_date", "case_ref"] as const;
+/** The page with the form for a new proposal. */
+const NEW = `${PATHS.bans}/new`;
+
+/** What the form for a new proposal asks; the account check carries it to the proposal. */
+const PROPOSAL_FIELDS = ["account", "clause", "level", "days", "conduct_date", "case_ref"] as const;
+type ProposalFields = Partial<Record<(typeof PROPOSAL_FIELDS)[number], string>>;
+
+/** The kinds of decision recorded here, as the Code of Conduct's ladder numbers them. */
+const LEVELS = [3, 4] as const;
 
 type Body = Record<string, string | File>;
 
@@ -60,7 +77,15 @@ function bansPage(body: Child, message?: string) {
 }
 
 function refuse(c: Context<Admin>, message: string, status: 400 | 403 | 404 = 400) {
-  return c.html(bansPage(<p>{t.intro}</p>, message), status);
+  return c.html(
+    bansPage(
+      <p>
+        <a href={PATHS.bans}>{t.back}</a>
+      </p>,
+      message,
+    ),
+    status,
+  );
 }
 
 /** "you" when `pid` is the admin's own, "another admin" otherwise. Never a pid or a login. */
@@ -91,46 +116,114 @@ function AccountField({ forWhat, fields }: { forWhat: CheckFor; fields: Record<s
   );
 }
 
-function ProposeForm() {
+/** The documents whose rules a ban can be under, as groups in the menu of rules. */
+const RULE_GROUPS = [
+  ["coc", copy.docNames.coc],
+  ["ai_policy", copy.docNames["ai-policy"]],
+] as const;
+
+/** The form for a new proposal, holding what was already filled in. */
+function ProposeForm({ values }: { values: ProposalFields }) {
+  const now = new Date();
   return (
-    <>
-      <h2>{t.propose}</h2>
-      <form method="post" action={`${PATHS.bans}/check`}>
-        <input type="hidden" name="for" value="propose" />
-        <Field id="account" label={t.accountLabel}>
-          <input type="text" id="account" name="account" required />
-        </Field>
-        <Field id="clause" label={t.clauseLabel}>
-          <select id="clause" name="clause" required>
-            {BAN_CLAUSES.map((cl) => (
-              <option value={cl}>{copy.banClauses[cl]}</option>
-            ))}
-          </select>
-        </Field>
-        <Field id="level" label={t.levelLabel}>
-          <select id="level" name="level" required>
-            <option value="3">{copy.banLevels[3]}</option>
-            <option value="4">{copy.banLevels[4]}</option>
-          </select>
-        </Field>
-        <DaysField id="days" />
-        <Field id="conduct_date" label={t.conductLabel}>
-          <input type="date" id="conduct_date" name="conduct_date" required />
-        </Field>
-        <Field id="case_ref" label={t.caseLabel}>
-          <input type="text" id="case_ref" name="case_ref" required />
-        </Field>
-        <Submit primary>{t.check}</Submit>
-      </form>
-    </>
+    <form method="post" action={`${PATHS.bans}/check`}>
+      <input type="hidden" name="for" value="propose" />
+      <Field id="account" label={t.accountLabel}>
+        <input type="text" id="account" name="account" value={values.account} required />
+      </Field>
+      <Field
+        id="clause"
+        label={t.clauseLabel}
+        hint={fillParts(t.clauseHint, { coc: docLink("coc"), policy: docLink("ai-policy") })}
+      >
+        <select id="clause" name="clause" aria-describedby={hintId("clause")} required>
+          <option value="">{t.chooseRule}</option>
+          {RULE_GROUPS.map(([basis, label]) => (
+            <optgroup label={label}>
+              {BAN_CLAUSES.filter((cl) => basisOf(cl) === basis).map((cl) => (
+                <option value={cl} selected={cl === values.clause}>
+                  {copy.banClauses[cl]}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </Field>
+      <Field id="level" label={t.levelLabel}>
+        <select id="level" name="level" required>
+          {LEVELS.map((level) => (
+            <option value={level} selected={String(level) === values.level}>
+              {copy.banLevels[level]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <DaysField id="days" value={values.days} />
+      <Field id="conduct_date" label={t.conductLabel} hint={t.conductHint}>
+        <input
+          type="date"
+          id="conduct_date"
+          name="conduct_date"
+          max={utcDay(now.getTime())}
+          value={values.conduct_date}
+          aria-describedby={hintId("conduct_date")}
+          required
+        />
+      </Field>
+      <Field
+        id="case_ref"
+        label={t.caseLabel}
+        hint={fillParts(t.caseHint, { example: `CASE-${now.getUTCFullYear()}-001` })}
+      >
+        <input
+          type="text"
+          id="case_ref"
+          name="case_ref"
+          value={values.case_ref}
+          aria-describedby={hintId("case_ref")}
+          required
+        />
+      </Field>
+      <Submit primary>{t.review}</Submit>
+    </form>
   );
 }
 
+/** The page with the form for a new proposal, and everything that's wrong with what was sent. */
+function proposePage(values: ProposalFields, problems: ProblemProps[] = []) {
+  return page(t.propose, <ProposeForm values={values} />, {
+    ...adminPage("bans"),
+    lead: t.proposeIntro,
+    problem: problems.length > 0 ? problems : undefined,
+  });
+}
+
+/** What was filled in on the form for a new proposal. */
+function filledIn(body: Body): ProposalFields {
+  return Object.fromEntries(PROPOSAL_FIELDS.map((f) => [f, text(body, f)]));
+}
+
 /** How many days a suspension lasts. */
-function DaysField({ id }: { id: string }) {
+function DaysField({
+  id,
+  value,
+  hint = fillText(t.daysHint, { max: BANS.maxSuspensionDays }),
+}: {
+  id: string;
+  value?: string | undefined;
+  hint?: string;
+}) {
   return (
-    <Field id={id} label={t.daysLabel}>
-      <input type="number" id={id} name="days" min="1" max={String(BANS.maxSuspensionDays)} />
+    <Field id={id} label={t.daysLabel} hint={hint}>
+      <input
+        type="number"
+        id={id}
+        name="days"
+        min="1"
+        max={String(BANS.maxSuspensionDays)}
+        value={value}
+        aria-describedby={hintId(id)}
+      />
     </Field>
   );
 }
@@ -148,14 +241,13 @@ function BanEntry({
   oldKey: boolean;
 }) {
   const state = banState(ban, now);
-  const rule = isBanClause(ban.clause) ? copy.banClauses[ban.clause] : ban.clause;
   const mac = { mac: ban.id_mac };
   return (
     <Row name={ban.case_ref} badge={<Badge>{t.states[state]}</Badge>}>
       <p>
         {fillParts(t.row, {
           level: copy.banLevels[ban.ladder_level],
-          rule,
+          rule: ruleName(ban.clause),
           date: utcDate(ban.conduct_date),
         })}
       </p>
@@ -168,6 +260,7 @@ function BanEntry({
               lapses: utcDateTime(lapsesAt(ban.created_at)),
             })}
           </p>
+          <p>{t.confirmHow}</p>
           <AccountField forWhat="confirm" fields={mac} />
         </>
       )}
@@ -248,11 +341,21 @@ function OutcomeForm({
           ))}
         </select>
       </Field>
-      <DaysField id={`${id}-days`} />
+      <DaysField id={`${id}-days`} hint={t.reducedHint} />
       <Tick id={`${id}-fallback`} name="fallback" label={t.fallback} />
       <Submit>{t.decide}</Submit>
     </form>
   );
+}
+
+/** What a recorded suspension or ban needs, in the order the page shows them. */
+const GROUPS = ["proposed", "appealed", "active", "ended"] as const;
+
+/** Where `ban` goes on the page: a waiting appeal comes before whether it's in force. */
+function groupOf(ban: BanRow, now: string): (typeof GROUPS)[number] {
+  return ban.appeal_received_at !== null && ban.appeal_outcome === null
+    ? "appealed"
+    : banState(ban, now);
 }
 
 bans.get(PATHS.bans, async (c) => {
@@ -267,62 +370,126 @@ bans.get(PATHS.bans, async (c) => {
   const ready = pepperReady(c.env);
   const current = ready ? await pepperId(c.env.BAN_PEPPER) : null;
   const old = rows.filter((b) => current !== null && b.pepper_id !== current);
-  const pending = rows.filter((b) => b.confirmed_at === null).length;
   return c.html(
-    bansPage(
+    page(
+      t.title,
       <>
-        <p>{t.intro}</p>
         {!ready && <Notice>{t.pepperUnset}</Notice>}
-        {pending > 0 && <Notice>{fillParts(t.pending, { count: pending })}</Notice>}
         {old.length > 0 && <Notice>{fillParts(t.oldKey, { count: old.length })}</Notice>}
-        {rows.length === 0 ? (
-          <p>{t.none}</p>
-        ) : (
-          <Rows>
-            {rows.map((b) => (
-              <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />
-            ))}
-          </Rows>
+        {rows.length === 0 && <p>{t.none}</p>}
+        {GROUPS.map((group) => {
+          const inGroup = rows.filter((b) => groupOf(b, now) === group);
+          if (inGroup.length === 0) return null;
+          return (
+            <>
+              <h2>{fillParts(t.groups[group], { count: inGroup.length })}</h2>
+              <Rows>
+                {inGroup.map((b) => (
+                  <BanEntry ban={b} own={own} now={now} oldKey={old.includes(b)} />
+                ))}
+              </Rows>
+            </>
+          );
+        })}
+        {ready && (
+          <Actions>
+            <ButtonLink href={NEW} primary>
+              {t.propose}
+            </ButtonLink>
+          </Actions>
         )}
-        {ready && <ProposeForm />}
+        <h2>{t.stepsTitle}</h2>
+        <ol>
+          <li>{t.steps.decide}</li>
+          <li>{t.steps.propose}</li>
+          <li>{fillParts(t.steps.confirm, { days: BANS.confirmDays })}</li>
+          <li>{t.steps.tell}</li>
+          <li>{fillParts(t.steps.appeal, { days: BANS.appealDays })}</li>
+        </ol>
       </>,
+      { ...adminPage("bans"), lead: t.intro },
     ),
   );
 });
 
-/** The account an admin named: looked up by login, or taken as typed when it's an ID number. */
+bans.get(NEW, (c) => (pepperReady(c.env) ? c.html(proposePage({})) : refuse(c, t.refused.pepper)));
+
+// Back from the review, with everything still filled in.
+bans.post(NEW, async (c) => c.html(proposePage(filledIn((await c.req.parseBody()) as Body))));
+
+/** The account an admin named: looked up by username, or taken as typed when it's an ID number. */
 async function resolveAccount(
   c: Context<Admin>,
   account: string,
 ): Promise<{ id: number; login: string | null } | string> {
-  if (ACCOUNT_ID.test(account) && Number.isSafeInteger(Number(account))) {
-    return { id: Number(account), login: null };
-  }
-  if (!LOGIN.test(account)) return t.refused.noAccount;
-  const found = await findAccount(joinApp(c.env), account, clockAt());
+  const id = accountId(account);
+  if (id !== null) return { id, login: null };
+  const found = await accountNamed(c.env, account);
   if (found === null) return t.refused.noAccount;
   if (found.type !== "User") return t.refused.notUser;
   return { id: found.id, login: found.login };
+}
+
+/** Everything a proposal says, for the admin to check before it's recorded. */
+function Review({ account, p }: { account: Child; p: Proposal }) {
+  const rows: [string, Child][] = [
+    [t.accountHead, account],
+    [t.clauseLabel, ruleName(p.clause)],
+    [
+      t.levelLabel,
+      p.days === null
+        ? copy.banLevels[p.level]
+        : fillParts(t.forDays, { level: copy.banLevels[p.level], days: p.days }),
+    ],
+    [t.conductLabel, utcDate(p.conduct)],
+    [t.caseLabel, p.caseRef],
+  ];
+  return (
+    <dl class="terms">
+      {rows.map(([name, value]) => (
+        <>
+          <dt>{name}</dt>
+          <dd>{value}</dd>
+        </>
+      ))}
+    </dl>
+  );
 }
 
 bans.post(`${PATHS.bans}/check`, async (c) => {
   const body = (await c.req.parseBody()) as Body;
   const forWhat = text(body, "for") as CheckFor;
   if (!CHECK_FOR.includes(forWhat)) return refuse(c, t.refused.gone);
+  const proposing = forWhat === "propose";
+  const values = filledIn(body);
   const account = await resolveAccount(c, text(body, "account"));
-  if (typeof account === "string") return refuse(c, account);
+  // Everything wrong with a proposal at once, with what was filled in still there.
+  const p = proposal(body, utcDay(Date.now()));
+  const problems = proposing && Array.isArray(p) ? p : [];
+  if (typeof account === "string") {
+    return proposing
+      ? c.html(proposePage(values, [{ message: account, field: "account" }, ...problems]), 400)
+      : refuse(c, account);
+  }
   if (account.id === c.var.githubId) return refuse(c, t.refused.own, 403);
-  const carried: Record<string, string> = { id: String(account.id) };
-  if (forWhat === "propose") for (const f of PROPOSAL_FIELDS) carried[f] = text(body, f);
-  else carried.mac = text(body, "mac");
+  if (problems.length > 0) return c.html(proposePage(values, problems), 400);
+  const name =
+    account.login === null
+      ? fillParts(t.idOnly, { id: account.id })
+      : fillParts(t.isThisIt, {
+          login: <a href={`https://github.com/${account.login}`}>{account.login}</a>,
+          id: account.id,
+        });
+  const carried: Record<string, string> = {
+    id: String(account.id),
+    ...(proposing ? values : { mac: text(body, "mac") }),
+  };
+  const label = { propose: t.propose, confirm: t.confirm, rekey: t.rekey }[forWhat];
   return c.html(
-    bansPage(
+    page(
+      t.title,
       <>
-        <p>
-          {account.login === null
-            ? fillParts(t.idOnly, { id: account.id })
-            : fillParts(t.isThisIt, { login: account.login, id: account.id })}
-        </p>
+        {proposing && !Array.isArray(p) ? <Review account={name} p={p} /> : <p>{name}</p>}
         <form method="post" action={`${PATHS.bans}/${forWhat}`}>
           <Hidden fields={carried} />
           {forWhat === "rekey" ? (
@@ -330,47 +497,66 @@ bans.post(`${PATHS.bans}/check`, async (c) => {
           ) : (
             <Tick id="attest" label={t.attest} />
           )}
-          <Submit primary>
-            {forWhat === "propose" ? t.propose : forWhat === "confirm" ? t.confirm : t.rekey}
-          </Submit>
+          <Submit primary>{label}</Submit>
         </form>
+        {proposing ? (
+          <form method="post" action={NEW}>
+            <Hidden fields={carried} />
+            <Actions>
+              <Submit>{t.change}</Submit>
+            </Actions>
+          </form>
+        ) : (
+          <Actions>
+            <ButtonLink href={PATHS.bans}>{t.back}</ButtonLink>
+          </Actions>
+        )}
       </>,
+      { ...adminPage("bans"), heading: t.reviewTitle, lead: t.reviewIntro[forWhat] },
     ),
   );
 });
 
 /** The account ID a confirmed check page carried. */
 function postedId(body: Body): number | null {
-  const v = text(body, "id");
-  return ACCOUNT_ID.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : null;
+  return accountId(text(body, "id"));
 }
 
-/** The validated parts of a proposal, or the refusal to show. */
-function proposal(body: Body, today: string) {
+interface Proposal {
+  clause: BanClause;
+  level: (typeof LEVELS)[number];
+  days: number | null;
+  conduct: string;
+  caseRef: string;
+}
+
+/** The validated parts of a proposal, or everything that's wrong with it. */
+function proposal(body: Body, today: string): Proposal | ProblemProps[] {
+  const problems: ProblemProps[] = [];
   const clause = text(body, "clause");
-  if (!isBanClause(clause)) return t.refused.clause;
-  const level = Number(text(body, "level"));
-  if (level !== 3 && level !== 4) return t.refused.clause;
-  const days = Number(text(body, "days"));
+  if (!isBanClause(clause)) problems.push({ message: t.refused.clause, field: "clause" });
+  const level = LEVELS.find((l) => String(l) === text(body, "level"));
+  if (level === undefined) problems.push({ message: t.refused.level, field: "level" });
+  const typed = text(body, "days");
+  const days = Number(typed);
   const max = BANS.maxSuspensionDays;
   if (level === 3 && !(Number.isInteger(days) && days >= 1 && days <= max)) {
-    return fillText(t.refused.days, { max });
+    problems.push({ message: fillText(t.refused.days, { max }), field: "days" });
   }
+  if (level === 4 && typed !== "") problems.push({ message: t.refused.noDays, field: "days" });
   const conduct = text(body, "conduct_date");
   const valid =
     /^\d{4}-\d{2}-\d{2}$/.test(conduct) && utcDay(`${conduct}T00:00:00.000Z`) === conduct;
-  if (!valid || conduct > today || conduct < clauseStart(clause as BanClause)) {
-    return t.refused.conductDate;
+  if (!valid || conduct > today) {
+    problems.push({ message: t.refused.conductDate, field: "conduct_date" });
+  } else if (isBanClause(clause) && conduct < clauseStart(clause)) {
+    const message = fillText(t.refused.tooEarly, { date: utcDate(clauseStart(clause)) });
+    problems.push({ message, field: "conduct_date" });
   }
   const caseRef = text(body, "case_ref");
-  if (!CASE_REF.test(caseRef)) return t.refused.caseRef;
-  return {
-    clause: clause as BanClause,
-    level: level as 3 | 4,
-    days: level === 3 ? days : null,
-    conduct,
-    caseRef,
-  };
+  if (!CASE_REF.test(caseRef)) problems.push({ message: t.refused.caseRef, field: "case_ref" });
+  if (problems.length > 0 || !isBanClause(clause) || level === undefined) return problems;
+  return { clause, level, days: level === 3 ? days : null, conduct, caseRef };
 }
 
 /** The person a fingerprint's account is, for the audit row: their pid, or null. */
@@ -399,7 +585,7 @@ bans.post(`${PATHS.bans}/propose`, async (c) => {
   if (!ticked(body, "attest")) return refuse(c, t.refused.attest);
   const ts = new Date().toISOString();
   const p = proposal(body, utcDay(ts));
-  if (typeof p === "string") return refuse(c, p);
+  if (Array.isArray(p)) return c.html(proposePage(filledIn(body), p), 400);
   const keyed = await currentMac(c.env, id);
   if (keyed === null) return refuse(c, t.refused.pepper);
   const db = c.env.DB;
@@ -420,7 +606,7 @@ bans.post(`${PATHS.bans}/propose`, async (c) => {
         )
         .bind(
           keyed.mac,
-          p.clause.startsWith("ai-policy.") ? "ai_policy" : "coc",
+          basisOf(p.clause),
           p.clause,
           p.level,
           p.caseRef,
@@ -428,7 +614,7 @@ bans.post(`${PATHS.bans}/propose`, async (c) => {
           ts,
           p.days === null ? null : plusDays(ts, p.days),
           acting.pid,
-          plusDays(ts, KEPT.banAppealDays),
+          plusDays(ts, BANS.appealDays),
           keyed.pepperId,
         );
       const entry: AuditEntry = {
@@ -437,7 +623,7 @@ bans.post(`${PATHS.bans}/propose`, async (c) => {
         action: "ban.proposed",
         data: {
           case_ref: p.caseRef,
-          basis: p.clause.startsWith("ai-policy.") ? "ai_policy" : "coc",
+          basis: basisOf(p.clause),
           clause: p.clause,
           level: p.level,
           conduct_date: p.conduct,
@@ -494,7 +680,7 @@ bans.post(`${PATHS.bans}/confirm`, async (c) => {
       const shift = Date.parse(ts) - Date.parse(ban.created_at);
       const ends =
         ban.expires_at === null ? null : new Date(Date.parse(ban.expires_at) + shift).toISOString();
-      const appealUntil = plusDays(ts, KEPT.banAppealDays);
+      const appealUntil = plusDays(ts, BANS.appealDays);
       const found = firstOf<{ pid: string; state: string | null }>(person);
       const previous = found?.state ?? null;
       const entries: AuditEntry[] = [

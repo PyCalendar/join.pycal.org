@@ -2,8 +2,8 @@
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PATHS } from "../src/config";
-import { copy } from "../src/copy";
-import { macWith, pepperId, purgeBansStatement } from "../src/lib/bans";
+import { copy, fillText } from "../src/copy";
+import { macWith, pepperId, purgeBansStatement, ruleName } from "../src/lib/bans";
 import { alert } from "../src/lib/matrix";
 import { KEPT } from "../src/lib/privacy";
 import { DAY_MS } from "../src/lib/time";
@@ -166,6 +166,7 @@ describe("proposing and confirming", () => {
     ["a case reference that isn't one", [["case_ref", "about someone"]]],
     ["a suspension with no days", [["days", ""]]],
     ["a rule that isn't listed", [["clause", "coc.made-up"]]],
+    ["a permanent ban with a number of days", [["level", "4"]]],
   ])("refuses %s", async (_, change) => {
     const { first } = await setUp();
     const form = PROPOSAL.map(([k, v]) => [
@@ -174,6 +175,58 @@ describe("proposing and confirming", () => {
     ]) as [string, string][];
     expect((await propose(first, form)).status).toBe(400);
     expect(await rows()).toEqual([]);
+  });
+
+  it("shows everything wrong with a proposal at once, with what was filled in still there", async () => {
+    const { first } = await setUp();
+    const form: [string, string][] = [
+      ["for", "propose"],
+      ["account", String(PERSON_ID)],
+      ["clause", "coc.other.5-ai-policy"],
+      ["level", "3"],
+      ["days", ""],
+      ["conduct_date", "2026-11-30"],
+      ["case_ref", "mine"],
+    ];
+    const res = await post(`${PATHS.bans}/check`, form, first);
+    expect(res.status).toBe(400);
+    const page = await res.text();
+    for (const field of ["days", "conduct_date", "case_ref"]) {
+      expect(page).toContain(`<a href="#${field}">`);
+    }
+    expect(page).toContain(`value="${PERSON_ID}"`);
+    expect(page).toContain('value="coc.other.5-ai-policy" selected');
+  });
+
+  it("shows the whole proposal to check, and goes back to the form with it", async () => {
+    const { first } = await setUp();
+    const form: [string, string][] = [
+      ["for", "propose"],
+      ["account", String(PERSON_ID)],
+      ...PROPOSAL,
+    ];
+    const res = await post(`${PATHS.bans}/check`, form, first);
+    expect(res.status).toBe(200);
+    const page = await res.text();
+    expect(page).toContain("CASE-2026-001");
+    expect(page).toContain(escaped(ruleName("coc.restricted.1-harassment")));
+    expect(await rows()).toEqual([]);
+    const back = await (await post(`${PATHS.bans}/new`, form, first)).text();
+    expect(back).toContain('value="CASE-2026-001"');
+  });
+
+  it("puts a waiting appeal first, out of the ones in force", async () => {
+    const { first, second } = await setUp();
+    await propose(first);
+    const heading = (group: keyof typeof copy.bans.groups) =>
+      escaped(fillText(copy.bans.groups[group], { count: 1 }));
+    expect(await getText(PATHS.bans, first)).toContain(heading("proposed"));
+    await confirm(second);
+    expect(await getText(PATHS.bans, first)).toContain(heading("active"));
+    await env.DB.prepare("UPDATE bans SET appeal_received_at = confirmed_at").run();
+    const page = await getText(PATHS.bans, first);
+    expect(page).toContain(heading("appealed"));
+    expect(page).not.toContain(heading("active"));
   });
 
   it("refuses without the box ticked", async () => {

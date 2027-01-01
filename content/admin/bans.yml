@@ -4,14 +4,27 @@
 # Admin-only: suspensions and bans under the Code of Conduct (plan 3.31, 2.2).
 bans:
   title: Suspensions and bans
+  # The parts of the page: what needs doing comes first.
+  groups:
+    proposed: "Waiting for a second admin ({count})"
+    appealed: "Appeals to decide ({count})"
+    active: "In force ({count})"
+    ended: "Over ({count})"
+  back: Back to suspensions and bans
+  stepsTitle: How it works
+  steps:
+    decide: The moderators decide, outside this site. What happened stays with them, and only the case reference goes here.
+    propose: One admin proposes it here. Nothing changes yet.
+    confirm: A second admin confirms it within {days} days, or it lapses. Nobody acts on their own case or on one they reported.
+    tell: It takes effect. PyCal Gate closes what the account opens where a repo closes new items, and it can't agree to the rules. The moderators tell the person in private.
+    appeal: The person can appeal once, by email, within {days} days. Record the appeal here, and admins who weren't part of the decision decide it.
   # Where one stands, in a word.
   states:
     proposed: Proposed
     active: In force
     ended: Over
-  intro: "Record a suspension or ban the Community Moderators decided under the Code of Conduct. One admin proposes it, and it takes effect only once a second admin confirms it. Nobody acts on their own case. What happened stays with the moderators: only the case reference goes here."
+  intro: Record a suspension or ban the Community Moderators decided under the Code of Conduct, and what happens to it after that.
   pepperUnset: BAN_PEPPER isn't set, or is too short, so bans can't be recorded and none is applied.
-  pending: "Waiting for a second admin: {count}."
   oldKey: "Kept under an old key, to move to the new one: {count}."
   none: No suspensions or bans are recorded.
   row: A {level} under the rule on {rule}, for conduct on {date}.
@@ -25,17 +38,35 @@ bans:
   appealDecided: "The appeal was decided: {outcome}."
   you: you
   another: another admin
-  accountLabel: "The account: a GitHub login, or its ID number"
+  accountLabel: GitHub username or account ID number
   propose: Propose a suspension or ban
+  proposeIntro: You'll see everything once more before it's recorded, and it only counts once a second admin confirms it.
+  review: Review
+  reviewTitle: Check before you go on
+  # What the check page says, for each thing it leads to.
+  reviewIntro:
+    propose: Open the account on GitHub and make sure it's the right one. It isn't stored by name, so nobody can look it up here later.
+    confirm: Check this account against the moderators' case. It has to be the one that was proposed.
+    rekey: Check this account against the moderators' case.
+  change: Change something
+  accountHead: Account
+  forDays: "{level} for {days} days"
   confirm: Confirm
+  confirmHow: To confirm it, enter the account from the moderators' case. It has to be the same one.
   check: Check the account
-  isThisIt: Is this the account? {login}, ID number {id}.
-  idOnly: The account with ID number {id}.
+  isThisIt: "{login}, ID number {id}"
+  idOnly: The account with ID number {id}
   clauseLabel: The rule
+  clauseHint: Read the rules in the {coc} and the {policy}.
+  chooseRule: Choose a rule
   levelLabel: What was decided
-  daysLabel: For a suspension, how many days
+  daysLabel: Days
+  daysHint: Only for a suspension, up to {max}. Leave it empty for a permanent ban.
+  reducedHint: "Only if it's reduced: how long it lasts in all, counted from when it was confirmed."
   conductLabel: When the conduct happened
-  caseLabel: Case reference, like CASE-YYYY-NNN
+  conductHint: The rule had to be in force by then.
+  caseLabel: Case reference
+  caseHint: The one in the moderators' own file, like {example}.
   attest: I didn't report this, and it isn't about me.
   fallback: Not enough admins are left who weren't part of the decision.
   appealReceive: Record that an appeal was received
@@ -47,13 +78,15 @@ bans:
     lifted: lifted
   rekey: Move to the new key
   unverified: I can't check this against the old key, and I've confirmed the account from the case file.
-  done: Recorded.
   refused:
-    noAccount: GitHub has no such account. Check the login, or use its ID number.
+    noAccount: GitHub has no such account. Check the username, or use its ID number.
     notUser: Only a person's account can be suspended or banned.
     own: Nobody acts on their own case.
     clause: Choose one of the rules.
-    conductDate: The conduct date has to be a real day, not in the future, and on or after the day the rule started.
+    level: Choose a suspension or a permanent ban.
+    noDays: A permanent ban has no number of days. Leave it empty, or choose a suspension.
+    tooEarly: That rule started on {date}, and conduct before that can't be the reason.
+    conductDate: Choose the day the conduct happened. It can't be in the future.
     days: A suspension needs a number of days, at most {max}.
     caseRef: The case reference has to look like CASE-YYYY-NNN.
     attest: Tick the box to confirm you didn't report this and it isn't about you.
