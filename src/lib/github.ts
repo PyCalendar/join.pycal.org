@@ -1,6 +1,5 @@
-import { GITHUB_WEB } from "../config";
+import { OAUTH_BASE } from "../config";
 
-const OAUTH_BASE = `${GITHUB_WEB}/login/oauth`;
 export const API_BASE = "https://api.github.com";
 const API_VERSION = "2026-03-10";
 // GitHub refuses API requests without a User-Agent.

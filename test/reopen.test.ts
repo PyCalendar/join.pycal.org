@@ -366,14 +366,18 @@ describe("sending a reopen", () => {
     await makeDue();
   }
 
-  it("reopens and unlocks an issue it closed, then counts it", async () => {
-    await queued();
-    const github = mockFetch({
+  /** GitHub reopening issue 7, and answering `unlocked` when it's unlocked. */
+  const issueReopens = (unlocked = 204) =>
+    mockFetch({
       ...GATE_TOKEN,
       [`GET ${issueUrl(7)}`]: issueRead({}),
       [`PATCH ${issueUrl(7)}`]: () => Response.json({}),
-      [`DELETE ${issueUrl(7)}/lock`]: status(204),
+      [`DELETE ${issueUrl(7)}/lock`]: status(unlocked),
     });
+
+  it("reopens and unlocks an issue it closed, then counts it", async () => {
+    await queued();
+    const github = issueReopens();
     await runOps(env, clockAt());
     const patch = calledRequests(github).find((r) => r.method === "PATCH");
     expect(await patch?.json()).toEqual({ state: "open", state_reason: "reopened" });
@@ -387,12 +391,7 @@ describe("sending a reopen", () => {
 
   it("reopens an item once, so a maintainer who closes it again has the last word", async () => {
     await queued();
-    mockFetch({
-      ...GATE_TOKEN,
-      [`GET ${issueUrl(7)}`]: issueRead({}),
-      [`PATCH ${issueUrl(7)}`]: () => Response.json({}),
-      [`DELETE ${issueUrl(7)}/lock`]: status(204),
-    });
+    issueReopens();
     await runOps(env, clockAt());
     const again = await post(fromPath(REPO.id, "issue", 7), [], await signIn(AUTHOR.id));
     expect(redirectOf(again)).toEqual([303, PATHS.status]);
@@ -482,12 +481,7 @@ describe("sending a reopen", () => {
 
   it("retries a server error, and after a reopen only unlocks", async () => {
     await queued();
-    mockFetch({
-      ...GATE_TOKEN,
-      [`GET ${issueUrl(7)}`]: issueRead({}),
-      [`PATCH ${issueUrl(7)}`]: () => Response.json({}),
-      [`DELETE ${issueUrl(7)}/lock`]: status(502),
-    });
+    issueReopens(502);
     await runOps(env, clockAt());
     expect((await reopenOps())[0]).toMatchObject({ status: "queued", result_ref: "reopened" });
     await makeDue();
@@ -642,7 +636,7 @@ describe("what the person sees", () => {
     const queuedLine = escaped(copy.status.reopenQueued.split("{item}")[1] ?? "");
     expect(await getText(PATHS.status, cookie)).toContain(queuedLine);
     const data = await getText(PATHS.data, cookie);
-    expect(data).toContain(escaped(copy.data.reopensTitle));
+    expect(data).toContain(escaped(copy.status.reopenTitle));
     await env.DB.prepare(
       "UPDATE github_ops SET status = 'failed', last_error = ? WHERE kind = 'reopen'",
     )

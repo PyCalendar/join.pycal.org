@@ -8,9 +8,8 @@ import { EXPORT_FORMAT, type exportFile, VIEW_LIMIT } from "../src/lib/personal-
 import { DESCRIBED_ACTIONS, NEVER_PERSONAL } from "../src/lib/plain-data";
 import { utcDay } from "../src/lib/time";
 import { ADMIN_SHOWN } from "../src/views/PersonalDataView";
-import { asOwner } from "./gate-fixtures";
+import { bothAgree } from "./gate-fixtures";
 import {
-  ADMIN_ID,
   agree,
   agreeForm,
   auditEntries,
@@ -202,10 +201,7 @@ describe("the download explains itself", () => {
 
 describe("/admin/people page download", () => {
   it("gives an owner the person's data as a page, recorded as the admin's", async () => {
-    const { ids } = await agree(PERSON_ID);
-    asOwner();
-    const cookie = await signIn(ADMIN_ID);
-    expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
+    const cookie = await bothAgree();
     const res = await post(`${PATHS.people}/page`, [["who", String(PERSON_ID)]], cookie);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-disposition")).toContain("attachment");

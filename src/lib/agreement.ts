@@ -246,13 +246,20 @@ export async function readStanding(
   return standing(await db.batch(standingReads(db, githubId, now, withText)));
 }
 
-/** The signed-in person's standing now, with the current versions' text when `withText`. */
-export async function standingNow(c: Context<SignedIn>, withText = false): Promise<Standing> {
+/**
+ * The signed-in person's standing now, with the current versions' text when `withText`, and
+ * what the `also` read answers in the same round trip.
+ */
+export async function standingNow(
+  c: Context<SignedIn>,
+  withText = false,
+  also: D1PreparedStatement[] = [],
+): Promise<{ now: string; standing: Standing; also: D1Result[] }> {
   const macs = await banMacs(c.env, c.var.githubId);
   const now = new Date().toISOString();
-  return standing(
-    await c.env.DB.batch(standingReads(c.env.DB, c.var.githubId, now, withText, macs)),
-  );
+  const reads = standingReads(c.env.DB, c.var.githubId, now, withText, macs);
+  const results = await c.env.DB.batch([...reads, ...also]);
+  return { now, standing: standing(results), also: results.slice(reads.length) };
 }
 
 /** What deciding whether someone has agreed, or lapsed, needs. */

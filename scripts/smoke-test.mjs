@@ -1,14 +1,14 @@
 // Checks a fresh deploy from the outside, with no secrets: the deploy job runs it right
 // after `wrangler deploy`, and tries again while the new version reaches every location.
 // Needs PUBLIC_ORIGIN and SIGN_IN_CLIENT_ID, the same variables the deploy passes.
-import { PATHS, PRIVACY_POLICY } from "../src/config.ts";
+import { OAUTH_BASE, PATHS, PRIVACY_POLICY } from "../src/config.ts";
 // Straight from the build: Node needs the extension that src/copy.ts leaves out.
 import { assets } from "../src/generated/assets.ts";
 import { copy } from "../src/generated/copy.ts";
 
 const ATTEMPTS = 5;
 const WAIT_MS = 10_000;
-const AUTHORIZE_URL = "https://github.com/login/oauth/authorize";
+const AUTHORIZE_URL = `${OAUTH_BASE}/authorize`;
 const MISSING_PATH = "/smoke-test-missing";
 
 const { PUBLIC_ORIGIN: origin, SIGN_IN_CLIENT_ID: clientId } = process.env;

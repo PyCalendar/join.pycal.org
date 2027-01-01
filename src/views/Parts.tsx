@@ -4,7 +4,7 @@ import { copy } from "../copy";
 
 /**
  * A button that sends its form. The page's one main thing to do is `primary`, or `danger`
- * when it takes something away.
+ * when it can't be undone.
  */
 export function Submit({
   children,
@@ -144,6 +144,31 @@ export function Fold({
       </summary>
       {children}
     </details>
+  );
+}
+
+/** Values a form sends without showing them. */
+export function Hidden({ fields }: { fields: Record<string, string | number> }) {
+  return (
+    <>
+      {Object.entries(fields).map(([name, value]) => (
+        <input type="hidden" name={name} value={String(value)} />
+      ))}
+    </>
+  );
+}
+
+/** Words or labels, each with what it means or holds. */
+export function Terms({ items }: { items: [term: Child, meaning: Child][] }) {
+  return (
+    <dl class="terms">
+      {items.map(([term, meaning]) => (
+        <>
+          <dt>{term}</dt>
+          <dd>{meaning}</dd>
+        </>
+      ))}
+    </dl>
   );
 }
 

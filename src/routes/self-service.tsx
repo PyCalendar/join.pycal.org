@@ -15,6 +15,7 @@ import {
   personalReads,
 } from "../lib/personal-data";
 import { KEPT } from "../lib/privacy";
+import { seeOther } from "../lib/redirect";
 import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../lib/session";
 import { MINUTE_MS } from "../lib/time";
 import { viewerOf } from "../lib/viewer";
@@ -162,7 +163,7 @@ selfService.post(PATHS.withdraw, async (c) => {
   await withAudit(db, ts, standingReads(db, c.var.githubId, ts), (results) =>
     decideWithdraw(db, c.var.githubId, standing(results), ts),
   );
-  return c.redirect(PATHS.status, 303);
+  return seeOther(c, PATHS.status);
 });
 
 // A POST, so a link that's fetched ahead of time can't start a download.
@@ -189,8 +190,8 @@ selfService.post(PATHS.exportData, async (c) => {
       };
     },
   );
-  // Back to the data page, which says when they can download again (plan 3.29, 2.3).
-  if (outcome === null) return c.redirect(`${PATHS.data}?${WAIT}=1`, 303);
+  // Back to the data page, which says when they can download again.
+  if (outcome === null) return seeOther(c, `${PATHS.data}?${WAIT}=1`);
   return download(outcome);
 });
 
@@ -245,7 +246,7 @@ selfService.post(PATHS.erase, async (c) => {
   );
   // The deletion removed every session of theirs, this one too.
   clearSessionCookie(c);
-  return c.redirect(kept ? `${PATHS.erased}?${KEPT_QUERY}` : PATHS.erased, 303);
+  return seeOther(c, kept ? `${PATHS.erased}?${KEPT_QUERY}` : PATHS.erased);
 });
 
 // Public and cookie-free: the person has just been signed out.

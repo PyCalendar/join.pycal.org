@@ -15,6 +15,7 @@ import {
   EMAIL_HTML,
   escaped,
   expectPage,
+  expectRenewed,
   filledTables,
   get,
   getText,
@@ -262,9 +263,7 @@ describe("agreeing", () => {
     const { ids, cookie } = await ready();
     await returning(state, reason);
     expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
-    const m = await membership();
-    expect(m).toMatchObject({ state: "active", deadline_at: null, removed_reason: null });
-    expect(m?.state_since).not.toBe(LONG_AGO);
+    await expectRenewed();
     const rows = await auditEntries();
     expect(rows.at(-1)).toMatchObject({ action: "member.joined", data: { previous: state } });
     expect(rows.every((r) => r.actor === pidActor("p1"))).toBe(true);

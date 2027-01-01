@@ -8,8 +8,8 @@ import { isMap, isScalar, isSeq, LineCounter, parseDocument } from "yaml";
 /** A `{name}` placeholder, as src/copy.ts fills them. */
 const PLACEHOLDER = /\{([a-z-]+)\}/g;
 
-/** Plan 3.14: the site talks about agreeing to the rules, never about members or a team. */
-const MEMBER_WORDING =
+/** The site talks about agreeing to the rules, never about members or a team. */
+export const MEMBER_WORDING =
   /\bmembers?\b|\bmembership\b|\bjoin(ing)? the team\b|\bmember of the team\b/i;
 
 const EM_DASH = "\u2014";

@@ -117,7 +117,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
   if (data.signatures.length > 0) {
     addAfter("agreement", {
       id: "signed",
-      title: t.signedTitle,
+      title: copy.status.signedTitle,
       body: (
         <>
           <ul>
@@ -198,7 +198,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
   if (data.reopens.length > 0) {
     sections.push({
       id: "reopens",
-      title: t.reopensTitle,
+      title: copy.status.reopenTitle,
       body: (
         <>
           <ul>

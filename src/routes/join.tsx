@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import type { Child } from "hono/jsx";
-import { type DocId, fromPath, isKind, type Kind, PATHS } from "../config";
-import { copy, fillParts, fillText } from "../copy";
+import { type DocId, FROM_ROUTE, fromPath, PATHS } from "../config";
+import { copy, fillParts, fillText, inSentence } from "../copy";
 import {
   type AgreeOutcome,
   type AgreeProblem,
@@ -16,11 +16,14 @@ import {
 import { withAudit } from "../lib/audit";
 import { activeBan, banMacs } from "../lib/bans";
 import { firstOf } from "../lib/d1";
+import { seeOther } from "../lib/redirect";
 import {
   decideReopenRequest,
+  type ReopenTarget,
   reopenable,
   reopenTargetRead,
   type TargetRow,
+  targetOf,
   thanksFromPath,
 } from "../lib/reopen";
 import { prefixIds } from "../lib/sanitize";
@@ -28,7 +31,7 @@ import { requireSession, type SignedIn, sessionGuard, toLogin, toSignIn } from "
 import { utcDate } from "../lib/time";
 import { type Viewer, viewerOf } from "../lib/viewer";
 import { emailLink, messagePage, type ProblemProps, page } from "../views/Layout";
-import { Actions, Band, ButtonLink, DocText, Heading, Submit, Tick } from "../views/Parts";
+import { Actions, Band, ButtonLink, DocText, Heading, Hidden, Submit, Tick } from "../views/Parts";
 
 // A field people never see and form-filling bots fill in.
 export const HONEYPOT = "website_url";
@@ -116,30 +119,12 @@ async function DocBand({
   );
 }
 
-/** The item a person came to reopen, from a gate comment's link (plan 3.32, 2.2). */
-interface From {
-  repo: number;
-  kind: Kind;
-  number: number;
-}
-
-/** The item `fields` name, or null when they're missing or malformed; then the post is a plain /join. */
-function fromOf(fields: Record<string, unknown>): From | null {
-  const repo = String(fields.from_repo ?? fields.repo ?? "");
-  const kind = String(fields.from_kind ?? fields.kind ?? "");
-  const number = String(fields.from_number ?? fields.number ?? "");
-  if (!/^[0-9]{1,12}$/.test(repo) || !isKind(kind) || !/^[1-9][0-9]{0,9}$/.test(number)) {
-    return null;
-  }
-  return { repo: Number(repo), kind, number: Number(number) };
-}
-
 async function joinPage(
   versions: CurrentVersion[],
   toSign: CurrentVersion[],
   ticked: ReadonlySet<string> = new Set(),
   problems: ProblemProps[] = [],
-  from: From | null = null,
+  from: ReopenTarget | null = null,
   viewer?: Viewer,
 ) {
   const links = toSign.map((v) => <a href={`#${readId(v.doc_id)}`}>{copy.docNames[v.doc_id]}</a>);
@@ -147,14 +132,10 @@ async function joinPage(
     copy.join.title,
     <form method="post" action={PATHS.join} novalidate>
       {versions.map((v) => (
-        <input type="hidden" name="version" value={String(v.id)} />
+        <Hidden fields={{ version: v.id }} />
       ))}
       {from !== null && (
-        <>
-          <input type="hidden" name="from_repo" value={String(from.repo)} />
-          <input type="hidden" name="from_kind" value={from.kind} />
-          <input type="hidden" name="from_number" value={String(from.number)} />
-        </>
+        <Hidden fields={{ from_repo: from.repo, from_kind: from.kind, from_number: from.number }} />
       )}
       <div class="visually-gone" aria-hidden="true">
         <label for={HONEYPOT}>{copy.join.honeypotLabel}</label>
@@ -188,12 +169,6 @@ async function joinPage(
   );
 }
 
-/** `items` as a sentence lists them: "a and b". */
-function inSentence(items: Child[]): Child[] {
-  const parts = new Intl.ListFormat("en").formatToParts(items.map((_, i) => String(i)));
-  return parts.map((p) => (p.type === "element" ? items[Number(p.value)] : p.value));
-}
-
 /** What a suspended or banned account gets instead of the form, with a way to its details. */
 function bannedPage(viewer: Viewer) {
   return messagePage(
@@ -210,7 +185,7 @@ async function respond(
   c: Context<SignedIn>,
   outcome: AgreeOutcome,
   ticked: ReadonlySet<string> = new Set(),
-  from: From | null = null,
+  from: ReopenTarget | null = null,
 ) {
   const viewer = viewerOf(c);
   switch (outcome.kind) {
@@ -219,9 +194,9 @@ async function respond(
     case "banned":
       return c.html(bannedPage(viewer), 403);
     case "agreed":
-      return c.redirect(PATHS.status, 303);
+      return seeOther(c, PATHS.status);
     case "joined":
-      return c.redirect(PATHS.thanks, 303);
+      return seeOther(c, PATHS.thanks);
     case "form": {
       if (!outcome.problem) {
         return c.html(
@@ -243,14 +218,10 @@ export const join = new Hono<SignedIn>();
 
 join.use(PATHS.join, requireSession);
 
-join.get(PATHS.join, async (c) => respond(c, agreePage(await standingNow(c, true))));
+join.get(PATHS.join, async (c) => respond(c, agreePage((await standingNow(c, true)).standing)));
 
-// From a gate comment's link (plan 3.32, 2.2): the agreement form, carrying which item to
-// reopen. Nothing about the item is read here; whether it's reopened is decided later.
-const FROM_ROUTE = `${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/:number{[1-9][0-9]{0,9}}`;
-
-/** What a gate comment's link opens for someone who isn't signed in: why, and what to do (plan 3.33). */
-function landingPage(from: From) {
+/** What a gate comment's link opens for someone who isn't signed in: why, and what to do. */
+function landingPage(from: ReopenTarget) {
   const t = copy.join;
   return page(fillText(t.fromTitle, { item: copy.gateComment.items[from.kind] }), null, {
     eyebrow: t.fromEyebrow,
@@ -258,7 +229,7 @@ function landingPage(from: From) {
     actions: (
       <>
         <ButtonLink href={toLogin(fromPath(from.repo, from.kind, from.number))} primary>
-          {t.fromSignIn}
+          {copy.signIn.start}
         </ButtonLink>
         <ButtonLink href={PATHS.rules}>{copy.home.rules}</ButtonLink>
       </>
@@ -271,12 +242,14 @@ function landingPage(from: From) {
 join.use(
   FROM_ROUTE,
   sessionGuard((c) =>
-    c.req.method === "GET" ? c.html(landingPage(fromOf(c.req.param()) as From)) : toSignIn(c),
+    c.req.method === "GET"
+      ? c.html(landingPage(targetOf(c.req.param()) as ReopenTarget))
+      : toSignIn(c),
   ),
 );
 
-/** The page that offers someone who has already agreed to reopen the item (plan 3.32). */
-function reopenPage(from: From, viewer: Viewer) {
+/** The page that offers someone who has already agreed to reopen the item. */
+function reopenPage(from: ReopenTarget, viewer: Viewer) {
   const t = copy.join;
   const item = copy.gateComment.items[from.kind];
   return page(t.reopenTitle, null, {
@@ -295,21 +268,15 @@ function reopenPage(from: From, viewer: Viewer) {
 }
 
 join.get(FROM_ROUTE, async (c) => {
-  // fromOf takes the route's own parts, which the pattern already checked.
-  const from = fromOf(c.req.param()) as From;
-  const db = c.env.DB;
-  const now = new Date().toISOString();
-  const macs = await banMacs(c.env, c.var.githubId);
-  const results = await db.batch([
-    ...standingReads(db, c.var.githubId, now, true, macs),
-    reopenTargetRead(db, from),
-  ]);
-  const outcome = agreePage(standing(results));
+  // targetOf takes the route's own parts, which the pattern already checked.
+  const from = targetOf(c.req.param()) as ReopenTarget;
+  const now = await standingNow(c, true, [reopenTargetRead(c.env.DB, from)]);
+  const outcome = agreePage(now.standing);
   if (outcome.kind !== "agreed") return respond(c, outcome, new Set(), from);
   // Everyone asks with a button, confirming the item follows the rules; a link a browser
   // loads ahead of time mustn't queue anything. An item that can't be reopened gets no
   // button.
-  if (!reopenable(firstOf<TargetRow>(results.at(-1)))) return c.redirect(PATHS.status, 303);
+  if (!reopenable(firstOf<TargetRow>(now.also[0]))) return seeOther(c, PATHS.status);
   return c.html(reopenPage(from, viewerOf(c)));
 });
 
@@ -317,7 +284,7 @@ join.get(FROM_ROUTE, async (c) => {
 join.post(FROM_ROUTE, async (c) => {
   const db = c.env.DB;
   const githubId = c.var.githubId;
-  const from = fromOf(c.req.param()) as From;
+  const from = targetOf(c.req.param()) as ReopenTarget;
   const ts = new Date().toISOString();
   const macs = await banMacs(c.env, githubId);
   const reads = [...standingReads(db, githubId, ts, false, macs), reopenTargetRead(db, from)];
@@ -327,8 +294,8 @@ join.post(FROM_ROUTE, async (c) => {
   if (outcome === "banned") {
     return c.html(bannedPage(viewerOf(c)), 403);
   }
-  if (outcome === "not-agreed") return c.redirect(fromPath(from.repo, from.kind, from.number), 303);
-  return c.redirect(outcome === "queued" ? thanksFromPath(from) : PATHS.status, 303);
+  if (outcome === "not-agreed") return seeOther(c, fromPath(from.repo, from.kind, from.number));
+  return seeOther(c, outcome === "queued" ? thanksFromPath(from) : PATHS.status);
 });
 
 join.post(PATHS.join, async (c) => {
@@ -352,7 +319,7 @@ join.post(PATHS.join, async (c) => {
   );
   const form = { ticked, shown: [body.version ?? []].flat().filter((v) => typeof v === "string") };
   const macs = await banMacs(c.env, githubId);
-  const from = fromOf(body);
+  const from = targetOf(body);
   const outcome = await withAudit(
     db,
     ts,
@@ -367,7 +334,7 @@ join.post(PATHS.join, async (c) => {
   // Agreeing through a gate comment's link leads back to it, where the person asks for the
   // reopen with a button, confirming the item follows the rules.
   if (from !== null && outcome.kind === "joined") {
-    return c.redirect(fromPath(from.repo, from.kind, from.number), 303);
+    return seeOther(c, fromPath(from.repo, from.kind, from.number));
   }
   return respond(c, outcome, ticked, from);
 });

@@ -6,11 +6,11 @@ import { createHash, createHmac, generateKeyPairSync } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { BANS, ORG, REQUIRED_DOCS } from "../../src/config.ts";
+import { BANS, KINDS, ORG, REQUIRED_DOCS, RETIRED_DOCS, SITE_REPO } from "../../src/config.ts";
 import { SETTINGS } from "../../src/lib/settings.ts";
+import { DAY_MS } from "../../src/lib/time.ts";
 
 export const ORIGIN = "https://join.pycal.org";
-const DAY_MS = 86_400_000;
 const PEPPER = "preview-pepper-that-is-at-least-32-characters";
 const INSTALLATION = 501;
 const BOT = "@join:chat.example";
@@ -231,19 +231,20 @@ export async function seed(db) {
       `INSERT INTO document_versions (doc_id, version, source_repo, source_path, source_commit,
          content_sha256, html, min_read_seconds, material, resign_deadline, published_at,
          published_by_pid, projects_sha256)
-       VALUES (?, ?, 'PyCalendar/pycal.org', 'x', 'abc', ?, ?, 120, 1, ?, ?, 'pid', ?)`,
+       VALUES (?, ?, ?, 'x', 'abc', ?, ?, 120, 1, ?, ?, 'pid', ?)`,
       doc,
       version,
+      SITE_REPO,
       sha256(html),
       html,
       deadline,
       at(version === 1 ? -200 : -30),
-      doc === "contributor-terms" ? "sha" : null,
+      RETIRED_DOCS.includes(doc) ? "sha" : null,
     );
     return meta.last_row_id;
   };
   const v1 = {};
-  for (const doc of [...REQUIRED_DOCS, "contributor-terms"]) v1[doc] = await publish(doc, 1, null);
+  for (const doc of [...REQUIRED_DOCS, ...RETIRED_DOCS]) v1[doc] = await publish(doc, 1, null);
   // The Code of Conduct changed and its window is open; the AI policy's has just closed.
   const cocNew = await publish("coc", 2, at(12));
   const aiNew = await publish("ai-policy", 2, at(-2));
@@ -297,7 +298,7 @@ export async function seed(db) {
       r.packages,
       r.guide ?? null,
     );
-    for (const kind of ["issue", "pr", "discussion"]) {
+    for (const kind of KINDS) {
       await run(
         "INSERT INTO gate_modes (repo_id, kind, mode, enforce_since, updated_at) VALUES (?, ?, ?, ?, ?)",
         r.id,

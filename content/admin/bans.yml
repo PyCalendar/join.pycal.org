@@ -38,7 +38,6 @@ bans:
   appealDecided: "The appeal was decided: {outcome}."
   you: you
   another: another admin
-  accountLabel: GitHub username or account ID number
   propose: Propose a suspension or ban
   proposeIntro: You'll see everything once more before it's recorded, and it only counts once a second admin confirms it.
   review: Review
@@ -54,8 +53,6 @@ bans:
   confirm: Confirm
   confirmHow: To confirm it, enter the account from the moderators' case. It has to be the same one.
   check: Check the account
-  isThisIt: "{login}, ID number {id}"
-  idOnly: The account with ID number {id}
   clauseLabel: The rule
   clauseHint: Read the rules in the {coc} and the {policy}.
   chooseRule: Choose a rule

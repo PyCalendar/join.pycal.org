@@ -514,6 +514,13 @@ export function membership(subjectId = 1) {
     }>();
 }
 
+/** Checks that subject 1 agreed again just now. */
+export async function expectRenewed() {
+  const m = await membership();
+  expect(m).toMatchObject({ state: "active", deadline_at: null, removed_reason: null });
+  expect(m?.state_since).not.toBe(LONG_AGO);
+}
+
 /** The pid of `githubId`'s subject, which the test expects to exist. */
 export async function pidOf(githubId: number): Promise<string> {
   const pid = subjectPid(await pidRead(env.DB, githubId).all());

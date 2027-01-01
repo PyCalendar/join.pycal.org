@@ -19,12 +19,12 @@ import {
   d1With,
   escaped,
   expectOnlyReads,
+  expectRenewed,
   get,
   getText,
   graceMs,
   insertDocVersion,
   iso,
-  LONG_AGO,
   materialChange,
   materialCoc,
   membership,
@@ -319,9 +319,7 @@ describe("agreeing again", () => {
     expect(status).toContain(`href="${PATHS.join}"`);
     expect((await get(PATHS.join, cookie)).status).toBe(200);
     expect((await post(PATHS.join, form, cookie)).status).toBe(303);
-    const m = await membership();
-    expect(m).toMatchObject({ state: "active", deadline_at: null, removed_reason: null });
-    expect(m?.state_since).not.toBe(LONG_AGO);
+    await expectRenewed();
     expect(await steps()).toEqual(RENEWED_FROM_WINDOW);
   });
 

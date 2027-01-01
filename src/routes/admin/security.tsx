@@ -1,10 +1,11 @@
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
 import { PATHS } from "../../config";
 import { copy, fillParts } from "../../copy";
 import type { Env } from "../../env";
 import type { Admin } from "../../lib/admin";
 import { clockAt, orgInvitations, orgOwners, repoCollaborators } from "../../lib/github-app";
 import { type RoomNow, roomNow } from "../../lib/matrix";
+import { seeOther } from "../../lib/redirect";
 import {
   acceptedBaseline,
   type Baseline,
@@ -25,7 +26,17 @@ import { repoCheckKey, SETTINGS, settingWrite } from "../../lib/settings";
 import { writeAs } from "../../lib/subjects";
 import { utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
-import { Actions, ButtonLink, Fold, Notice, Rows, Submit, Table } from "../../views/Parts";
+import {
+  Actions,
+  ButtonLink,
+  Fold,
+  Hidden,
+  Notice,
+  Rows,
+  Submit,
+  Table,
+  Terms,
+} from "../../views/Parts";
 
 /** The security checks' page. */
 export const security = new Hono<Admin>();
@@ -33,11 +44,6 @@ export const security = new Hono<Admin>();
 /** The watched repos and every check's row, as they are now. */
 async function checkedNow(db: D1Database): Promise<Checked> {
   return checkedOf(await checksRead(db).all());
-}
-
-/** Back to the security page after a change. */
-function backToSecurity(c: Context<Admin>) {
-  return c.redirect(PATHS.security, 303);
 }
 
 /** What a read found, or "failed" when it threw, so the page shows the rest. */
@@ -99,16 +105,12 @@ security.get(PATHS.security, async (c) => {
         <AdminBanners alerts={c.var.alertsTrouble} security={{ ...trouble, drift: null }} />
         {drift !== null && <RoomDrifted drift={drift} />}
         <h2>{t.checksTitle}</h2>
-        <dl class="terms">
-          {Object.values(t.checks).map((check) => (
-            <>
-              <dt>{check.name}</dt>
-              <dd>
-                {check.looks} {check.change}
-              </dd>
-            </>
-          ))}
-        </dl>
+        <Terms
+          items={Object.values(t.checks).map((check) => [
+            check.name,
+            `${check.looks} ${check.change}`,
+          ])}
+        />
         <RunForm />
         <h2>{t.reposTitle}</h2>
         <p>{t.reposIntro}</p>
@@ -276,8 +278,7 @@ function WritersFound({
       </ul>
       {!same && (
         <form method="post" action={`${PATHS.security}/accept`}>
-          <input type="hidden" name="repo" value={repo} />
-          <input type="hidden" name="sha" value={found.sha} />
+          <Hidden fields={{ repo, sha: found.sha }} />
           <Actions>
             <Submit>{t.accept}</Submit>
             <span class="tile-text">{t.acceptMeans}</span>
@@ -314,7 +315,7 @@ security.post(`${PATHS.security}/accept`, async (c) => {
     },
     [settingWrite(db, repoCheckKey(repo.full_name), acceptedBaseline(found))],
   );
-  return backToSecurity(c);
+  return seeOther(c, PATHS.security);
 });
 
 // Clears the alert room's drift once an admin has fixed it. A room still drifting is
@@ -328,5 +329,5 @@ security.post(`${PATHS.security}/room-fixed`, async (c) => {
     { action: "security.room_drift_fixed" },
     [settingWrite(db, SETTINGS.roomCheck, null)],
   );
-  return backToSecurity(c);
+  return seeOther(c, PATHS.security);
 });

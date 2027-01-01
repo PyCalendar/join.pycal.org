@@ -1,5 +1,5 @@
-// Reopening an item the gate closed, once its author agrees (plan 3.32).
-import { type Kind, PATHS } from "../config";
+// Reopening an item the gate closed, once its author agrees.
+import { isKind, type Kind, PATHS } from "../config";
 import { hasAgreed, type Standing } from "./agreement";
 import { type AuditEntry, type Decision, pidActor } from "./audit";
 import { activeBan } from "./bans";
@@ -13,7 +13,21 @@ export interface ReopenTarget {
   number: number;
 }
 
-/** The person's newest reopen, for /status (plan 3.32, 2.5); kept until the ops purge. */
+/**
+ * The item `fields` name, from a route's parts or a form's `from_` fields, or null when
+ * they're missing or malformed.
+ */
+export function targetOf(fields: Record<string, unknown>): ReopenTarget | null {
+  const repo = String(fields.from_repo ?? fields.repo ?? "");
+  const kind = String(fields.from_kind ?? fields.kind ?? "");
+  const number = String(fields.from_number ?? fields.number ?? "");
+  if (!/^[0-9]{1,12}$/.test(repo) || !isKind(kind) || !/^[1-9][0-9]{0,9}$/.test(number)) {
+    return null;
+  }
+  return { repo: Number(repo), kind, number: Number(number) };
+}
+
+/** The person's newest reopen, for /status; kept until the ops purge. */
 export function latestReopenRead(db: D1Database, githubId: number): D1PreparedStatement {
   return db
     .prepare(

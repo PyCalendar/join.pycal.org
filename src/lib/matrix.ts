@@ -353,7 +353,7 @@ function digestBlocks(x: Record<string, unknown>, admin: Link): Block[] {
   const t = copy.alerts.digest;
   const byRepo = new Map<string, Map<Kind, string[]>>();
   for (const [repo, k, outcome, n] of x.gate as DigestRow[]) {
-    const label = outcome === "overridden" ? t.overridden : copy.gate.outcomes[outcome];
+    const label = outcome === "overridden" ? copy.gate.overridden : copy.gate.outcomes[outcome];
     const kinds = byRepo.get(repo) ?? new Map<Kind, string[]>();
     kinds.set(k, [...(kinds.get(k) ?? []), `${label} ${n}`]);
     byRepo.set(repo, kinds);

@@ -11,13 +11,10 @@ people:
     self: Ask them to sign in and use {page}. They can download and delete everything there, and signing in proves the account is theirs.
     check: If they can't sign in, make sure the request really comes from the account's owner.
     act: Find them below, then download or delete their data. The log records that you did.
-  lookup: GitHub username or account ID number
   lookupHint: If you restored a backup and have to delete someone again, you can use their code from the log instead.
   lookupTitle: Find the person
   again: Find someone else
   # Who was found.
-  account: "{login}, ID number {id}"
-  accountId: The account with ID number {id}
   accountCode: The person with this code in the log
   find: Find
   invalid: GitHub has no account with that username or ID number.

@@ -1,6 +1,9 @@
 /** GitHub's web pages, as opposed to its API. */
 export const GITHUB_WEB = "https://github.com";
 
+/** Where GitHub's sign-in pages and token requests are. */
+export const OAUTH_BASE = `${GITHUB_WEB}/login/oauth`;
+
 /** The GitHub organization whose owners run this site and whose repos hold the sources. */
 export const ORG = "PyCalendar";
 
@@ -88,6 +91,11 @@ export interface Doc {
   source: Source;
 }
 
+/** What pycal.org's footer links about its community. */
+export const COMMUNITY_PAGES = {
+  nlnet: "https://nlnet.nl",
+  funding: "https://opencollective.com/python-icalendar",
+} as const;
 /** The website, which holds the documents and the package list. */
 const PYCAL_ORIGIN = "https://pycal.org";
 /** The website this one belongs to. */
@@ -101,15 +109,10 @@ export const PYCAL_PAGES = {
 } as const;
 /** Where people find each package with its issues and contributing guide. */
 export const PACKAGES_LIST = `${PYCAL_PAGES.contributing}#packages`;
-/** What pycal.org's footer links about its community. */
-export const COMMUNITY_PAGES = {
-  nlnet: "https://nlnet.nl",
-  funding: "https://opencollective.com/python-icalendar",
-} as const;
 /** The website's repo: write access to it publishes pycal.org. */
-const SITE_REPO = `${ORG}/pycal.org`;
+export const SITE_REPO = `${ORG}/pycal.org`;
 /** This Worker's repo: write access to it deploys join.pycal.org. */
-const JOIN_REPO = `${ORG}/join.pycal.org`;
+export const JOIN_REPO = `${ORG}/join.pycal.org`;
 
 /**
  * Repos whose collaborators the hourly checks watch even when PyCal Gate doesn't register
@@ -245,8 +248,18 @@ export function repoUrl(fullName: string): string {
   return `${GITHUB_WEB}/${fullName}`;
 }
 
+/** An account on GitHub. */
+export function accountUrl(login: string): string {
+  return `${GITHUB_WEB}/${login}`;
+}
+
 /** Where an owner approves what the org's GitHub Apps ask for. */
 export const ORG_APPS_URL = `${GITHUB_WEB}/organizations/${ORG}/settings/installations`;
+
+/** Where an owner picks the repos one of the org's Apps is installed on. */
+export function appReposUrl(installationId: number): string {
+  return `${ORG_APPS_URL}/${installationId}`;
+}
 
 /** Where CLAUSE_STARTS is, for admins publishing a version with a new rule. */
 export const RULE_DATES_PATH = "src/config.ts";
@@ -273,6 +286,9 @@ export function itemUrl(fullName: string, kind: Kind, number: number): string {
 export function fromPath(repoId: number, kind: Kind, number: number): string {
   return `${PATHS.from}/${repoId}/${kind}/${number}`;
 }
+
+/** The route fromPath's links match. */
+export const FROM_ROUTE = `${PATHS.from}/:repo{[0-9]{1,12}}/:kind{${KINDS.join("|")}}/:number{[1-9][0-9]{0,9}}`;
 
 export interface Bot {
   id: number;

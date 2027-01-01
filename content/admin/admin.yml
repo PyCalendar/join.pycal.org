@@ -4,6 +4,10 @@
 # Admin-only pages.
 admin:
   title: Agreements
+  # Looking up a GitHub account, and how the pages name it.
+  accountLabel: GitHub username or account ID number
+  accountNamed: "{login}, ID number {id}"
+  accountById: The account with ID number {id}
   notAgreed: Admins agree to the current rules like everyone else.
   githubFailed: GitHub didn't answer. Please try again in a minute.
   emailHidden: Cloudflare is hiding the email addresses in this source, so it can't be published. Turn off Email Address Obfuscation for pycal.org in Cloudflare, then check the source again.

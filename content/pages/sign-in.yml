@@ -2,6 +2,8 @@
 # How to change wording: content/README.md
 
 signIn:
+  # The button that starts it.
+  start: Sign in with GitHub
   title: Signing in didn't work
   expired: The link expired before you finished signing in. Sign in again.
   failed: GitHub didn't let us sign you in. Try again.

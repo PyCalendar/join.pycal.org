@@ -9,7 +9,6 @@ data:
   accountKept: We've kept it since {date}.
   accountSessionOnly: We keep it only with your sign-ins, because you haven't agreed to the rules.
   agreementTitle: Your agreement
-  signedTitle: What you agreed to
   signedLine: "{doc}, version {version}: you agreed on {date}."
   retired: This document is no longer part of the rules.
   retiredBanner: This document is no longer part of the rules. It stays here because people agreed to it.
@@ -23,7 +22,6 @@ data:
   closeQueued: "{item}: PyCal Gate is closing it, because you hadn't agreed to the rules when you opened it."
   closeFailed: "{item}: PyCal Gate couldn't close it."
   closeCancelled: "{item}: PyCal Gate won't close it after all, because {reason}."
-  item: "{kind} {number} in {repo}"
   itemKinds:
     issue: Issue
     pr: Pull request
@@ -33,7 +31,6 @@ data:
     agreed: you agreed to the rules
     not-enforced: the repository no longer asks people to agree first
   closesKept: We keep your GitHub username, {login}, with each of these for up to {days} days.
-  reopensTitle: What you asked us to reopen
   reopensKept: We keep this for up to {days} days.
   logTitle: Your log
   logIntro: "We log what happens on this site so that we can check it later. Nobody can change or remove an entry. The log doesn't have your name, only a random code: yours is {pid}. If you delete your data, nothing links that code to you any more."

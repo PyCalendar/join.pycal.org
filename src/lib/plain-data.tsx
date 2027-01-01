@@ -9,7 +9,7 @@ import {
   REQUIRED_DOCS,
   repoUrl,
 } from "../config";
-import { copy, fillParts, fillText } from "../copy";
+import { copy, fillParts, fillText, listed } from "../copy";
 import { pidActor } from "./audit";
 import { ruleName } from "./bans";
 import { utcDate, utcDateTime } from "./time";
@@ -115,14 +115,18 @@ function repoItemPiece(id: unknown, kind: unknown, number: unknown, ctx: Context
   const name = typeof id === "number" ? ctx.repos.get(id) : undefined;
   if (name === undefined || typeof kind !== "string" || !isKind(kind)) return t.unknownRepo;
   const n = Number(number);
-  const text = fillText(copy.data.item, { kind: copy.data.itemKinds[kind], number: n, repo: name });
+  const text = fillText(copy.status.itemName, {
+    kind: copy.data.itemKinds[kind],
+    number: n,
+    repo: name,
+  });
   return { text, href: itemUrl(name, kind, n) };
 }
 
 /** Several repos by id, as one phrase. */
 function reposText(ids: unknown, ctx: Context): string {
   const names = (Array.isArray(ids) ? ids : []).map((id) => pieceText(repoPiece(id, ctx)));
-  return new Intl.ListFormat("en", { type: "conjunction" }).format(names);
+  return listed(names);
 }
 
 function pieceText(piece: Piece): string {
@@ -169,7 +173,7 @@ export function describe(row: LogRow, ctx: Context): Sentence {
           }),
       );
       return s(t.resignRequired, {
-        docs: new Intl.ListFormat("en", { type: "conjunction" }).format(docs),
+        docs: listed(docs),
         date: dateOf(d.deadline),
       });
     }
@@ -319,7 +323,7 @@ export function itemPiece(repo: string, kind: string, number: number): Child {
   const label = isKind(kind) ? copy.data.itemKinds[kind as Kind] : kind;
   return (
     <a href={itemUrl(repo, kind as Kind, number)}>
-      {fillText(copy.data.item, { kind: label, number, repo })}
+      {fillText(copy.status.itemName, { kind: label, number, repo })}
     </a>
   );
 }

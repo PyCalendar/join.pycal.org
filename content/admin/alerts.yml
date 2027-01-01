@@ -45,7 +45,6 @@ alerts:
     # Counts use the gate page's names for what happened.
     gate: "PyCal Gate yesterday:"
     nothingNew: nothing new.
-    overridden: Reopened by a maintainer
     agreements: "Agreements to renew: {resign} in their window, {grace} in grace. Lapsed in the last day: {lapsed}."
     ops: "Closes that failed in the last day: {failed}. Waiting to be sent: {queued}."
     honeypot: "Bot traps on the agree form yesterday: {hits}."

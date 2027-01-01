@@ -10,7 +10,7 @@ import { KEPT } from "../src/lib/privacy";
 import { OWN_PAGE } from "../src/lib/session";
 import { HOUR_MS, MINUTE_MS } from "../src/lib/time";
 import { CONFIRM_ERASE, ERASE_FRESH_MS, EXPORT_FILENAME } from "../src/routes/self-service";
-import { asOwner } from "./gate-fixtures";
+import { asOwner, bothAgree } from "./gate-fixtures";
 import {
   ADMIN_ID,
   agree,
@@ -202,15 +202,6 @@ describe("deleting your data", () => {
 });
 
 describe("/admin/people", () => {
-  /** The person agrees, then the admin, an owner, agrees to the same versions. */
-  async function bothAgree() {
-    const { ids } = await agree(PERSON_ID);
-    asOwner();
-    const cookie = await signIn(ADMIN_ID);
-    expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
-    return cookie;
-  }
-
   it("finds someone by GitHub id, and deletes their data with the admin as actor", async () => {
     const cookie = await bothAgree();
     const pid = await pidOf(PERSON_ID);
@@ -261,7 +252,7 @@ describe("/admin/people", () => {
       [`GET ${API_BASE}/users/nobody-here`]: notFound,
     });
     const page = await getText(`${PATHS.people}?who=${login}`, cookie);
-    expect(page).toContain(escaped(fillText(copy.people.account, { login, id: PERSON_ID })));
+    expect(page).toContain(escaped(fillText(copy.admin.accountNamed, { login, id: PERSON_ID })));
     // What's posted next is the ID number, so a renamed account can't be mixed up.
     expect(page).toContain(`name="who" value="${PERSON_ID}"`);
     await expectPage(

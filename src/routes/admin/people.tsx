@@ -25,7 +25,7 @@ import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
 import { addUtcYears, utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, messagePage, type ProblemProps, page } from "../../views/Layout";
-import { Actions, Field, hintId, Submit, Tick } from "../../views/Parts";
+import { Actions, Field, Hidden, hintId, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
 import { CONFIRM_ERASE, download, pageDownload } from "../self-service";
 
@@ -52,7 +52,7 @@ function lookupForm(value = "") {
   const t = copy.people;
   return (
     <form method="get" action={PATHS.people}>
-      <Field id={WHO} label={t.lookup} hint={t.lookupHint}>
+      <Field id={WHO} label={copy.admin.accountLabel} hint={t.lookupHint}>
         <input
           type="text"
           id={WHO}
@@ -136,9 +136,9 @@ people.get(PATHS.people, async (c) => {
   const links = (linked?.results ?? []) as unknown as AdminLink[];
   const name =
     account !== null
-      ? fillText(t.account, { login: account.login, id: account.id })
+      ? fillText(copy.admin.accountNamed, { login: account.login, id: account.id })
       : "githubId" in who
-        ? fillText(t.accountId, { id: who.githubId })
+        ? fillText(copy.admin.accountById, { id: who.githubId })
         : t.accountCode;
   const state = person?.state as keyof typeof t.states | null | undefined;
   return answer(
@@ -162,7 +162,7 @@ people.get(PATHS.people, async (c) => {
           <h2>{t.eraseTitle}</h2>
           <p>{t.eraseIntro}</p>
           <form method="post" action={`${PATHS.people}/erase`}>
-            <input type="hidden" name={WHO} value={whoValue(who)} />
+            <Hidden fields={{ [WHO]: whoValue(who) }} />
             <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
             <Submit danger>{t.erase}</Submit>
           </form>
@@ -180,11 +180,11 @@ function downloadForms(who: Who) {
   return (
     <Actions>
       <form method="post" action={`${PATHS.people}/page`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <Hidden fields={{ [WHO]: whoValue(who) }} />
         <Submit>{t.page}</Submit>
       </form>
       <form method="post" action={`${PATHS.people}/export`}>
-        <input type="hidden" name={WHO} value={whoValue(who)} />
+        <Hidden fields={{ [WHO]: whoValue(who) }} />
         <Submit>{t.exportData}</Submit>
       </form>
     </Actions>

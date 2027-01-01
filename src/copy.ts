@@ -41,6 +41,17 @@ export function fillParts<T = string, S extends string = string>(
   });
 }
 
+/** `items` as a sentence lists them: "a, b, and c". */
+export function inSentence<T>(items: T[]): (T | string)[] {
+  const parts = new Intl.ListFormat("en").formatToParts(items.map((_, i) => String(i)));
+  return parts.map((p) => (p.type === "element" ? (items[Number(p.value)] as T) : p.value));
+}
+
+/** The same, for items that are text. */
+export function listed(items: string[]): string {
+  return inSentence(items).join("");
+}
+
 /** A copy string with its `{name}` placeholders filled, as text. */
 export function fillText<S extends string>(template: S, slots: Fill<S, string | number>): string {
   return fillParts<string | number, S>(template, slots).join("");

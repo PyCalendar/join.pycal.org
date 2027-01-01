@@ -7,6 +7,7 @@ import {
   COC_APPEALS,
   COC_ENFORCEMENT,
   DOCS,
+  FROM_ROUTE,
   isDocId,
   itemUrl,
   KINDS,
@@ -17,15 +18,15 @@ import {
   REQUIRED_DOCS,
   repoUrl,
 } from "../config";
-import { copy, fillParts, fillText } from "../copy";
-import { hasAgreed, type Standing, standing, standingReads } from "../lib/agreement";
-import { banMacs, banState } from "../lib/bans";
+import { copy, fillParts, fillText, listed } from "../copy";
+import { hasAgreed, type Standing, standingNow } from "../lib/agreement";
+import { banState } from "../lib/bans";
 import { firstOf } from "../lib/d1";
 import { docParam, signedDocParam, versionPage } from "../lib/documents";
 import { SKIPPED } from "../lib/enforce";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { isRetired } from "../lib/plain-data";
-import { latestReopenRead, type ReopenStatus } from "../lib/reopen";
+import { latestReopenRead, type ReopenStatus, type ReopenTarget, targetOf } from "../lib/reopen";
 import { noteSession, OWN_PAGE, requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate } from "../lib/time";
@@ -90,7 +91,7 @@ pages.get("/", noteSession, (c) => {
           <>
             {githubId === undefined ? (
               <ButtonLink href={PATHS.join} primary>
-                {t.start}
+                {copy.signIn.start}
               </ButtonLink>
             ) : (
               <ButtonLink href={PATHS.status} primary>
@@ -209,11 +210,6 @@ function botNames(bots: { login: string }[]): string {
   return listed(bots.map((b) => b.login));
 }
 
-/** `items` as a sentence lists them: "a, b, and c". */
-function listed(items: string[]): string {
-  return new Intl.ListFormat("en").format(items);
-}
-
 // Asking something is one line, so it's a part of the rules rather than a page.
 pages.get(PATHS.contact, (c) => c.redirect(`${PATHS.rules}#${CONTACT}`));
 
@@ -294,10 +290,7 @@ pages.get(PATHS.projects, async (c) => {
 });
 
 /** The thanks page, about the reopen when `from` is a listed repo that reopens. */
-async function thanksPage(
-  db: D1Database,
-  from: { repo: number; kind: Kind; number: number } | null,
-) {
+async function thanksPage(db: D1Database, from: ReopenTarget | null) {
   const t = copy.thanks;
   const repo =
     from === null ? undefined : (await readProjects(db)).find((p) => p.repo_id === from.repo);
@@ -332,18 +325,8 @@ pages.get(PATHS.thanks, async (c) => c.html(await thanksPage(c.env.DB, null)));
 
 // After agreeing through a gate comment's link. Anyone can build this
 // URL, so the line about the reopen only says what happens if the item was theirs.
-pages.get(
-  `${PATHS.thanks}${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/:number{[1-9][0-9]{0,9}}`,
-  async (c) => {
-    const { repo, kind, number } = c.req.param();
-    return c.html(
-      await thanksPage(c.env.DB, {
-        repo: Number(repo),
-        kind: kind as Kind,
-        number: Number(number),
-      }),
-    );
-  },
+pages.get(`${PATHS.thanks}${FROM_ROUTE}`, async (c) =>
+  c.html(await thanksPage(c.env.DB, targetOf(c.req.param()))),
 );
 
 /** Where a person stands, in a heading and a sentence, and whether agreeing changes it. */
@@ -369,15 +352,9 @@ function reopenOf(op: ReopenStatus | undefined): Reopen | null {
 }
 
 pages.get(PATHS.status, requireSession, async (c) => {
-  const db = c.env.DB;
-  const now = new Date().toISOString();
-  const macs = await banMacs(c.env, c.var.githubId);
-  const results = await db.batch([
-    ...standingReads(db, c.var.githubId, now, false, macs),
-    latestReopenRead(db, c.var.githubId),
-  ]);
-  const s = standing(results);
-  const reopen = reopenOf(firstOf<ReopenStatus>(results.at(-1)));
+  const found = await standingNow(c, false, [latestReopenRead(c.env.DB, c.var.githubId)]);
+  const { now, standing: s } = found;
+  const reopen = reopenOf(firstOf<ReopenStatus>(found.also[0]));
   const t = copy.status;
   const ban = relevantBan(s.bans, now);
   const { head, text, agree } = standsAt(s, now);

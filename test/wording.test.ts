@@ -1,31 +1,13 @@
 /// <reference types="vite/client" />
 import { env } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { copy } from "../src/copy";
+import { MEMBER_WORDING } from "../scripts/content-rules.mjs";
 import { SOURCES } from "./helpers";
 import { renderedPages } from "./rendered";
-
-// Plan 3.14: public copy is about agreeing to the rules, never about members or a team.
-const MEMBER_WORDING =
-  /\bmembers?\b|\bmembership\b|\bjoin(ing)? the team\b|\bmember of the team\b/i;
-
-function strings(value: unknown): string[] {
-  if (typeof value === "string") return [value];
-  if (value && typeof value === "object") return Object.values(value).flatMap(strings);
-  return [];
-}
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("wording", () => {
-  it("never calls people members in copy.ts", () => {
-    for (const text of strings(copy)) expect(text).not.toMatch(MEMBER_WORDING);
-  });
-
-  it("keeps every number out of the copy, so numbers only come in through placeholders", () => {
-    for (const text of strings(copy)) expect(text).not.toMatch(/[0-9]/);
-  });
-
   it("never calls people members, or leaves a placeholder unfilled, on a rendered page", async () => {
     for (const { body } of await renderedPages()) {
       expect(body).not.toMatch(MEMBER_WORDING);

@@ -11,8 +11,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SITE_REPO } from "../src/config.ts";
 
-const REPO = "PyCalendar/pycal.org";
 const DIR = fileURLToPath(new URL("../public/assets/pycal", import.meta.url));
 const SOURCE = join(DIR, "SOURCE.json");
 /** What's copied: its path on pycal.org, and in the copy's folder. */
@@ -31,7 +31,7 @@ const folder = (commit) => join(DIR, commit.slice(0, 7));
 async function fetchAll(ref) {
   const entries = await Promise.all(
     Object.entries(FILES).map(async ([from, to]) => {
-      const res = await fetch(`https://raw.githubusercontent.com/${REPO}/${ref}/${from}`);
+      const res = await fetch(`https://raw.githubusercontent.com/${SITE_REPO}/${ref}/${from}`);
       if (!res.ok) throw new Error(`${from} at ${ref}: HTTP ${res.status}`);
       return [to, Buffer.from(await res.arrayBuffer())];
     }),

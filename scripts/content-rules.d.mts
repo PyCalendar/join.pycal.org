@@ -30,3 +30,5 @@ export function checkContent(
 ): Problem[];
 export function contractOf(copy: Copy): Record<string, string[]>;
 export function formatProblem(problem: Problem, annotate?: boolean): string;
+
+export declare const MEMBER_WORDING: RegExp;

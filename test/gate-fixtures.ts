@@ -10,6 +10,8 @@ import {
   ADMIN_ID,
   activeOwner,
   addGateRepo,
+  agree,
+  agreeForm,
   appToken,
   calledRequests,
   calledUrls,
@@ -24,6 +26,7 @@ import {
   NOW,
   ORIGIN,
   ownerAnswers,
+  PERSON_ID,
   post,
   type Route,
   signIn,
@@ -261,6 +264,15 @@ export function expectWithinBudget(d1: D1Counts, github: FetchSpy) {
 /** GitHub saying ADMIN_ID owns the org, plus `routes`. */
 export const asOwner = (routes: Record<string, Route> = {}) =>
   mockFetch({ ...ownerAnswers(activeOwner), ...routes });
+
+/** PERSON_ID agrees, then the admin, an owner, to the same versions. Gives the admin's cookie. */
+export async function bothAgree() {
+  const { ids } = await agree(PERSON_ID);
+  asOwner();
+  const cookie = await signIn(ADMIN_ID);
+  expect((await post(PATHS.join, agreeForm(ids), cookie)).status).toBe(303);
+  return cookie;
+}
 
 /** /admin/gate as an owner sees it. */
 export async function adminPageText() {
