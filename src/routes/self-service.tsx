@@ -206,8 +206,14 @@ function erasePage(c: Context<SignedIn>, unconfirmed = false) {
   return page(
     t.title,
     <>
+      <h2>{t.beforeTitle}</h2>
+      <p>{fillParts(t.final, { download: <a href={PATHS.data}>{t.downloadLink}</a> })}</p>
+      <p>{fillParts(t.instead, { withdraw: <a href={PATHS.withdraw}>{t.withdrawLink}</a> })}</p>
+      <h2>{t.goesTitle}</h2>
       <p>{t.goes}</p>
-      <p>{fillParts(t.stays, { days: KEPT.backupDays })}</p>
+      <h2>{t.staysTitle}</h2>
+      <p>{t.stays}</p>
+      <p>{fillParts(t.backups, { days: KEPT.backupDays })}</p>
       <p>{t.banNote}</p>
       <form method="post" action={PATHS.erase} novalidate>
         <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />

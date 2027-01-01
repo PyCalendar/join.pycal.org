@@ -4,21 +4,28 @@
 # Admin-only: data requests that come by email.
 people:
   title: People
-  intro: When someone emails us about the data join.pycal.org keeps about them, and can't sign in to get or delete it themselves, do it for them here.
-  stepsTitle: Before you do anything
+  intro: For people who email us about their data and can't sign in to download or delete it themselves.
+  stepsTitle: Answer a request
   # What to do with a request, in order.
   steps:
-    self: Ask them to sign in and use {page}. They can download and delete everything there, and signing in proves the account is theirs.
-    check: If they can't sign in, make sure the request really comes from the account's owner.
-    act: Find them below, then download or delete their data. The log records that you did.
-  lookupHint: If you restored a backup and have to delete someone again, you can use their code from the log instead.
+    self: Ask them to sign in and open {page}. They can see, download, and delete everything there, and signing in proves the account is theirs.
+    check: If they can't sign in, make sure the account is theirs before you go on. A copy of someone's data must only go to them.
+    act: Find them below. You can download their data to send them, or delete it. The log records what you did.
+  final: Deleting can't be undone, by them or by us. They can agree to the rules again later, but their old record doesn't come back.
+  lookupHint: The ID number stays the same when someone changes their username.
+  # Folded: after restoring a backup of the database.
+  backupTitle: Are you restoring a backup?
+  backupIntro: A backup is the whole database as it was up to {days} days ago. Restoring one brings back people who have deleted their data since then, so you have to delete them again.
+  backupSteps:
+    before: Before you restore, go through the {table} table and copy the code in {column} from every {action} entry made after the backup's time. Restoring removes those entries.
+    after: After you restore, paste each code into the box above and delete that person's data.
   lookupTitle: Find the person
   again: Find someone else
   # Who was found.
   accountCode: The person with this code in the log
   find: Find
   invalid: GitHub has no account with that username or ID number.
-  none: join.pycal.org keeps nothing about this account.
+  none: We have no agreement stored for this account. They never agreed, or their data is already deleted. Suspensions and bans aren't shown here.
   found: join.pycal.org keeps data about this person. {state}
   noState: They haven't agreed to the rules.
   # Where their agreement stands.
@@ -31,18 +38,18 @@ people:
   exportData: Download as a data file
   downloadTitle: Get a copy of their data
   downloadIntro: Attach both files to your reply. The page is for reading, and the data file is for other programs.
-  confirmLabel: I've checked this request and understand that this can't be undone.
+  confirmLabel: I'm sure this request comes from the account's owner, and I understand that deleting can't be undone.
   eraseTitle: Delete their data
-  eraseIntro: This removes their agreement, what they signed, and their sign-ins. The log keeps what happened under a code nobody can link to them any more. A suspension or ban stays.
+  eraseIntro: This deletes the link to their GitHub account, what they agreed to, and their sign-ins. The log stays, under a code that no longer leads to them. If they used the admin pages, we keep that link for {years} years after the last thing they did there. A suspension or ban stays too.
   erase: Delete their data
-  erased: Their data is deleted.
+  erased: Their data is deleted. Tell them in your reply that nobody can bring it back, that our database's backups still have it for {days} days, and that they can agree to the rules again at any time.
   page: Download as a page
-  kept: join.pycal.org keeps only the link to codes this person used as an admin, until {date}.
+  kept: We keep the link between this person and the code they used as an admin before their data was deleted, until {date}.
   erasedKept: Their data is deleted. They had used the admin pages, so the link between their GitHub account's ID number and their old code is kept until {date}. Tell them so in your reply, and that they can object.
   claimLabel: Your old code
-  claimTitle: Did you delete your own data?
-  claimIntro: Before you deleted your data, the log recorded your admin work under a code. If it was deleted without keeping the link, you can say here that the code was yours.
-  claimHint: The long code from the log.
-  claim: This code was mine
-  claimed: join.pycal.org links that code to your GitHub account again, until {date}.
-  claimRefused: That code can't be claimed. It still belongs to someone, is already linked, has no admin entries, or was deleted too recently.
+  claimTitle: Is some of your admin work under an old code?
+  claimIntro: The log names admins by a code, not by username. When an admin deletes their data, we keep the link to their code for {years} years, so it stays clear who did what. Deletions before {date} didn't keep it. If yours was one of them, paste your old code to link it to your account again. This doesn't bring back any deleted data.
+  claimHint: The long row of letters and numbers the log shows for your admin work.
+  claim: Link this code to me
+  claimed: That code is linked to your GitHub account until {date}.
+  claimRefused: We can't link that code. Check that you pasted all of it. It also doesn't work if someone is using it, it's already linked, it has no admin work from the last {years} years, or its data was deleted on or after {date}.

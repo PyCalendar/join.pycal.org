@@ -3,12 +3,21 @@
 
 erase:
   title: Delete my data
-  goes: We delete your GitHub account's ID number, what you agreed to, and your sign-ins. If you agree to the rules again later, you start from scratch.
-  stays: Our log stays, but it only has a random code, and nothing links that code to you any more. If PyCal Gate is still closing something you opened, we keep that for a short time. Backups are gone after {days} days.
+  # Before they decide.
+  beforeTitle: Before you delete
+  final: Nobody can get your data back afterwards, not even us. If you want a copy, {download} first.
+  downloadLink: download your data
+  instead: If you only want to stop agreeing to the rules, you can {withdraw} instead. That keeps your record.
+  withdrawLink: withdraw your agreement
+  goesTitle: What we delete
+  goes: Your GitHub account's ID number, what you agreed to, and your sign-ins. After that, we treat you like someone who has never agreed. You can agree to the rules again at any time, and you'd start with a new record.
+  staysTitle: What stays
+  stays: Our log stays, but it only has a random code, and nothing links that code to you any more. If PyCal Gate is still closing something you opened, we keep that for a short time.
+  backups: The backups of our whole database still have your data for {days} days, and then it's gone from there too. We don't use them to bring one person's data back.
   banNote: If this account is suspended or banned under our Code of Conduct, deleting your data doesn't end that. Until it's over and can't be appealed any more, we keep a scrambled copy of your GitHub account's ID number, so we can recognize the account.
-  confirmLabel: I understand that this can't be undone.
+  confirmLabel: I understand that my data can't be recovered.
   confirm: Delete my data
-  unconfirmed: Tick the box to confirm that you understand this can't be undone.
+  unconfirmed: Tick the box to confirm that you understand your data can't be recovered.
   doneTitle: Your data is deleted
-  done: You're signed out too. You can agree to the rules again at any time.
+  done: You're signed out too, and we can't bring your data back. You can agree to the rules again at any time.
   doneKept: You used the admin pages, so we keep the link between your GitHub account's ID number and your old code for {years} years after the last thing you did there. If you disagree, write to {email}. You can also complain to a data protection authority, as our privacy policy explains.
