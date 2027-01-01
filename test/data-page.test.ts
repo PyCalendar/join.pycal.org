@@ -57,6 +57,10 @@ describe("/status/data", () => {
     expect(body).toContain(`action="${PATHS.exportData}"`);
     expect(body).toContain(`href="${PATHS.erase}"`);
     expect(body).not.toMatch(/user_key|sid_hash/);
+    // The admin parts are only on an admin's own page.
+    for (const text of [copy.data.keptTitle, copy.data.adminTitle, copy.data.adminIntro]) {
+      expect(body).not.toContain(escaped(text));
+    }
     expect(await auditRows()).toHaveLength(before);
   });
 
