@@ -62,7 +62,6 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
   const now = new Date().toISOString();
   const ban = relevantBan(data.bans, now);
   const { head, text } = standingText(data.agreement);
-  const since = data.agreement?.derived === "active" && data.agreement.state === "active";
   const sections: Section[] = [
     {
       id: "account",
@@ -82,9 +81,6 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
       body: (
         <p>
           <strong>{head}.</strong> {text}
-          {since && (
-            <> {fillParts(t.since, { date: utcDateTime(String(data.agreement?.state_since)) })}</>
-          )}
         </p>
       ),
     },

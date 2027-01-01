@@ -3,6 +3,8 @@
 
 # After agreeing (plan 3.26, 3.4).
 thanks:
-  title: Thank you
-  text: You can contribute to every PCE project now. Each has its own contributing guide, so read it before you start.
-  reopen: If you opened {item} and PyCal Gate closed it, it will reopen it within the hour. Your agreement shows when it has.
+  title: Thank you for agreeing
+  text: You can now open issues, pull requests, and discussions in every PyCalendar project. Each project has its own contributing guide, so read it before you start.
+  # After asking for something PyCal Gate closed to be reopened.
+  reopenTitle: We got your request
+  reopen: If you opened {item} and PyCal Gate closed it, we'll reopen it within the hour. Your agreement page shows when it's done.

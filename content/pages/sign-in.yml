@@ -3,6 +3,6 @@
 
 signIn:
   title: Signing in didn't work
-  expired: This sign-in link has expired. Please start again.
-  failed: GitHub didn't let us sign you in. Please try again.
+  expired: The link expired before you finished signing in. Sign in again.
+  failed: GitHub didn't let us sign you in. Try again.
   retry: Sign in again

@@ -28,7 +28,7 @@ import { isRetired } from "../lib/plain-data";
 import { latestReopenRead, type ReopenStatus } from "../lib/reopen";
 import { noteSession, requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
-import { utcDate, utcDateTime } from "../lib/time";
+import { utcDate } from "../lib/time";
 import { viewerFor, viewerOf } from "../lib/viewer";
 import { BanDetails, banStanding, relevantBan } from "../views/BanDetails";
 import { docLink, emailLink, page, versionLine } from "../views/Layout";
@@ -88,9 +88,15 @@ pages.get("/", noteSession, (c) => {
         lead: t.lead,
         actions: (
           <>
-            <ButtonLink href={PATHS.join} primary>
-              {t.start}
-            </ButtonLink>
+            {githubId === undefined ? (
+              <ButtonLink href={PATHS.join} primary>
+                {t.start}
+              </ButtonLink>
+            ) : (
+              <ButtonLink href={PATHS.status} primary>
+                {copy.status.title}
+              </ButtonLink>
+            )}
             <ButtonLink href={PATHS.rules}>{t.rules}</ButtonLink>
           </>
         ),
@@ -200,7 +206,12 @@ pages.get(PATHS.rules, async (c) => {
 
 /** `bots` by name, in one sentence. */
 function botNames(bots: { login: string }[]): string {
-  return new Intl.ListFormat("en").format(bots.map((b) => b.login));
+  return listed(bots.map((b) => b.login));
+}
+
+/** `items` as a sentence lists them: "a, b, and c". */
+function listed(items: string[]): string {
+  return new Intl.ListFormat("en").format(items);
 }
 
 // Asking something is one line, so it's a part of the rules rather than a page.
@@ -214,47 +225,65 @@ async function readProjects(db: D1Database): Promise<ListedProject[]> {
   return (await listedProjects(db).all<ListedProject>()).results;
 }
 
-/** What a repo does with new items: one sentence when it's the same for every kind. */
-function modesOf(p: ListedProject): { gated: boolean; text: string } {
+/** The kinds a repo takes only from people who have agreed. */
+function gatedKinds(p: ListedProject): Kind[] {
   const modes = JSON.parse(p.modes ?? "{}") as Partial<Record<Kind, Mode>>;
-  const texts = KINDS.map((kind) => copy.modes[modes[kind] ?? "off"]);
-  const same = texts.every((text) => text === texts[0]);
-  return {
-    gated: KINDS.some((kind) => modes[kind] === "enforce"),
-    text: same
-      ? `${texts[0]}`
-      : KINDS.map((kind, i) =>
-          fillText(copy.projectsPage.kindMode, { kind: copy.kinds[kind], mode: texts[i] ?? "" }),
-        ).join(" "),
-  };
+  return KINDS.filter((kind) => modes[kind] === "enforce");
+}
+
+/** One repo on /projects, with a sentence only when it does something its list doesn't say. */
+function ProjectTile({ project: p }: { project: ListedProject }) {
+  const t = copy.projectsPage;
+  const gated = gatedKinds(p);
+  const names = (kinds: Kind[]) => listed(kinds.map((kind) => copy.gateComment.kinds[kind]));
+  const partly = gated.length > 0 && gated.length < KINDS.length;
+  const lines = [
+    partly &&
+      fillText(t.partly, {
+        gated: names(gated),
+        open: names(KINDS.filter((kind) => !gated.includes(kind))),
+      }),
+    gated.length > 0 && p.reopen_on_join === 1 && t.reopens,
+    p.outside === 1 && t.outside,
+  ].filter((line) => line !== false);
+  return (
+    <Tile href={repoUrl(p.full_name)} name={p.full_name.slice(p.full_name.indexOf("/") + 1)}>
+      {lines.join(" ")}
+    </Tile>
+  );
 }
 
 pages.get(PATHS.projects, async (c) => {
   const t = copy.projectsPage;
   const projects = await readProjects(c.env.DB);
+  const lists = [
+    {
+      id: "agree-first",
+      title: t.gatedTitle,
+      text: t.gatedText,
+      repos: projects.filter((p) => gatedKinds(p).length > 0),
+    },
+    {
+      id: "open",
+      title: t.openTitle,
+      text: t.openText,
+      repos: projects.filter((p) => gatedKinds(p).length === 0),
+    },
+  ].filter(({ repos }) => repos.length > 0);
   return c.html(
     page(
       t.title,
-      <Band>
-        <Grid>
-          {projects.map((p) => {
-            const { gated, text } = modesOf(p);
-            return (
-              <Tile
-                href={repoUrl(p.full_name)}
-                name={p.full_name.slice(p.full_name.indexOf("/") + 1)}
-                badge={
-                  <Badge tone={gated ? "planned" : "stable"}>{gated ? t.gated : t.open}</Badge>
-                }
-              >
-                {text}
-                {p.reopen_on_join === 1 && ` ${t.reopens}`}
-                {p.outside === 1 && ` ${t.outside}`}
-              </Tile>
-            );
-          })}
-        </Grid>
-      </Band>,
+      lists.map(({ id, title, text, repos }, i) => (
+        <Band alt={i % 2 === 1}>
+          <Heading id={id}>{title}</Heading>
+          <p class="section-desc">{text}</p>
+          <Grid>
+            {repos.map((p) => (
+              <ProjectTile project={p} />
+            ))}
+          </Grid>
+        </Band>
+      )),
       {
         at: "projects",
         bands: true,
@@ -285,7 +314,7 @@ async function thanksPage(
   const status = { href: PATHS.status, text: copy.status.title };
   // Someone waiting for a reopen looks at their agreement next, which says how it went.
   const [first, second] = reopen ? [status, packages] : [packages, status];
-  return page(t.title, null, {
+  return page(reopen ? t.reopenTitle : t.title, null, {
     lead: reopen ? fillParts(t.reopen, { item: reopen }) : t.text,
     actions: (
       <>
@@ -352,11 +381,13 @@ pages.get(PATHS.status, requireSession, async (c) => {
   const t = copy.status;
   const ban = relevantBan(s.bans, now);
   const { head, text, agree } = standsAt(s, now);
+  const details = ban !== undefined || reopen !== null;
+  const signed = s.signed.length > 0;
   return c.html(
     page(
       t.title,
       <>
-        {(ban !== undefined || reopen !== null) && (
+        {details && (
           <Band>
             <div class="prose">
               {ban !== undefined && <BanDetails ban={ban} now={now} headed />}
@@ -371,8 +402,8 @@ pages.get(PATHS.status, requireSession, async (c) => {
             </div>
           </Band>
         )}
-        {s.signed.length > 0 && (
-          <Band>
+        {signed && (
+          <Band alt={details}>
             <Heading id="signed">{t.signedTitle}</Heading>
             <Grid two>
               {s.signed.map((v) => (
@@ -382,13 +413,13 @@ pages.get(PATHS.status, requireSession, async (c) => {
                   name={copy.docNames[v.doc_id]}
                   badge={<Badge>{fillParts(t.versionBadge, { version: v.version })}</Badge>}
                 >
-                  {fillParts(t.signedOn, { date: utcDateTime(v.signed_at) })}
+                  {fillParts(t.signedOn, { date: utcDate(v.signed_at) })}
                 </Tile>
               ))}
             </Grid>
           </Band>
         )}
-        <Band alt>
+        <Band alt={details !== signed}>
           <div class="prose">
             <Heading id="data">{t.dataTitle}</Heading>
             <p>{fillParts(t.data, { data: <a href={PATHS.data}>{t.seeData}</a> })}</p>

@@ -25,8 +25,9 @@ import {
 } from "../lib/reopen";
 import { prefixIds } from "../lib/sanitize";
 import { requireSession, type SignedIn, sessionGuard, toLogin, toSignIn } from "../lib/session";
+import { utcDate } from "../lib/time";
 import { type Viewer, viewerOf } from "../lib/viewer";
-import { emailLink, messagePage, type ProblemProps, page, versionLine } from "../views/Layout";
+import { emailLink, messagePage, type ProblemProps, page } from "../views/Layout";
 import { Actions, Band, ButtonLink, DocText, Heading, Submit, Tick } from "../views/Parts";
 
 // A field people never see and form-filling bots fill in (plan 3.12).
@@ -41,14 +42,14 @@ export function agreeField(doc: DocId): string {
 }
 
 /** What /join says when it comes back with a problem, and with which status. */
-function problemOf(problem: AgreeProblem): { status: 400 | 409; props: ProblemProps } {
-  if (problem.kind === "changed") return { status: 409, props: { message: copy.join.changed } };
+function problemOf(problem: AgreeProblem): { status: 400 | 409; props: ProblemProps[] } {
+  if (problem.kind === "changed") return { status: 409, props: [{ message: copy.join.changed }] };
   return {
     status: 400,
-    props: {
-      message: fillText(copy.join.unticked, { doc: copy.docNames[problem.doc] }),
-      field: agreeField(problem.doc),
-    },
+    props: problem.docs.map((doc) => ({
+      message: fillText(copy.join.unticked, { doc: copy.docNames[doc] }),
+      field: agreeField(doc),
+    })),
   };
 }
 
@@ -69,14 +70,14 @@ async function DocBand({
   v,
   signed,
   ticked,
-  problem,
+  problems,
   alt,
   children,
 }: {
   v: CurrentVersion;
   signed: boolean;
   ticked: ReadonlySet<string>;
-  problem: ProblemProps | undefined;
+  problems: ProblemProps[];
   alt: boolean;
   children?: Child;
 }) {
@@ -86,12 +87,16 @@ async function DocBand({
     <Band alt={alt}>
       <Heading id={readId(v.doc_id)}>{name}</Heading>
       {signed ? (
-        <p class="section-desc">
-          {fillParts(copy.join.alreadyAgreed, { doc: name, version: v.version })}
-        </p>
+        <p class="section-desc">{fillParts(copy.join.alreadyAgreed, { version: v.version })}</p>
       ) : (
         <>
-          <p class="section-desc">{versionLine(v)}</p>
+          <p class="section-desc">
+            {fillParts(copy.join.meta, {
+              version: v.version,
+              date: utcDate(v.published_at),
+              minutes: Math.ceil((v.min_read_seconds ?? 0) / 60),
+            })}
+          </p>
           <div class="prose">
             <DocText html={nested(await prefixIds(v.html ?? "", `${v.doc_id}-`))} />
           </div>
@@ -101,7 +106,7 @@ async function DocBand({
               label={fillParts(copy.join.agreeDoc, { doc: name })}
               required
               checked={ticked.has(v.doc_id)}
-              error={problem?.field === field ? problem.message : undefined}
+              error={problems.find((p) => p.field === field)?.message}
             />
           </div>
         </>
@@ -133,11 +138,11 @@ async function joinPage(
   versions: CurrentVersion[],
   toSign: CurrentVersion[],
   ticked: ReadonlySet<string> = new Set(),
-  problem?: ProblemProps,
+  problems: ProblemProps[] = [],
   from: From | null = null,
   viewer?: Viewer,
 ) {
-  const links = versions.map((v) => <a href={`#${readId(v.doc_id)}`}>{copy.docNames[v.doc_id]}</a>);
+  const links = toSign.map((v) => <a href={`#${readId(v.doc_id)}`}>{copy.docNames[v.doc_id]}</a>);
   return page(
     copy.join.title,
     <form method="post" action={PATHS.join} novalidate>
@@ -160,7 +165,7 @@ async function joinPage(
           v={v}
           signed={!toSign.some((u) => u.id === v.id)}
           ticked={ticked}
-          problem={problem}
+          problems={problems}
           alt={i % 2 === 1}
         >
           {i === versions.length - 1 && (
@@ -174,8 +179,11 @@ async function joinPage(
     {
       ...(viewer && { viewer }),
       bands: true,
-      lead: fillParts(copy.join.intro, { documents: inSentence(links) }),
-      problem,
+      lead:
+        links.length === 1
+          ? fillParts(copy.join.introOne, { document: links[0] })
+          : fillParts(copy.join.intro, { documents: inSentence(links) }),
+      problem: problems.length > 0 ? problems : undefined,
     },
   );
 }
@@ -221,8 +229,10 @@ async function respond(
         );
       }
       const { status, props } = problemOf(outcome.problem);
+      // A tick was for the text they read, so a version that changed needs a new one.
+      const kept = outcome.problem.kind === "changed" ? new Set<string>() : ticked;
       return c.html(
-        await joinPage(outcome.versions, outcome.toSign, ticked, props, from, viewer),
+        await joinPage(outcome.versions, outcome.toSign, kept, props, from, viewer),
         status,
       );
     }
@@ -242,9 +252,9 @@ const FROM_ROUTE = `${PATHS.from}/:repo{[0-9]{1,12}}/:kind{issue|pr|discussion}/
 /** What a gate comment's link opens for someone who isn't signed in: why, and what to do (plan 3.33). */
 function landingPage(from: From) {
   const t = copy.join;
-  return page(t.fromTitle, null, {
+  return page(fillText(t.fromTitle, { item: copy.gateComment.items[from.kind] }), null, {
     eyebrow: t.fromEyebrow,
-    lead: fillText(t.fromIntro, { item: copy.gateComment.items[from.kind] }),
+    lead: t.fromIntro,
     actions: (
       <>
         <ButtonLink href={toLogin(fromPath(from.repo, from.kind, from.number))} primary>

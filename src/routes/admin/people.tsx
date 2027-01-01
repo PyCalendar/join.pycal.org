@@ -131,7 +131,7 @@ people.get(PATHS.people, async (c) => {
       <form method="post" action={`${PATHS.people}/erase`} class="agree">
         <input type="hidden" name={WHO} value={whoValue(who)} />
         <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
-        <Submit>{t.erase}</Submit>
+        <Submit danger>{t.erase}</Submit>
       </form>
     </>,
   );

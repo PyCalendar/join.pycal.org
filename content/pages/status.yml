@@ -6,19 +6,19 @@ status:
   # Where someone stands: the page's heading, and first on the data page.
   heads:
     agreed: You've agreed to the rules
-    renew: Agree again by {date}
+    renew: Agree to the new rules
     none: You haven't agreed yet
     lapsed: Agree to the rules again
     left: You withdrew your agreement
     suspended: Suspended until {date}
     banned: This account is banned
   # The sentence below each heading.
-  agreed: You can open issues, pull requests and discussions in every PCE project.
-  resign: The rules have changed. Agree to the new versions by {date} to keep contributing.
-  grace: The rules have changed, and the date to agree has passed. You can still contribute until {date}.
-  notAgreed: Agree to the rules to open issues, pull requests and discussions in PCE projects.
-  lapsed: The rules changed, and you haven't agreed to the new versions. Agree to them to contribute again.
-  left: That was on {date}. Agree to the rules again to contribute.
+  agreed: You can open issues, pull requests, and discussions in every PyCalendar project.
+  resign: Our rules have changed. Agree to the new versions by {date} to keep contributing.
+  grace: Our rules have changed, and the first deadline has passed. You can still contribute until {date}, so agree to the new versions before then.
+  notAgreed: Agree to the rules before you open an issue, pull request, or discussion in a PyCalendar project.
+  lapsed: Our rules changed, and you haven't agreed to the new versions. Agree to them to contribute again.
+  left: That was on {date}. To contribute again, agree to the rules again.
   agreeLink: Agree to the rules
   # Goes to the list of packages on pycal.org, with their issues and contributing guides.
   choose: Choose a project
@@ -31,32 +31,32 @@ status:
   leaving: If you no longer want to contribute, you can {withdraw}.
   withdraw: withdraw your agreement
   exportData: Download my data
-  exportWait: You downloaded your data a moment ago. Please try again in an hour.
+  exportWait: You downloaded your data a moment ago. Try again in an hour.
   erase: Delete my data
   # A reopen the person asked for (plan 3.32, 2.5).
-  reopenTitle: Your reopened item
+  reopenTitle: What you asked us to reopen
   itemName: "{kind} {number} in {repo}"
-  reopenQueued: PyCal Gate will reopen {item} within the hour.
-  reopened: PyCal Gate reopened {item}.
+  reopenQueued: We'll reopen {item} within the hour.
+  reopened: We reopened {item}.
   reopenSkipped:
-    cannot-reopen: We couldn't reopen {item}. This usually means its branch no longer exists. You're welcome to open a new one.
+    cannot-reopen: We couldn't reopen {item}, usually because its branch no longer exists. Open a new one instead.
     gone: "{item} isn't on GitHub any more."
     not-closed: "{item} is already open."
     not-author: We didn't reopen {item}, because you didn't open it.
-    not-gate-closed: We didn't reopen {item}, because PyCal Gate didn't close it. A maintainer can reopen it.
-    reopen-off: "{repo} no longer reopens items. You're welcome to open a new one."
-    not-agreed: We didn't reopen {item}, because you no longer agree to the rules.
-  reopenFailed: We couldn't reopen {item}. You're welcome to open a new one, or write to {email}.
+    not-gate-closed: We didn't reopen {item}, because PyCal Gate didn't close it. Ask a maintainer to reopen it.
+    reopen-off: "{repo} no longer reopens what PyCal Gate closed. Open a new one instead."
+    not-agreed: We didn't reopen {item}, because you haven't agreed to the current rules.
+  reopenFailed: We couldn't reopen {item}. Open a new one instead, or write to {email}.
   # A suspension or ban under the Code of Conduct (plan 3.31, 2.4). Steve rewrites these later.
-  suspended: "This is a decision under the Code of Conduct. Until then this account can't agree to the rules, and repositories that close new items close new ones from it."
-  banned: This is a decision under the Code of Conduct. The account can't agree to the rules, and repositories that close new items close new ones from it.
-  proposed: An admin has proposed a suspension or ban of this account under the Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then nothing changes.
+  suspended: This is a decision under our Code of Conduct. Until then, this account can't agree to the rules, and PyCal Gate closes what it opens in repositories that ask people to agree first.
+  banned: This is a decision under our Code of Conduct. This account can't agree to the rules, and PyCal Gate closes what it opens in repositories that ask people to agree first.
+  proposed: An admin has proposed suspending or banning this account under our Code of Conduct. It takes effect only if a second admin confirms it by {date}. Until then, nothing changes.
   banTitles:
     proposed: A proposed suspension or ban
-    active: The decision
-    ended: A suspension or ban that's over
-  banRule: "The rule: {rule}. The conduct was on {date}. Reference: {case}."
-  banAppeal: You can appeal until {date} by writing to {email}. Admins who weren't part of the decision review it.
-  banAppealReceived: Your appeal was received on {date} and is waiting for a decision.
-  banAppealDecided: "Your appeal was decided: {outcome}."
-  banEvidence: join.pycal.org doesn't keep what happened. The moderators tell you about that in private.
+    active: About this decision
+    ended: A suspension or ban that has ended
+  banRule: It's under the rule on {rule}, for what happened on {date}. The reference is {case}.
+  banAppeal: "You can appeal until {date}: write to {email}. Admins who weren't part of the decision review it."
+  banAppealReceived: We received your appeal on {date} and haven't decided yet.
+  banAppealDecided: "We decided your appeal: {outcome}."
+  banEvidence: This site doesn't keep the details of what happened. A moderator tells you about them in private.

@@ -3,7 +3,7 @@ import { agreementPath, CONTACT_EMAIL, type DocId, PATHS } from "../config";
 import { copy, fillParts } from "../copy";
 import type { AlertsTrouble } from "../lib/matrix";
 import type { SecurityTrouble } from "../lib/security";
-import { utcDateTime, utcDay } from "../lib/time";
+import { utcDate, utcDateTime } from "../lib/time";
 import { Band, ButtonLink, Notice } from "./Parts";
 import { type ShellOptions, shell } from "./Shell";
 
@@ -25,7 +25,7 @@ export interface PageOptions extends Pick<ShellOptions, "viewer" | "at"> {
   /** The buttons for what to do here, below the lead. */
   actions?: Child;
   /** What went wrong, at the top of the page. */
-  problem?: ProblemProps | undefined;
+  problem?: ProblemProps | ProblemProps[] | undefined;
   /** Whether `body` is a page's own bands, rather than text to put in one. */
   bands?: boolean;
 }
@@ -56,7 +56,7 @@ export function page(title: string, body: Child | null, options: PageOptions = {
       <>
         {problem && (
           <div class="container">
-            <Problem {...problem} />
+            <Problem problems={[problem].flat()} />
           </div>
         )}
         {bands ? (
@@ -125,9 +125,9 @@ export function messagePage(title: string, message: Child, options?: PageOptions
 /** The link to agree, for pages that tell someone they haven't. */
 export const agreeLink = <a href={PATHS.join}>{copy.status.agreeLink}</a>;
 
-/** "Version 2, published 2026-12-09" for a published document version. */
+/** "Version 2, published 9 December 2026" for a published document version. */
 export function versionLine(v: { version: number; published_at: string }): Child[] {
-  return fillParts(copy.version, { version: v.version, date: utcDay(v.published_at) });
+  return fillParts(copy.version, { version: v.version, date: utcDate(v.published_at) });
 }
 
 /** How an admin section's pages look: for an owner, `at` that section. */
@@ -180,11 +180,22 @@ export interface ProblemProps {
 }
 
 /** The alert at the top of a page that couldn't do what was asked. It takes focus. */
-function Problem({ message, field }: ProblemProps) {
+function Problem({ problems }: { problems: ProblemProps[] }) {
+  const lines = problems.map(({ message, field }) =>
+    field ? <a href={`#${field}`}>{message}</a> : message,
+  );
   return (
     <div class="problem" role="alert" tabindex={-1} autofocus>
       <h2>{copy.problem}</h2>
-      <p>{field ? <a href={`#${field}`}>{message}</a> : message}</p>
+      {lines.length === 1 ? (
+        <p>{lines}</p>
+      ) : (
+        <ul>
+          {lines.map((line) => (
+            <li>{line}</li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

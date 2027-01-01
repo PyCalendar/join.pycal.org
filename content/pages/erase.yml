@@ -3,12 +3,12 @@
 
 erase:
   title: Delete my data
-  goes: This deletes your GitHub account's ID number, what you agreed to, and your sign-ins. You can agree to the rules again later, as a new person.
-  stays: The log of what happened stays, under a random code that nothing links to you any more. Closes PyCal Gate still has to send are kept for their own short time, and backups for up to {days} days.
-  banNote: If this account is suspended or banned under the Code of Conduct, deleting your data doesn't end that. We keep a keyed fingerprint of your GitHub account's ID number until it ends.
+  goes: We delete your GitHub account's ID number, what you agreed to, and your sign-ins. If you agree to the rules again later, you start from scratch.
+  stays: Our log stays, but it only has a random code, and nothing links that code to you any more. If PyCal Gate is still closing something you opened, we keep that for a short time. Backups are gone after {days} days.
+  banNote: If this account is suspended or banned under our Code of Conduct, deleting your data doesn't end that. Until it's over and can't be appealed any more, we keep a scrambled copy of your GitHub account's ID number, so we can recognize the account.
   confirmLabel: I understand that this can't be undone.
   confirm: Delete my data
-  unconfirmed: Tick the box to confirm.
+  unconfirmed: Tick the box to confirm that you understand this can't be undone.
   doneTitle: Your data is deleted
-  done: We also signed you out. You can agree to the rules again at any time.
-  doneKept: You had used the admin pages, so we kept the link between your GitHub account's ID number and your old code, for {years} years after the last thing you did there. If you disagree, write to {email}. You can also complain to a data protection authority, as our privacy policy explains.
+  done: You're signed out too. You can agree to the rules again at any time.
+  doneKept: You used the admin pages, so we keep the link between your GitHub account's ID number and your old code for {years} years after the last thing you did there. If you disagree, write to {email}. You can also complain to a data protection authority, as our privacy policy explains.

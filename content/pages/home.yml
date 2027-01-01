@@ -5,12 +5,12 @@ home:
   # What a browser tab says. The headline is on the page itself.
   title: Contribute to the Python Calendaring Ecosystem
   headline: Agree to the rules, then contribute
-  lead: Our projects take new issues, pull requests and discussions from people who have agreed to the PyCalendar rules.
-  start: Agree to the rules
-  rules: Read the rules
-  how: "Sign in with GitHub, read our Code of Conduct and AI Policy, and tick a box under each. Then you can open issues, pull requests and discussions right away: nobody has to approve you first."
-  why: We ask for this because automated accounts and AI-generated contributions take more of our time than we have. GitHub tells us only your account's public details, and our {privacy} says what we keep and for how long.
+  lead: Before you open an issue, pull request, or discussion in a PyCalendar project, agree to our Code of Conduct and AI policy.
+  start: Sign in with GitHub
+  rules: How it works
+  how: "Sign in with GitHub, read both documents, and tick the box under each. You can contribute right away: nobody has to approve you first."
+  why: We're a small team of volunteers. Automated accounts and AI-generated contributions were taking the time we'd rather spend with people, so we ask everyone to agree first, maintainers included. GitHub tells us only your account's public details, and our {privacy} says what we keep and for how long.
   documentsTitle: What you agree to
   documents:
-    coc: How we treat each other, how to report a problem, and what can follow.
+    coc: How we treat each other, how to report a problem, and what happens when someone breaks it.
     ai-policy: What you can use AI tools for when you contribute, and what you can't.

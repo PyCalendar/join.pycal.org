@@ -19,7 +19,7 @@ import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../
 import { MINUTE_MS } from "../lib/time";
 import { viewerOf } from "../lib/viewer";
 import { emailLink, page } from "../views/Layout";
-import { Actions, ButtonLink, Notice, Submit, Tick } from "../views/Parts";
+import { Actions, ButtonLink, Notice, Sections, Submit, Tick } from "../views/Parts";
 import { PersonalDataView } from "../views/PersonalDataView";
 
 /** Deleting your data needs a sign-in this recent (plan 3.28, decision 4). */
@@ -110,18 +110,29 @@ selfService.get(PATHS.data, async (c) => {
           origin={c.env.PUBLIC_ORIGIN}
           signedInAt={c.var.signedInAt}
         />
+        <Sections
+          sections={[
+            {
+              id: "delete",
+              title: copy.data.deleteTitle,
+              body: (
+                <>
+                  <p>{copy.data.deleteText}</p>
+                  <ButtonLink href={PATHS.erase}>{copy.status.erase}</ButtonLink>
+                </>
+              ),
+            },
+          ]}
+        />
       </>,
       {
         viewer: viewerOf(c),
         at: "status",
         lead: copy.data.intro,
         actions: (
-          <>
-            <form method="post" action={PATHS.exportData}>
-              <Submit primary>{copy.status.exportData}</Submit>
-            </form>
-            <ButtonLink href={PATHS.erase}>{copy.status.erase}</ButtonLink>
-          </>
+          <form method="post" action={PATHS.exportData}>
+            <Submit primary>{copy.status.exportData}</Submit>
+          </form>
         ),
       },
     ),
@@ -202,7 +213,7 @@ function erasePage(c: Context<SignedIn>, unconfirmed = false) {
       <form method="post" action={PATHS.erase} novalidate>
         <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />
         <Actions>
-          <Submit primary>{t.confirm}</Submit>
+          <Submit danger>{t.confirm}</Submit>
           <ButtonLink href={PATHS.status}>{copy.withdraw.cancel}</ButtonLink>
         </Actions>
       </form>

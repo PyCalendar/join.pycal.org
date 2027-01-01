@@ -3,12 +3,14 @@
 
 projectsPage:
   title: Projects
-  lead: What each repository does with new issues, pull requests and discussions. Contributing guides are on {guides}.
+  lead: See which repositories ask you to agree to the rules first. Contributing guides are on {guides}.
   guidesLink: pycal.org
-  # On a repository that closes new items from people who haven't agreed, and on the others.
-  gated: Agree first
-  open: Open
-  # When a repository does different things: "Issues: open to everyone."
-  kindMode: "{kind}: {mode}"
-  outside: Outside project.
-  reopens: Reopens a closed item once its author agrees and asks.
+  # The two lists of repositories, each left out when it has none.
+  gatedTitle: Agree first
+  gatedText: PyCal Gate, our bot, closes what people open here if they haven't agreed to the rules.
+  openTitle: Open to everyone
+  openText: You can contribute here without agreeing first. In some of these, PyCal Gate is already watching, but it closes nothing.
+  # When a repository asks for some kinds only: "pull requests", then "issues and discussions".
+  partly: Agree first for {gated}. Anyone can open {open}.
+  outside: This project is outside the PyCalendar organization.
+  reopens: If PyCal Gate closes something you opened, you can ask for it to be reopened once you agree.

@@ -3,27 +3,31 @@
 
 join:
   title: Agree to the rules
-  intro: Read the {documents}, and tick the box at the end of each.
+  intro: Read the {documents}, and tick the box under each.
+  # For someone agreeing again, when only one document changed.
+  introOne: Read the new version of the {document}, and tick the box under it.
   # On the button a banned account gets.
   bannedDetails: See the details
   # A gate comment's link, for someone who isn't signed in yet.
   fromEyebrow: PyCal Gate
-  fromTitle: Agree to the rules to contribute
-  fromIntro: PyCal Gate closed your {item} because you haven't agreed to the PyCalendar rules yet. Once you have, you can ask for it to be reopened, if it follows them. GitHub tells us only your account's public details.
+  fromTitle: Your {item} was closed
+  fromIntro: Our bot, PyCal Gate, closed it because you hadn't agreed to the current PyCalendar rules. Sign in and agree to them, and you can ask for it to be reopened. GitHub tells us only your account's public details.
   fromSignIn: Sign in with GitHub
   # For someone who has agreed already and follows a gate comment's link (plan 3.32).
   reopenTitle: Reopen an item
   reopenHeading: Reopen {item} {number}?
-  reopenIntro: "If you opened this {item} and PyCal Gate closed it, it can reopen it within the hour. Ask only if it follows the rules you agreed to: one that doesn't can be closed again and handled under our Code of Conduct."
+  reopenIntro: If you opened this {item} and PyCal Gate closed it, we'll reopen it within the hour. Make sure it follows the rules you agreed to. If it doesn't, we can close it again and handle it under our Code of Conduct.
   reopenButton: Reopen it
   reopenNo: Not now
   # One box per document (plan 3.26, 3.2).
   agreeDoc: I agree to follow the {doc} of the PyCalendar organization.
-  alreadyAgreed: You've already agreed to version {version} of the {doc}.
+  # Above each document.
+  meta: Version {version}, published {date}. About {minutes} min to read.
+  alreadyAgreed: You've already agreed to version {version}, so there's nothing to do here.
   submit: Agree and continue
   honeypotLabel: Website
-  unticked: Tick the box for the {doc} to agree to it.
-  changed: These documents changed while you were reading. Please read the new versions.
-  notOpen: Agreeing isn't open yet. Please check back soon.
-  refused: We couldn't complete this. If you think that's wrong, write to {email}.
-  banned: "This account can't agree to the rules at the moment, because of a decision under the Code of Conduct. Questions or an appeal: {email}."
+  unticked: Tick the box to agree to the {doc}.
+  changed: A document changed while you were reading. Read the new version, then tick the boxes again.
+  notOpen: You can't agree yet, because we haven't published the documents. Check back soon.
+  refused: We couldn't record your agreement. If you think that's a mistake, write to {email}.
+  banned: This account is suspended or banned under our Code of Conduct, so it can't agree to the rules. To ask about it or to appeal, write to {email}.

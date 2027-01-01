@@ -1,6 +1,6 @@
 import type { Child } from "hono/jsx";
 import { copy, fillParts } from "../copy";
-import { utcDate, utcDateTime } from "../lib/time";
+import { utcDateTime } from "../lib/time";
 
 /** What the timer rule says about someone (plan 3.20, 3.1), as `/status` and the data page need it. */
 export interface Stands {
@@ -26,7 +26,7 @@ export function standingText(at: Stands | null | undefined): {
       const [text, date] =
         at.derived === "grace" ? [t.grace, at.lapse_at] : [t.resign, at.deadline];
       return {
-        head: fillParts(t.heads.renew, { date: utcDate(String(date ?? "")) }),
+        head: t.heads.renew,
         text: fillParts(text, { date: when(date) }),
         agree: true,
       };

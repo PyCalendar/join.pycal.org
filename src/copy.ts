@@ -55,7 +55,6 @@ function keyed<K extends PropertyKey>() {
 }
 keyed<SignedDocId>()(copy.docNames);
 keyed<Kind>()(copy.kinds);
-keyed<Mode>()(copy.modes);
 keyed<Clause>()(copy.rules.clauses);
 keyed<Kind>()(copy.gateComment.items);
 keyed<Kind>()(copy.gateComment.kinds);

@@ -13,7 +13,7 @@ alerts:
     after: "{link}"
   installationAdded:
     lead: "PyCal Gate was {action} on these repos ({count}):"
-    after: It's off for their issues, pull requests and discussions until you turn it on. {link}
+    after: It's off for their issues, pull requests, and discussions until you turn it on. {link}
   repoLost: "{repo} was {action}, so PyCal Gate stopped closing items there. {link}"
   # What happened to a repo that was closing items, for repoLost.
   repoActions:

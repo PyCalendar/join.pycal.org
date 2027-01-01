@@ -15,7 +15,7 @@ menu:
   label: Site
   skip: Skip to the main content
   pages:
-    rules: Rules
+    rules: How it works
     projects: Projects
     status: Your agreement
   signOut: Sign out
@@ -42,4 +42,4 @@ footer:
     privacy: Privacy
   questions: Questions? Write to {email}.
 # The heading above what went wrong.
-problem: There is a problem
+problem: There's a problem

@@ -4,7 +4,7 @@
 # Admin-only: the gate's page.
 gate:
   title: Gate
-  intro: PyCal Gate watches new issues, pull requests and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment.
+  intro: PyCal Gate watches new issues, pull requests, and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment. If you reopen one by hand, unlock it too.
   none: PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.
   notInstalled: PyCal Gate isn't installed on the PyCalendar organization.
   refresh: Refresh from GitHub

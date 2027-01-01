@@ -4,25 +4,25 @@ Every sentence people read on join.pycal.org, and everything PyCal Gate writes o
 
 ## Which file has which page
 
-| File                                    | What it holds                                                                                  |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `site.yml`                              | What every page shares: the site's name, the menu, the footer and the error heading            |
-| `pages/home.yml`                        | The home page                                                                                  |
-| `pages/join.yml`                        | `/join`, where people agree to the rules, and the page a gate comment's link opens             |
-| `pages/thanks.yml`                      | `/thanks`, after agreeing                                                                      |
-| `pages/status.yml`                      | `/status`, a person's agreement                                                                |
-| `pages/data.yml`                        | `/status/data`, a person's data in plain words                                                 |
-| `pages/withdraw.yml`, `pages/erase.yml` | Withdrawing an agreement, and deleting data                                                    |
-| `pages/rules.yml`, `pages/projects.yml` | `/rules` and `/projects`                                                                       |
-| `pages/agreements.yml`                  | The pages that show each document                                                              |
-| `pages/sign-in.yml`                     | Signing in, when it goes wrong                                                                 |
-| `pages/errors.yml`                      | A page that doesn't exist, and one that broke                                                  |
-| `lists/`                                | Short names used in many places: documents, kinds of item, modes, the rules a ban can be under |
-| `github/gate-comment.yml`               | What PyCal Gate writes on GitHub. The owners approve changes.                                  |
-| `log.yml`, `data-file.yml`              | How a person's data is explained to them. The owners approve changes.                          |
-| `admin/`                                | The admin pages and the maintainers' alerts                                                    |
-| `checks.yml`                            | The wording rules below. The owners approve changes.                                           |
-| `contract.json`                         | Which `{placeholders}` each text needs. Developers change this, not you.                       |
+| File                                    | What it holds                                                                           |
+| --------------------------------------- | --------------------------------------------------------------------------------------- |
+| `site.yml`                              | What every page shares: the site's name, the menu, the footer and the error heading     |
+| `pages/home.yml`                        | The home page                                                                           |
+| `pages/join.yml`                        | `/join`, where people agree to the rules, and the page a gate comment's link opens      |
+| `pages/thanks.yml`                      | `/thanks`, after agreeing                                                               |
+| `pages/status.yml`                      | `/status`, a person's agreement                                                         |
+| `pages/data.yml`                        | `/status/data`, a person's data in plain words                                          |
+| `pages/withdraw.yml`, `pages/erase.yml` | Withdrawing an agreement, and deleting data                                             |
+| `pages/rules.yml`, `pages/projects.yml` | `/rules` and `/projects`                                                                |
+| `pages/agreements.yml`                  | The pages that show each document                                                       |
+| `pages/sign-in.yml`                     | Signing in, when it goes wrong                                                          |
+| `pages/errors.yml`                      | A page that doesn't exist, and one that broke                                           |
+| `lists/`                                | Short names used in many places: documents, kinds of item, the rules a ban can be under |
+| `github/gate-comment.yml`               | What PyCal Gate writes on GitHub. The owners approve changes.                           |
+| `log.yml`, `data-file.yml`              | How a person's data is explained to them. The owners approve changes.                   |
+| `admin/`                                | The admin pages and the maintainers' alerts                                             |
+| `checks.yml`                            | The wording rules below. The owners approve changes.                                    |
+| `contract.json`                         | Which `{placeholders}` each text needs. Developers change this, not you.                |
 
 Each line is a key, a colon and the text:
 

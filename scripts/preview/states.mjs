@@ -38,7 +38,7 @@ export const EMPTY_STATES = [
 export const STATES = [
   { name: "home", shows: "The home page", path: "/" },
   { name: "home-owner", shows: "The home page, for an owner", path: "/", who: owner },
-  { name: "rules", shows: "The rules", path: PATHS.rules },
+  { name: "rules", shows: "How it works", path: PATHS.rules },
   { name: "projects", shows: "The list of projects", path: PATHS.projects },
   { name: "not-found", shows: "A page that doesn't exist", path: "/nothing-here", status: 404 },
   { name: "sign-in-expired", shows: "Signing in took too long", path: PATHS.callback, status: 400 },

@@ -4,7 +4,7 @@
 adminHome:
   lead: Only owners of PyCalendar's GitHub organization can open these pages.
   sections:
-    admin: Publish new versions of the Code of Conduct and the AI Policy.
+    admin: Publish new versions of the Code of Conduct and the AI policy.
     gate: Set what PyCal Gate does in each repository, and see what it did.
     security: Check who owns the organization and who can write to its repositories.
     people: Download or delete someone's data when they ask by email.

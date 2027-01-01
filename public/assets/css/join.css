@@ -133,6 +133,11 @@ main:focus {
   text-underline-offset: 2px;
 }
 
+/* Lines short enough to read; grids and tables keep the site's width. */
+.join .prose :is(p, li, blockquote) {
+  max-width: 40rem;
+}
+
 /* pycal.org's own sections sit between bands; these are parts of one text. */
 .join .prose section + section {
   margin-top: 2.5rem;
@@ -176,6 +181,17 @@ main:focus {
 
 .join .btn-primary {
   color: var(--white);
+}
+
+/* For what can't be undone. */
+.join .btn-danger {
+  color: var(--white);
+  background: var(--stone-900);
+  border: 1px solid var(--stone-900);
+}
+
+.join .btn-danger:hover {
+  background: var(--stone-800);
 }
 
 .join .btn-secondary {
@@ -280,6 +296,10 @@ main:focus {
 .join .field-error {
   color: var(--ink);
   font-weight: 600;
+}
+
+.problem ul {
+  padding-left: 1.25rem;
 }
 
 .problem a {
@@ -416,5 +436,16 @@ main:focus {
 @media (max-width: 640px) {
   .data-table time {
     white-space: normal;
+  }
+}
+
+/* For people whose system asks for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .join * {
+    transition: none;
   }
 }

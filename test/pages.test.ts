@@ -6,7 +6,6 @@ import {
   CLAUSE_STARTS,
   type Clause,
   CONTACT_EMAIL,
-  KINDS,
   PACKAGES_LIST,
   PATHS,
   PRIVACY_POLICY,
@@ -16,7 +15,7 @@ import {
 import { copy, fillText } from "../src/copy";
 import { KEPT } from "../src/lib/privacy";
 import { SETTINGS } from "../src/lib/settings";
-import { utcDate, utcDateTime, utcDay } from "../src/lib/time";
+import { utcDate, utcDateTime } from "../src/lib/time";
 import { PUBLIC_CACHE } from "../src/routes/pages";
 import { INSTALLATION, OTHER_REPO, REPO } from "./gate-fixtures";
 import {
@@ -44,7 +43,7 @@ import {
 } from "./helpers";
 
 describe("home", () => {
-  it("is public, sets no cookie, and lets someone signed in sign out", async () => {
+  it("is public, sets no cookie, and says how to start", async () => {
     const plain = await get("/");
     expect(plain.status).toBe(200);
     expect(plain.headers.getSetCookie()).toEqual([]);
@@ -53,7 +52,13 @@ describe("home", () => {
     expect(body).toContain(escaped(copy.home.headline));
     expect(body).toContain(`href="${PATHS.join}"`);
     expect(body).not.toContain(`action="${PATHS.logout}"`);
-    expect(await getText("/", await signIn(1))).toContain(`action="${PATHS.logout}"`);
+  });
+
+  it("sends someone signed in to their agreement instead of signing in again", async () => {
+    const body = await getText("/", await signIn(1));
+    expect(body).toContain(`action="${PATHS.logout}"`);
+    expect(body).toContain(`<a class="btn btn-primary" href="${PATHS.status}">`);
+    expect(body).not.toContain(`href="${PATHS.join}"`);
   });
 });
 
@@ -81,7 +86,7 @@ describe("status", () => {
       expect(tile?.[0]).toContain(copy.docNames[doc]);
       expect(tile?.[0]).toContain(fillText(copy.status.versionBadge, { version: 1 }));
       expect(tile?.[0]).toContain(
-        fillText(copy.status.signedOn, { date: utcDateTime(signedAt ?? "") }),
+        fillText(copy.status.signedOn, { date: utcDate(signedAt ?? "") }),
       );
     }
   });
@@ -175,22 +180,18 @@ describe("public pages about the rules", () => {
       env.DB.prepare("UPDATE gate_repos SET status = 'removed' WHERE repo_id = ?").bind(gone.id),
     ]);
     const body = await getText(PATHS.projects);
-    const tiles = [...body.matchAll(/<a class="package" href="(.*?)">(.*?)<\/a>/g)];
-    expect(tiles.map((m) => m[1])).toEqual([
-      repoUrl(OTHER_REPO.full_name),
-      repoUrl(REPO.full_name),
-    ]);
-    const [open, gated] = tiles.map((m) => m[2]);
-    // The same for every kind: said once.
-    expect(open).toContain(`>${copy.projectsPage.open}<`);
-    expect(open?.split(copy.modes.off)).toHaveLength(2);
-    // Different for each kind: said for each.
-    expect(gated).toContain(`>${copy.projectsPage.gated}<`);
-    for (const kind of KINDS) {
-      const mode = copy.modes[kind === "issue" ? "enforce" : "off"];
-      const line = fillText(copy.projectsPage.kindMode, { kind: copy.kinds[kind], mode });
-      expect(gated).toContain(escaped(line));
-    }
+    const tile = (repo: string, text: string) =>
+      new RegExp(`<a class="package" href="${repoUrl(repo)}">.*?</span></span>${text}</a>`);
+    const [gated = "", open = ""] = body.slice(body.indexOf('id="agree-first"')).split('id="open"');
+    // Only some kinds ask people to agree first, so the tile says which.
+    const partly = fillText(copy.projectsPage.partly, {
+      gated: "issues",
+      open: "pull requests and discussions",
+    });
+    expect(gated).toMatch(tile(REPO.full_name, `<span class="tile-text">${partly}</span>`));
+    // Its list already says all there is to say.
+    expect(open).toMatch(tile(OTHER_REPO.full_name, ""));
+    expect(body.match(/<a class="package"/g)).toHaveLength(2);
     expect(body).toContain(`href="${PACKAGES_LIST}"`);
   });
 
@@ -259,7 +260,7 @@ describe("agreement pages", () => {
     expect(latest.headers.getSetCookie()).toEqual([]);
     const body = await latest.text();
     expect(body).toContain("<p>coc v2</p>");
-    expect(body).toContain(fillText(copy.version, { version: 2, date: utcDay(NOW) }));
+    expect(body).toContain(fillText(copy.version, { version: 2, date: utcDate(NOW) }));
     expect(await getText(agreementPath("coc", 1))).toContain("<p>coc v1</p>");
   });
 

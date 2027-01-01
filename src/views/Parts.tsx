@@ -2,10 +2,22 @@
 import type { Child } from "hono/jsx";
 import { copy } from "../copy";
 
-/** A button that sends its form. The page's one main thing to do is `primary`. */
-export function Submit({ children, primary = false }: { children?: Child; primary?: boolean }) {
+/**
+ * A button that sends its form. The page's one main thing to do is `primary`, or `danger`
+ * when it can't be undone.
+ */
+export function Submit({
+  children,
+  primary = false,
+  danger = false,
+}: {
+  children?: Child;
+  primary?: boolean;
+  danger?: boolean;
+}) {
+  const look = danger ? "btn-danger" : primary ? "btn-primary" : "btn-secondary";
   return (
-    <button type="submit" class={`btn ${primary ? "btn-primary" : "btn-secondary"}`}>
+    <button type="submit" class={`btn ${look}`}>
       {children}
     </button>
   );
@@ -66,7 +78,7 @@ export function Grid({ two = false, children }: { two?: boolean; children?: Chil
   return <div class={two ? "package-grid package-grid--two" : "package-grid"}>{children}</div>;
 }
 
-/** One thing in a grid, all of it a link: its name, a badge, and a sentence. */
+/** One thing in a grid, all of it a link: its name, and a badge or a sentence when it has one. */
 export function Tile({
   href,
   name,
@@ -87,7 +99,7 @@ export function Tile({
         <span class={doc ? "doc-name" : "pkg-name"}>{name}</span>
         {badge}
       </span>
-      <span class="tile-text">{children}</span>
+      {children && <span class="tile-text">{children}</span>}
     </a>
   );
 }

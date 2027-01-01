@@ -18,6 +18,8 @@ export interface CurrentVersion {
   published_at: string;
   /** The stored snapshot, read only for /join, which shows it inline (plan 3.26, 3.2). */
   html?: string;
+  /** How long the text takes to read, read along with it. */
+  min_read_seconds?: number;
 }
 
 /**
@@ -171,7 +173,7 @@ const PERSON = derivedStates(`subject_id = ${subjectOf("?2")}`);
 /** The newest version of each document, for a batch, with its text when `withText`. */
 function versionsRead(db: D1Database, withText = false): D1PreparedStatement {
   return db.prepare(
-    `SELECT id, doc_id, version, content_sha256, published_at${withText ? ", html" : ""}
+    `SELECT id, doc_id, version, content_sha256, published_at${withText ? ", html, min_read_seconds" : ""}
      FROM document_versions d WHERE ${IS_NEWEST}`,
   );
 }
@@ -389,8 +391,8 @@ export function transition(
 /** Stored rows whose derived state is further along, for the timers job (plan 3.20, 3.4). */
 export const BEHIND = `${stageOf("t.derived")} > ${stageOf("t.state")}`;
 
-/** Why the agree form came back: the versions changed, or a document's box wasn't ticked. */
-export type AgreeProblem = { kind: "changed" } | { kind: "unticked"; doc: DocId };
+/** Why the agree form came back: the versions changed, or some documents' boxes weren't ticked. */
+export type AgreeProblem = { kind: "changed" } | { kind: "unticked"; docs: DocId[] };
 
 export type AgreeOutcome =
   | { kind: "not-open" }
@@ -453,9 +455,8 @@ export async function decideAgreement(
   if (!showedCurrent(form.shown, shown.versions)) {
     return { result: { ...shown, problem: { kind: "changed" } } };
   }
-  const unticked = shown.toSign.find((v) => !form.ticked.has(v.doc_id));
-  if (unticked)
-    return { result: { ...shown, problem: { kind: "unticked", doc: unticked.doc_id } } };
+  const docs = shown.toSign.map((v) => v.doc_id).filter((doc) => !form.ticked.has(doc));
+  if (docs.length > 0) return { result: { ...shown, problem: { kind: "unticked", docs } } };
 
   const { pid, statements } = await ensureSubject(db, githubId, s.pid, ts);
   for (const v of shown.toSign) {

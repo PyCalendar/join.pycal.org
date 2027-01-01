@@ -107,6 +107,8 @@ describe("agreeing", () => {
     expect(res.status).toBe(409);
     const body = await res.text();
     expect(body).toContain(escaped(copy.join.changed));
+    // They ticked the text they had read, not the new one.
+    expect(body).not.toMatch(/type="checkbox"[^>]*checked/);
     expect(body).toContain(`name="version" value="${newer}"`);
     // Every current id plus one the page no longer shows is still a different page.
     expect((await post(PATHS.join, agreeForm([newer, ...ids]), cookie)).status).toBe(409);
@@ -127,9 +129,17 @@ describe("agreeing", () => {
     expect(await written()).toEqual(NOTHING);
   });
 
-  it("asks again when no box is ticked", async () => {
+  it("lists every box that wasn't ticked, and marks each one", async () => {
     const { ids, cookie } = await ready();
-    expect((await post(PATHS.join, agreeForm(ids, []), cookie)).status).toBe(400);
+    const res = await post(PATHS.join, agreeForm(ids, []), cookie);
+    expect(res.status).toBe(400);
+    const body = await res.text();
+    for (const doc of REQUIRED_DOCS) {
+      const field = agreeField(doc);
+      const message = escaped(fillText(copy.join.unticked, { doc: copy.docNames[doc] }));
+      expect(body).toContain(`<li><a href="#${field}">${message}</a></li>`);
+      expect(body).toMatch(new RegExp(`id="${field}"[^>]*aria-describedby="${field}-error"`));
+    }
     expect(await written()).toEqual(NOTHING);
   });
 
@@ -233,12 +243,11 @@ describe("agreeing", () => {
     );
     const body = await getText(PATHS.join, cookie);
     expect(body).not.toContain(`name="${agreeField(first ?? "coc")}"`);
-    expect(body).toContain(
-      escaped(
-        fillText(copy.join.alreadyAgreed, { doc: copy.docNames[first ?? "coc"], version: 1 }),
-      ),
-    );
+    expect(body).toContain(escaped(fillText(copy.join.alreadyAgreed, { version: 1 })));
     for (const doc of rest) expect(body).toContain(`name="${agreeField(doc)}"`);
+    const [only] = rest;
+    const link = `<a href="#read-${only}">${copy.docNames[only ?? "coc"]}</a>`;
+    expect(body).toContain(rendered(copy.join.introOne, { document: link }));
     const ticks = rest.map((doc): [string, string] => [agreeField(doc), "yes"]);
     expect(redirectOf(await post(PATHS.join, agreeForm(current, ticks), cookie))).toEqual([
       303,

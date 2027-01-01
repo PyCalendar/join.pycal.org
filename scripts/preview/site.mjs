@@ -238,7 +238,7 @@ export async function seed(db) {
   };
   const v1 = {};
   for (const doc of [...REQUIRED_DOCS, "contributor-terms"]) v1[doc] = await publish(doc, 1, null);
-  // The Code of Conduct changed and its window is open; the AI Policy's has just closed.
+  // The Code of Conduct changed and its window is open; the AI policy's has just closed.
   const cocNew = await publish("coc", 2, at(12));
   const aiNew = await publish("ai-policy", 2, at(-2));
 

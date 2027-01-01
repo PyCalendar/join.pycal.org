@@ -1,8 +1,0 @@
-# What a repository does with new items, for everyone to read.
-# How to change wording: content/README.md
-
-# What a repo does with new items of a kind, for everyone to read (plan 3.21).
-modes:
-  off: Anyone can open new items.
-  observe: Anyone can open new items. PyCal Gate is watching, but closes nothing.
-  enforce: New items only from people who have agreed to the rules.
