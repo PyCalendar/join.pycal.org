@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { ORG, REQUIRED_DOCS } from "../../src/config.ts";
+import { SETTINGS } from "../../src/lib/settings.ts";
 
 export const ORIGIN = "https://join.pycal.org";
 const DAY_MS = 86_400_000;
@@ -73,6 +74,11 @@ function outside(request) {
         type: "m.room.history_visibility",
         state_key: "",
         content: { history_visibility: "invited" },
+      },
+      {
+        type: "m.room.member",
+        state_key: "@someone:chat.example",
+        content: { membership: "join" },
       },
     ]);
   }
@@ -340,6 +346,12 @@ export async function seed(db) {
   await run(
     "INSERT INTO gate_daily (day, repo_id, kind, subject, outcome, n) VALUES (?, 1, 'pr', 'item', 'closed', 4)",
     at(-2).slice(0, 10),
+  );
+  // The alert room has drifted.
+  await run(
+    "INSERT INTO settings (key, value) VALUES (?, ?)",
+    SETTINGS.roomCheck,
+    JSON.stringify({ since: at(-20), flags: ["people"] }),
   );
 
   await op("reopen", reopening, {}, "queued", null);

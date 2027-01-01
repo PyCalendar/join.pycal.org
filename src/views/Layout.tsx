@@ -165,8 +165,8 @@ export function AdminBanners({
   if (drift !== null) {
     lines.push(
       fillParts(t.roomDrift, {
-        date: utcDateTime(drift.since),
         flags: drift.flags.map((f) => t.roomFlags[f]).join(", "),
+        fix: <a href={PATHS.security}>{t.roomFixLink}</a>,
       }),
     );
   }

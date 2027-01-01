@@ -6,7 +6,7 @@ import { CHECK_STATEMENTS, DAILY_CHECKS_HOUR, DAILY_GAP_MS, runChecks } from "..
 import { CHECKS_ACTOR, pidActor } from "../src/lib/audit";
 import { sha256Hex } from "../src/lib/crypto";
 import { clockAt } from "../src/lib/github-app";
-import { alertEvent, roomFlags } from "../src/lib/matrix";
+import { alertEvent, roomNow } from "../src/lib/matrix";
 import {
   REPOS_PER_DAY,
   type RoomWatch,
@@ -513,7 +513,7 @@ describe("the daily checks", () => {
   ])("read a room with %s as the Matrix spec says", async (_, changes, flags, creator) => {
     mockFetch({ [ROOM_STATE]: roomState(changes, undefined, creator) });
     const watch = roomWatch({ ...env, ...CHECKS_ENV }) as RoomWatch;
-    expect(await roomFlags(watch.config, watch.bot, watch.people)).toEqual(flags);
+    expect((await roomNow(watch.config, watch.bot, watch.people)).flags).toEqual(flags);
   });
 
   it("go on when one fails, and still fail the job", async () => {
@@ -592,7 +592,7 @@ describe("/admin/security", () => {
     expect(page).toContain(
       escaped(fillText(copy.security.writer, { login: HELPER.login, role: "admin" })),
     );
-    expect(page).toContain(escaped(fillText(copy.security.writers, { repo: OTHER_SITE_REPO })));
+    expect(page).toContain(`<h2>${OTHER_SITE_REPO}</h2>`);
     expect(page).toContain(escaped(copy.security.githubFailed));
     expect(page).toContain(escaped(copy.security.roomOk));
     // Signing in made the session; the run itself wrote nothing.
@@ -616,6 +616,18 @@ describe("/admin/security", () => {
       escaped(fillText(copy.security.writer, { login: HELPER.login, role: "admin" })),
     );
     expect(page).toContain(escaped(copy.security.roomOk));
+  });
+
+  it("says who is wrongly in the alert room, and who is missing from it", async () => {
+    asOwner(quietOrg({ [ROOM_STATE]: roomState({}, [BOT_MXID, "@someone:example.org"]) }));
+    const res = await post(run, [], await signIn(ADMIN_ID), ORIGIN, CHECKS_ENV);
+    const page = await res.text();
+    expect(page).toContain(
+      escaped(fillText(copy.security.strangers, { people: "@someone:example.org" })),
+    );
+    expect(page).toContain(escaped(fillText(copy.security.absent, { people: ADMIN_MXID })));
+    // It names them, so it needn't say how to find out who they are.
+    expect(page).not.toContain(escaped(copy.security.roomFixes.people));
   });
 
   it("reads each repo with a token for that repo alone", async () => {
@@ -701,7 +713,7 @@ describe("/admin/security", () => {
     asOwner();
     const cookie = await signIn(ADMIN_ID);
     const page = await getText(PATHS.security, cookie);
-    expect(page).toContain(copy.security.roomFlags.encryption);
+    expect(page).toContain(escaped(copy.security.roomFixes.encryption));
     expect(page).toContain(escaped(copy.security.markFixed));
     expect(redirectOf(await post(`${PATHS.security}/room-fixed`, [], cookie))).toEqual([
       303,
@@ -709,6 +721,8 @@ describe("/admin/security", () => {
     ]);
     expect(await settingValue(SETTINGS.roomCheck)).toBeNull();
     expect((await audited()).map(([, action]) => action)).toEqual(["security.room_drift_fixed"]);
-    expect(await getText(PATHS.security, cookie)).not.toContain(copy.security.roomFlags.encryption);
+    expect(await getText(PATHS.security, cookie)).not.toContain(
+      escaped(copy.security.roomFixes.encryption),
+    );
   });
 });

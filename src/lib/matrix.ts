@@ -445,6 +445,13 @@ const ROOM_FLAGS = ["join_rule", "history", "encryption", "power", "people"] as 
 
 export type RoomFlag = (typeof ROOM_FLAGS)[number];
 
+/** The alert room as it is: how it differs from how it should be, and who is wrongly in it or missing. */
+export interface RoomNow {
+  flags: RoomFlag[];
+  strangers: string[];
+  absent: string[];
+}
+
 /**
  * The join rule the room keeps: nobody gets in without an invite (plan 3.11). It's also
  * the rule of a room with no join rules event, in the Matrix spec.
@@ -487,11 +494,11 @@ interface PowerLevels {
  * still ping the room, and whether exactly `people` are in it. Throws when the room
  * doesn't answer.
  */
-export async function roomFlags(
+export async function roomNow(
   config: MatrixConfig,
   bot: string,
   people: string[],
-): Promise<RoomFlag[]> {
+): Promise<RoomNow> {
   const res = await fetch(`${roomUrl(config)}/state`, {
     headers: { authorization: `Bearer ${config.token}` },
   });
@@ -520,7 +527,8 @@ export async function roomFlags(
   const inRoom = events
     .filter((e) => e.type === "m.room.member" && IN_ROOM.has(String(e.content.membership)))
     .map((e) => e.state_key);
-  const sorted = (ids: string[]) => JSON.stringify([...new Set(ids)].sort());
+  const strangers = [...new Set(inRoom)].filter((id) => !people.includes(id)).sort();
+  const absent = [...new Set(people)].filter((id) => !inRoom.includes(id)).sort();
   const drift: Record<RoomFlag, boolean> = {
     join_rule: (content("m.room.join_rules").join_rule ?? INVITE_ONLY) !== INVITE_ONLY,
     history: !PRIVATE_HISTORY.has(
@@ -528,9 +536,9 @@ export async function roomFlags(
     ),
     encryption: events.some((e) => e.type === "m.room.encryption"),
     power: level < (power?.notifications?.room ?? ROOM_NOTIFY_LEVEL),
-    people: sorted(inRoom) !== sorted(people),
+    people: strangers.length > 0 || absent.length > 0,
   };
-  return ROOM_FLAGS.filter((flag) => drift[flag]);
+  return { flags: ROOM_FLAGS.filter((flag) => drift[flag]), strangers, absent };
 }
 
 /** The wait before each retry of an alert, in hours; late alerts are worth little (plan 3.23 c). */

@@ -4,36 +4,80 @@
 # Admin-only: the security checks' page (plan 3.25), and the admin pages' notes about them.
 security:
   title: Security
-  intro: Every hour, the checks compare the org's owners with the expected list, and who can write to one watched repo, directly or through a team, with the baseline accepted here. Every day they also check pending invitations and the alert room. Changes to owners, write access and owner invitations ping the room. Changes to the room only show here.
+  intro: "join.pycal.org watches who could take over our projects: who owns the PyCalendar org, who can write to its repos, and who reads our alerts."
+  checksTitle: What's checked
+  # One row for each check.
+  checks:
+    owners:
+      name: Owners
+      looks: Every hour, it compares the org's owners on GitHub with the list in the EXPECTED_OWNER_IDS secret.
+      change: A change pings the alert room. Update the secret if it's right.
+    writers:
+      name: Write access
+      looks: Every hour, it takes the next repo and compares who can write to it, directly or through a team, with who an admin last accepted.
+      change: A change pings the alert room. Run the checks here, then accept it or remove the person on GitHub.
+    invitations:
+      name: Invitations
+      looks: Every day, it looks at who has been invited to the org and hasn't accepted yet.
+      change: A change is posted to the alert room, with a ping when someone would become an owner.
+    room:
+      name: Alert room
+      looks: Every day, it looks at who is in the maintainers' alert room and whether it's still private.
+      change: A change only shows on the admin pages, because the room itself may not be safe.
   unset: "Security checks aren't fully set up: {names}. Those checks are skipped."
   malformed: "Security settings that aren't valid: {names}. List numeric GitHub ids, comma separated. Those checks are skipped."
-  roomDrift: "The alert room's settings changed, since {date}: {flags}."
+  roomDrift: "The alert room isn't as it should be: {flags}. {fix}"
+  roomFixLink: See what to do
   roomFlags:
-    join_rule: who can join
-    history: who can read its history
+    join_rule: people can join without an invitation
+    history: people outside can read its history
     encryption: encryption is on
-    power: the bot can't ping the room
-    people: who is in it
+    power: the bot can't ping it
+    people: the people in it aren't the ones we expect
   markFixed: Mark fixed
-  reposTitle: Watched repos
+  markFixedMeans: Use this once it's put right. The next daily check looks again, and says so here if it isn't.
+  driftTitle: The alert room needs a look
+  driftSince: "The daily check has found this since {date}:"
+  # What's wrong with the room, and what to do about it.
+  roomFixes:
+    join_rule: People can join without an invitation. Set the room to invite only.
+    history: People outside the room can read its history. Set the history to people in the room only.
+    encryption: Encryption is on, so the bot can't post. It can't be turned off again, so make a new room and update the MATRIX_ROOM_ID secret.
+    power: The bot can't ping the room any more. Raise its power level, or lower the level a room ping needs.
+    people: The people in the room aren't the ones in the MATRIX_EXPECTED_MEMBERS secret. Someone joined, left, or was invited. Run the checks to see who, then update the secret or the room.
+  reposTitle: Who can write to each repo
+  reposIntro: These are the numbers from the last check of each repo.
+  repoHead: Repo
+  writersHead: Can write
+  stateHead: Status
+  accepted: As accepted
+  changed: Changed. Run the checks to see who.
+  unknown: Unknown
   notDaily: The checks watch {count} repos and take one each hour, so some aren't checked every day.
-  baseline: "{repo}: {writers} can write, as last accepted."
-  noBaseline: "{repo}: no baseline yet. The next check of it records one."
+  noBaseline: Not checked yet
   run: Run checks now
-  runIntro: These are GitHub's and the room's answers right now. Nothing here is stored unless you accept a baseline.
+  runMeans: Asks GitHub and the alert room now, and shows you names.
+  resultsTitle: Check results
+  back: Back to Security
+  tryAgain: Run the checks again in a minute.
+  runIntro: What GitHub and the alert room say right now. Nothing here is stored unless you accept it.
   ownersTitle: Owners
-  unexpectedOwner: "{login}: not expected"
-  missing: "Expected owners GitHub doesn't list: {count}"
-  writers: "{repo}: who can write"
+  ownersOk: These are the owners we expect.
+  ownersDiffer: These aren't exactly the owners we expect.
+  unexpectedOwner: "{login}, who isn't on the expected list"
+  missing: "Expected owners GitHub doesn't list: {count}. They may have left the org or lost the role."
   writer: "{login}, {role}"
-  matches: This matches the accepted baseline.
-  differs: This differs from the accepted baseline.
+  writersIntro: The ones that changed are open. Accept a change only if you know why it happened.
+  differs: Changed since it was last accepted
   accept: Accept as expected
+  acceptMeans: From now on, the checks compare with this list.
   invitationsTitle: Invitations
-  invitations: "Pending invitations: {owners} would make an owner, {others} other."
+  invitations: "Waiting to be accepted: {owners} to become an owner, {others} other."
   roomTitle: Alert room
-  roomOk: As it should be.
-  roomFailed: The room didn't answer.
+  strangers: "In the room or invited, but not in the MATRIX_EXPECTED_MEMBERS secret: {people}. Add them to the secret, or remove them from the room."
+  absent: "In the MATRIX_EXPECTED_MEMBERS secret, but not in the room: {people}. Invite them, or take them out of the secret."
+  roomOk: The room is as it should be.
+  roomFailed: The room didn't answer. Try again in a minute.
   githubFailed: GitHub didn't answer.
   skipped: Skipped, because it isn't set up.
   moved: Who can write to this repo changed after you ran the checks. Run them again.

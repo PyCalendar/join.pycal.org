@@ -4,9 +4,10 @@ import { copy, fillParts } from "../../copy";
 import type { Env } from "../../env";
 import type { Admin } from "../../lib/admin";
 import { clockAt, orgInvitations, orgOwners, repoCollaborators } from "../../lib/github-app";
-import { type RoomFlag, roomFlags } from "../../lib/matrix";
+import { type RoomNow, roomNow } from "../../lib/matrix";
 import {
   acceptedBaseline,
+  type Baseline,
   type Checked,
   checkedOf,
   checksRead,
@@ -14,6 +15,7 @@ import {
   ownerDrift,
   parseBaseline,
   REPOS_PER_DAY,
+  type RoomDrift,
   roomWatch,
   stateHasher,
   type Writers,
@@ -21,8 +23,9 @@ import {
 } from "../../lib/security";
 import { repoCheckKey, SETTINGS, settingWrite } from "../../lib/settings";
 import { writeAs } from "../../lib/subjects";
+import { utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, page, problemPage } from "../../views/Layout";
-import { Actions, Notice, Submit } from "../../views/Parts";
+import { Actions, ButtonLink, Fold, Notice, Rows, Submit, Table } from "../../views/Parts";
 
 /** The security checks' page (plan 3.25, 3.1). */
 export const security = new Hono<Admin>();
@@ -42,50 +45,92 @@ function settled<T>(read: Promise<T>): Promise<T | "failed"> {
   return read.catch(() => "failed" as const);
 }
 
-/** The alert room as it is now: how it drifted, or why it wasn't read. */
-function roomNow(env: Env): Promise<RoomFlag[] | "skipped" | "failed"> {
+/** The alert room as it is now, or why it wasn't read. */
+function roomFound(env: Env): Promise<RoomNow | "skipped" | "failed"> {
   const watch = roomWatch(env);
   if (watch === null) return Promise.resolve("skipped");
-  return settled(roomFlags(watch.config, watch.bot, watch.people));
+  return settled(roomNow(watch.config, watch.bot, watch.people));
+}
+
+/** The button that runs every check, with what that does. */
+function RunForm() {
+  const t = copy.security;
+  return (
+    <form method="post" action={`${PATHS.security}/run`}>
+      <Actions>
+        <Submit primary>{t.run}</Submit>
+        <span class="tile-text">{t.runMeans}</span>
+      </Actions>
+    </form>
+  );
+}
+
+/** How the alert room differs from how it should be, what to do about it, and the button to say it's done. */
+function RoomDrifted({ drift }: { drift: RoomDrift }) {
+  const t = copy.security;
+  return (
+    <>
+      <h2>{t.driftTitle}</h2>
+      <p>{fillParts(t.driftSince, { date: utcDateTime(drift.since) })}</p>
+      <ul>
+        {drift.flags.map((flag) => (
+          <li>{t.roomFixes[flag]}</li>
+        ))}
+      </ul>
+      <form method="post" action={`${PATHS.security}/room-fixed`}>
+        <Actions>
+          <Submit>{t.markFixed}</Submit>
+          <span class="tile-text">{t.markFixedMeans}</span>
+        </Actions>
+      </form>
+    </>
+  );
 }
 
 security.get(PATHS.security, async (c) => {
   const t = copy.security;
   const { repos, checks } = await checkedNow(c.env.DB);
+  const { drift, ...trouble } = c.var.securityTrouble;
   return c.html(
     page(
       t.title,
       <>
-        <AdminBanners alerts={c.var.alertsTrouble} security={c.var.securityTrouble} />
-        {c.var.securityTrouble.drift !== null && (
-          <form method="post" action={`${PATHS.security}/room-fixed`}>
-            <Submit>{t.markFixed}</Submit>
-          </form>
-        )}
-        <p>{t.intro}</p>
+        {/* The room's drift has its own part below, which says what to do about it. */}
+        <AdminBanners alerts={c.var.alertsTrouble} security={{ ...trouble, drift: null }} />
+        {drift !== null && <RoomDrifted drift={drift} />}
+        <h2>{t.checksTitle}</h2>
+        <dl class="terms">
+          {Object.values(t.checks).map((check) => (
+            <>
+              <dt>{check.name}</dt>
+              <dd>
+                {check.looks} {check.change}
+              </dd>
+            </>
+          ))}
+        </dl>
+        <RunForm />
         <h2>{t.reposTitle}</h2>
+        <p>{t.reposIntro}</p>
         {repos.length > REPOS_PER_DAY && (
           <Notice role="status">{fillParts(t.notDaily, { count: repos.length })}</Notice>
         )}
-        <ul>
+        <Table name={t.reposTitle} head={[t.repoHead, t.writersHead, t.stateHead]}>
           {repos.map(({ full_name: repo }) => {
             const kept = parseBaseline(checks[repoCheckKey(repo)]);
             return (
-              <li>
-                {kept === null
-                  ? fillParts(t.noBaseline, { repo })
-                  : fillParts(t.baseline, { repo, writers: kept.writers })}
-              </li>
+              <tr>
+                <th scope="row">{repo}</th>
+                <td>{kept === null ? t.unknown : kept.writers}</td>
+                <td>
+                  {kept === null ? t.noBaseline : kept.seen === kept.sha ? t.accepted : t.changed}
+                </td>
+              </tr>
             );
           })}
-        </ul>
-        <form method="post" action={`${PATHS.security}/run`}>
-          <Actions>
-            <Submit primary>{t.run}</Submit>
-          </Actions>
-        </form>
+        </Table>
       </>,
-      adminPage("security"),
+      { ...adminPage("security"), lead: t.intro },
     ),
   );
 });
@@ -116,12 +161,11 @@ security.post(`${PATHS.security}/run`, async (c) => {
     }
   }
   const invitations = await settled(orgInvitations(env, clock));
-  const room = await roomNow(env);
+  const room = await roomFound(env);
   return c.html(
     page(
       t.title,
       <>
-        <p>{t.runIntro}</p>
         <h2>{t.ownersTitle}</h2>
         {owners === null ? (
           <p>{t.skipped}</p>
@@ -129,56 +173,19 @@ security.post(`${PATHS.security}/run`, async (c) => {
           <p>{t.githubFailed}</p>
         ) : (
           <>
+            <p>
+              {unexpected.size === 0 && drift.missing.length === 0 ? t.ownersOk : t.ownersDiffer}
+            </p>
             <ul>
               {owners.map(({ id, login }) => (
                 <li>{unexpected.has(id) ? fillParts(t.unexpectedOwner, { login }) : login}</li>
               ))}
             </ul>
-            <p>{fillParts(t.missing, { count: drift.missing.length })}</p>
+            {drift.missing.length > 0 && (
+              <p>{fillParts(t.missing, { count: drift.missing.length })}</p>
+            )}
           </>
         )}
-        {hash === null && (
-          <>
-            <h2>{t.reposTitle}</h2>
-            <p>{t.skipped}</p>
-          </>
-        )}
-        {repos.map(({ full_name: repo }, i) => {
-          const found = writers[i];
-          if (found === undefined) return null;
-          const title = <h2>{fillParts(t.writers, { repo })}</h2>;
-          if (found === "failed") {
-            return (
-              <section>
-                {title}
-                <p>{t.githubFailed}</p>
-              </section>
-            );
-          }
-          const kept = parseBaseline(checks[repoCheckKey(repo)]);
-          return (
-            <section>
-              {title}
-              <ul>
-                {found.people.map((p) => (
-                  <li>{fillParts(t.writer, { login: p.login, role: p.role_name })}</li>
-                ))}
-              </ul>
-              {kept?.sha === found.sha ? (
-                <p>{t.matches}</p>
-              ) : (
-                <>
-                  <p>{kept === null ? fillParts(t.noBaseline, { repo }) : t.differs}</p>
-                  <form method="post" action={`${PATHS.security}/accept`}>
-                    <input type="hidden" name="repo" value={repo} />
-                    <input type="hidden" name="sha" value={found.sha} />
-                    <Submit>{t.accept}</Submit>
-                  </form>
-                </>
-              )}
-            </section>
-          );
-        })}
         <h2>{t.invitationsTitle}</h2>
         <p>
           {invitations === "failed"
@@ -189,23 +196,97 @@ security.post(`${PATHS.security}/run`, async (c) => {
               })}
         </p>
         <h2>{t.roomTitle}</h2>
-        <p>
-          {room === "skipped"
-            ? t.skipped
-            : room === "failed"
-              ? t.roomFailed
-              : room.length === 0
-                ? t.roomOk
-                : room.map((flag) => t.roomFlags[flag]).join(", ")}
-        </p>
-        <p>
-          <a href={PATHS.security}>{t.title}</a>
-        </p>
+        <RoomResult room={room} />
+        <h2>{t.reposTitle}</h2>
+        {hash === null ? (
+          <p>{t.skipped}</p>
+        ) : (
+          <>
+            <p>{t.writersIntro}</p>
+            <Rows>
+              {repos.map(({ full_name: repo }, i) => {
+                const found = writers[i] ?? "failed";
+                const kept = parseBaseline(checks[repoCheckKey(repo)]);
+                return <WritersFound repo={repo} found={found} kept={kept} />;
+              })}
+            </Rows>
+          </>
+        )}
+        <Actions>
+          <ButtonLink href={PATHS.security}>{t.back}</ButtonLink>
+        </Actions>
       </>,
-      adminPage("security"),
+      { ...adminPage("security"), heading: t.resultsTitle, lead: t.runIntro },
     ),
   );
 });
+
+/** What the room check found: that it's as it should be, or what to fix and who it's about. */
+function RoomResult({ room }: { room: RoomNow | "skipped" | "failed" }) {
+  const t = copy.security;
+  if (room === "skipped") return <p>{t.skipped}</p>;
+  if (room === "failed") return <p>{t.roomFailed}</p>;
+  if (room.flags.length === 0) return <p>{t.roomOk}</p>;
+  return (
+    <ul>
+      {/* Who is in the room is said by name, below. */}
+      {room.flags
+        .filter((flag) => flag !== "people")
+        .map((flag) => (
+          <li>{t.roomFixes[flag]}</li>
+        ))}
+      {room.strangers.length > 0 && (
+        <li>{fillParts(t.strangers, { people: room.strangers.join(", ") })}</li>
+      )}
+      {room.absent.length > 0 && <li>{fillParts(t.absent, { people: room.absent.join(", ") })}</li>}
+    </ul>
+  );
+}
+
+/** Who can write to one repo: open when an admin has something to look at, folded otherwise. */
+function WritersFound({
+  repo,
+  found,
+  kept,
+}: {
+  repo: string;
+  found: Writers | "failed";
+  kept: Baseline | null;
+}) {
+  const t = copy.security;
+  const title = <h2>{repo}</h2>;
+  if (found === "failed") {
+    return (
+      <Fold title={title} note={t.githubFailed} open>
+        <p>{t.tryAgain}</p>
+      </Fold>
+    );
+  }
+  const same = kept?.sha === found.sha;
+  return (
+    <Fold
+      title={title}
+      note={same ? t.accepted : kept === null ? t.noBaseline : t.differs}
+      open={!same}
+    >
+      <ul>
+        {found.people.map((p) => (
+          <li>{fillParts(t.writer, { login: p.login, role: p.role_name })}</li>
+        ))}
+      </ul>
+      {!same && (
+        <form method="post" action={`${PATHS.security}/accept`}>
+          <input type="hidden" name="repo" value={repo} />
+          <input type="hidden" name="sha" value={found.sha} />
+          <Actions>
+            <Submit>{t.accept}</Submit>
+            <span class="tile-text">{t.acceptMeans}</span>
+          </Actions>
+        </form>
+      )}
+    </Fold>
+  );
+}
 
 // Accepts who can write to a repo as expected, exactly as the admin saw them: they
 // are read again, and a different answer sends the admin back to run the checks.

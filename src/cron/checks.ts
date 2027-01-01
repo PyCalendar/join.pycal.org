@@ -8,7 +8,7 @@ import {
   repoCollaborators,
   type WatchedRepo,
 } from "../lib/github-app";
-import { type Alert, alert, roomFlags } from "../lib/matrix";
+import { type Alert, alert, roomNow } from "../lib/matrix";
 import {
   acceptedBaseline,
   type Checked,
@@ -151,7 +151,7 @@ async function invitationsFinding(env: Env, hash: StateHash, clock: Clock): Prom
  * about: it shows on the admin pages, since when it began (plan 3.25, 3.1).
  */
 async function roomFinding(watch: RoomWatch, now: string): Promise<Finding> {
-  const flags = await roomFlags(watch.config, watch.bot, watch.people);
+  const { flags } = await roomNow(watch.config, watch.bot, watch.people);
   return {
     key: SETTINGS.roomCheck,
     change(previous) {
