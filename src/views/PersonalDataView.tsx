@@ -13,7 +13,7 @@ import {
 import { KEPT } from "../lib/privacy";
 import { utcDateTime } from "../lib/time";
 import { BanDetails, relevantBan } from "./BanDetails";
-import { type Section, Sections, Table } from "./Parts";
+import { Badge, type Section, Sections, Table } from "./Parts";
 import { ReopenLine } from "./ReopenLine";
 import { standingText } from "./standing";
 
@@ -58,7 +58,14 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
   const newest = [...data.audit].reverse();
   const about = newest.filter((r) => isAboutThem(r, pids));
   const asAdmin = newest.filter((r) => !isAboutThem(r, pids));
-  const current = signedInAt?.toISOString();
+  const isCurrent = (s: { created_at: string }) =>
+    Date.parse(s.created_at) === signedInAt?.getTime();
+  // The one they're using first, then the newest.
+  const sessions = [...data.sessions].sort(
+    (a, b) =>
+      Number(isCurrent(b)) - Number(isCurrent(a)) ||
+      Date.parse(b.created_at) - Date.parse(a.created_at),
+  );
   const now = new Date().toISOString();
   const ban = relevantBan(data.bans, now);
   const { head, text } = standingText(data.agreement);
@@ -93,15 +100,17 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
             <p>{t.noSessions}</p>
           ) : (
             <ul>
-              {data.sessions.map((s) => (
+              {sessions.map((s) => (
                 <li>
+                  {isCurrent(s) && (
+                    <>
+                      <Badge tone="stable">{t.thisSession}</Badge>{" "}
+                    </>
+                  )}
                   {fillParts(t.session, {
                     date: utcDateTime(s.created_at),
                     end: utcDateTime(s.expires_at),
                   })}
-                  {current !== undefined && Date.parse(s.created_at) === Date.parse(current) && (
-                    <> {t.thisSession}</>
-                  )}
                 </li>
               ))}
             </ul>

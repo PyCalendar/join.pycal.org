@@ -23,7 +23,7 @@ import {
 } from "../../lib/personal-data";
 import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidRead } from "../../lib/subjects";
-import { addUtcYears, utcDateTime } from "../../lib/time";
+import { addUtcYears, utcDate, utcDateTime } from "../../lib/time";
 import { AdminBanners, adminPage, messagePage, type ProblemProps, page } from "../../views/Layout";
 import { Actions, Field, Hidden, hintId, Submit, Tick } from "../../views/Parts";
 import { PersonalDataView } from "../../views/PersonalDataView";
@@ -70,6 +70,9 @@ function lookupForm(value = "") {
 /** The id of the field an admin types their old code in. */
 const CLAIM = `${WHO}-claim`;
 
+/** Which old codes can be claimed back, as the page says it. */
+const CLAIM_LIMITS = { years: KEPT.adminLinkYears, date: utcDate(CLAIMS_BEFORE) };
+
 /** The form for claiming back a code an admin used before they deleted their data. */
 function claimForm() {
   const t = copy.people;
@@ -113,11 +116,26 @@ people.get(PATHS.people, async (c) => {
           <li>{t.steps.check}</li>
           <li>{t.steps.act}</li>
         </ol>
+        <p>{t.final}</p>
         <h2>{t.lookupTitle}</h2>
         {lookupForm()}
         <details>
+          <summary>{t.backupTitle}</summary>
+          <p>{fillParts(t.backupIntro, { days: KEPT.backupDays })}</p>
+          <ol>
+            <li>
+              {fillParts(t.backupSteps.before, {
+                table: <code>audit_log</code>,
+                column: <code>subject</code>,
+                action: <code>subject.erased</code>,
+              })}
+            </li>
+            <li>{t.backupSteps.after}</li>
+          </ol>
+        </details>
+        <details>
           <summary>{t.claimTitle}</summary>
-          <p>{t.claimIntro}</p>
+          <p>{fillParts(t.claimIntro, CLAIM_LIMITS)}</p>
           {claimForm()}
         </details>
       </>,
@@ -160,7 +178,7 @@ people.get(PATHS.people, async (c) => {
       {person !== null && (
         <>
           <h2>{t.eraseTitle}</h2>
-          <p>{t.eraseIntro}</p>
+          <p>{fillParts(t.eraseIntro, { years: KEPT.adminLinkYears })}</p>
           <form method="post" action={`${PATHS.people}/erase`}>
             <Hidden fields={{ [WHO]: whoValue(who) }} />
             <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required />
@@ -296,7 +314,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
     },
   );
   if (done === null) return nobody(c, 404);
-  if (done.link === null) return c.html(said(t.erased));
+  if (done.link === null) return c.html(said(fillParts(t.erased, { days: KEPT.backupDays })));
   return c.html(said(fillParts(t.erasedKept, { date: utcDateTime(done.link.keepUntil) })));
 });
 
@@ -307,7 +325,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
 people.post(`${PATHS.people}/claim`, async (c) => {
   const { who } = await postedWho(c);
   const t = copy.people;
-  const problem = { message: t.claimRefused, field: CLAIM };
+  const problem = { message: fillText(t.claimRefused, CLAIM_LIMITS), field: CLAIM };
   const refused = () =>
     c.html(page(t.title, claimForm(), { ...adminPage("people"), problem }), 400);
   if (who === null || !("pid" in who)) return refused();

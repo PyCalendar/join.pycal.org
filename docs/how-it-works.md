@@ -46,7 +46,7 @@ Every public PyCalendar repo the App is installed on is registered with everythi
 
 ## Suspensions and bans
 
-They only come from the Code of Conduct process. One admin proposes one and a second admin confirms it, and nobody can act on their own case.
+The moderators decide them under the Code of Conduct. One admin records the decision, and it takes effect when a second admin confirms it. Nobody can act on their own case.
 
 The database doesn't say who is banned. It keeps a fingerprint of the account's ID number, made with the `BAN_PEPPER` secret, which also means that deleting your data doesn't end a ban. While a ban lasts, the account can't agree to the rules, and repos that enforce close its new items. The person can see the ban, the rule, and how to appeal, but not who decided.
 
@@ -56,15 +56,15 @@ The database doesn't say who is banned. It keeps a fingerprint of the account's 
 
 The log is a chain: each entry holds a fingerprint of the one before, so a change would show. It refers to people by a random code. Deleting someone's data removes what links the code to their account, and the log stays as it was.
 
-There's one exception. If someone used the admin pages, `admin_links` keeps that link for `KEPT.adminLinkYears` after the last thing they did there, so it stays clear which admin did what.
+There's one exception. If someone used the admin pages, `admin_links` keeps that link for `KEPT.adminLinkYears` after the last thing they did there, so the log can still show which admin did what.
 
-How long everything else is kept is in `src/lib/privacy.ts`. The [privacy policy](https://pycal.org/privacy/#join-pycal-org) promises the same, and a test fails when the two would drift apart.
+`src/lib/privacy.ts` has how long everything else is kept. If you change one of those times, a test fails to remind you that the [privacy policy](https://pycal.org/privacy/#join-pycal-org) has to change too.
 
 ## The hourly job
 
 `src/cron/index.ts` runs these in order, and one failing doesn't stop the rest:
 
-1. Delete what has passed its time.
+1. Delete what we no longer keep.
 2. Look for items whose webhook never arrived.
 3. Record who has to agree again and whose agreement has ended.
 4. Send closes and reopens.

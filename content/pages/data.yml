@@ -15,8 +15,9 @@ data:
   method: You agreed by ticking the box under each document's text on join.pycal.org.
   sessionsTitle: Your sign-ins
   session: You signed in on {date}. This sign-in ends on {end}.
-  thisSession: You're using it now.
-  sessionsKept: We delete a sign-in when you sign out, or after {hours} hours.
+  # The label on the one they're using to read this.
+  thisSession: In use now
+  sessionsKept: Each browser or device you sign in with has its own. We delete a sign-in when you sign out or sign in again there, or after {hours} hours.
   noSessions: You have no sign-ins right now.
   closesTitle: What PyCal Gate is closing
   closeQueued: "{item}: PyCal Gate is closing it, because you hadn't agreed to the rules when you opened it."
@@ -44,7 +45,7 @@ data:
   adminMore: The download has {count} earlier entries.
   # The last part of the page.
   deleteTitle: Delete your data
-  deleteText: You can delete what we keep about you. You can't undo this.
+  deleteText: You can delete what we keep about you. Nobody can get it back afterwards, so download a copy first if you want one.
   adminKept: If you delete your data, we keep the link between your GitHub account's ID number and your code until {years} years after the last of these.
   keptTitle: Codes you used as an admin
   keptIntro: You deleted your data after using the admin pages. We keep the link between your GitHub account's ID number and these codes, so we can show which admin did what. We delete each link on the date shown.

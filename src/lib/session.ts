@@ -17,26 +17,37 @@ export const LIFETIME_SECONDS = LIFETIME_MS / SECOND_MS;
 // The helpers take any route context whose bindings are Env, with or without variables.
 export type WithEnv = { Bindings: Env };
 
-/** Stores a new session for a GitHub user and returns its id. D1 keeps only a hash of the id. */
-export async function createSession(db: D1Database, githubId: number, now: Date): Promise<string> {
+/**
+ * Stores a new session for a GitHub user and returns its id. D1 keeps only a hash of the id.
+ * `replaces` is the hash of the session it takes the place of, if any.
+ */
+export async function createSession(
+  db: D1Database,
+  githubId: number,
+  now: Date,
+  replaces: string | null = null,
+): Promise<string> {
   const sid = randomToken();
   const created = now.toISOString();
-  await db
-    .prepare(
-      "INSERT INTO sessions (sid_hash, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
-    )
-    .bind(await sha256Hex(sid), githubId, created, shiftIso(created, LIFETIME_MS))
-    .run();
+  await db.batch([
+    db.prepare("DELETE FROM sessions WHERE sid_hash = ?").bind(replaces),
+    db
+      .prepare(
+        "INSERT INTO sessions (sid_hash, github_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+      )
+      .bind(await sha256Hex(sid), githubId, created, shiftIso(created, LIFETIME_MS)),
+  ]);
   return sid;
 }
 
-/** Starts a session for a GitHub user and sets its cookie. */
+/** Starts a session for a GitHub user and sets its cookie, ending the one this browser had. */
 export async function startSession<E extends WithEnv>(
   c: Context<E>,
   githubId: number,
   now: Date,
 ): Promise<void> {
-  setHostCookie(c, COOKIE, await createSession(c.env.DB, githubId, now), LIFETIME_SECONDS);
+  const sid = await createSession(c.env.DB, githubId, now, await cookieHash(c));
+  setHostCookie(c, COOKIE, sid, LIFETIME_SECONDS);
 }
 
 interface Session {

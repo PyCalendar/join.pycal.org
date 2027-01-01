@@ -165,7 +165,7 @@ describe("deleting your data", () => {
   it("asks for the box to be ticked", async () => {
     const { cookie } = await agree(PERSON_ID);
     const page = await getText(PATHS.erase, cookie);
-    expect(page).toContain(escaped(fillText(copy.erase.stays, { days: KEPT.backupDays })));
+    expect(page).toContain(escaped(fillText(copy.erase.backups, { days: KEPT.backupDays })));
     expect((await post(PATHS.erase, [], cookie)).status).toBe(400);
     expect(await membership()).toMatchObject({ state: "active" });
   });

@@ -65,7 +65,7 @@ bans:
   conductLabel: When the conduct happened
   conductHint: The rule had to be in force by then.
   caseLabel: Case reference
-  caseHint: The one in the moderators' own file, like {example}.
+  caseHint: "Number the case yourself if it has no number yet: the year, then the next free number, like {example}. Write it in the moderators' notes too. We don't store who this is about, so it's the only way back to the case."
   attest: I didn't report this, and it isn't about me.
   fallback: Not enough admins are left who weren't part of the decision.
   appealReceive: Record that an appeal was received

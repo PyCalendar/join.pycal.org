@@ -70,11 +70,11 @@ async function startLogin(path: string = PATHS.login) {
   return { res, oauth, location, state: location.searchParams.get("state") ?? "" };
 }
 
-async function finishLogin(code = "test-code", path: string = PATHS.login) {
+async function finishLogin(code = "test-code", path: string = PATHS.login, cookie = "") {
   const { oauth, state } = await startLogin(path);
   return get(
     `${PATHS.callback}?code=${code}&state=${state}`,
-    hostCookie(OAUTH_COOKIE, oauth.value),
+    [hostCookie(OAUTH_COOKIE, oauth.value), cookie].filter(Boolean).join("; "),
   );
 }
 
@@ -186,6 +186,18 @@ describe("session", () => {
     mockGitHub();
     return hostCookie(SESSION_COOKIE, setCookie(await finishLogin(), SESSION_COOKIE).value);
   }
+
+  it("replaces this browser's sign-in when they sign in again, and leaves other browsers' alone", async () => {
+    const other = await signedIn();
+    const old = await signedIn();
+    expect(await count("sessions")).toBe(2);
+    mockGitHub();
+    const again = await finishLogin(undefined, undefined, old);
+    expect(redirectOf(again)).toEqual([302, PATHS.status]);
+    expect(await count("sessions")).toBe(2);
+    expect((await get(PATHS.status, other)).status).toBe(200);
+    expect(redirectOf(await get(PATHS.status, old))).toEqual([302, signInUrl(PATHS.status)]);
+  });
 
   it("lets a signed-in person through and sends others to sign in", async () => {
     expect((await get(PATHS.status, await signedIn())).status).toBe(200);
