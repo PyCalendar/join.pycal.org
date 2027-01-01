@@ -133,11 +133,6 @@ main:focus {
   text-underline-offset: 2px;
 }
 
-/* Lines short enough to read; grids and tables keep the site's width. */
-.join .prose :is(p, li, blockquote) {
-  max-width: 40rem;
-}
-
 /* pycal.org's own sections sit between bands; these are parts of one text. */
 .join .prose section + section {
   margin-top: 2.5rem;
