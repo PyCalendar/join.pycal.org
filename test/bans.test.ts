@@ -120,6 +120,33 @@ describe("proposing and confirming", () => {
     expect((await rows())[0]).toMatchObject({ confirmed_at: null });
   });
 
+  it("won't let the proposer confirm under a new code, after deleting their data", async () => {
+    const { ids, first } = await setUp();
+    await propose(first);
+    expect((await post(PATHS.erase, [[CONFIRM_ERASE, "yes"]], first)).status).toBe(303);
+    const again = await signIn(ADMIN_ID);
+    expect((await post(PATHS.join, agreeForm(ids), again)).status).toBe(303);
+    expect((await confirm(again)).status).toBe(400);
+    expect((await rows())[0]).toMatchObject({ confirmed_at: null });
+  });
+
+  it("won't move a ban that's on the current key, which would put it on someone else", async () => {
+    const { first, second } = await setUp();
+    await propose(first);
+    await confirm(second);
+    const res = await post(
+      `${PATHS.bans}/rekey`,
+      [
+        ["id", String(PERSON_ID + 1)],
+        ["mac", await mac()],
+        ["unverified", "yes"],
+      ],
+      first,
+    );
+    expect(res.status).toBe(400);
+    expect((await rows())[0]).toMatchObject({ id_mac: await mac() });
+  });
+
   it("refuses a different account at confirmation", async () => {
     const { first, second } = await setUp();
     await propose(first);

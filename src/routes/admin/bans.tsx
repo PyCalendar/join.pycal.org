@@ -18,6 +18,7 @@ import {
 import { firstOf, rowsOf } from "../../lib/d1";
 import { clockAt, findAccount, joinApp } from "../../lib/github-app";
 import { alert, queueAlertsNow } from "../../lib/matrix";
+import { type AdminLink, linksRead } from "../../lib/personal-data";
 import { KEPT } from "../../lib/privacy";
 import { actingSubject, pidOf, pidRead } from "../../lib/subjects";
 import { utcDate, utcDateTime, utcDay } from "../../lib/time";
@@ -382,6 +383,14 @@ function personRead(db: D1Database, githubId: number) {
     .bind(githubId);
 }
 
+/**
+ * Every code the admin `acting` has had: their own, and old ones kept after they deleted
+ * their data. Without those, a new code would make them someone else (plan 3.30).
+ */
+function codesOf(acting: string, links: D1Result | undefined): Set<string> {
+  return new Set([acting, ...rowsOf<AdminLink>(links).map((l) => l.pid)]);
+}
+
 bans.post(`${PATHS.bans}/propose`, async (c) => {
   const body = (await c.req.parseBody()) as Body;
   const id = postedId(body);
@@ -467,14 +476,20 @@ bans.post(`${PATHS.bans}/confirm`, async (c) => {
   const result = await withAudit(
     db,
     ts,
-    [pidRead(db, c.var.githubId), bansRead(db, [mac]), personRead(db, id)],
-    async ([adminPid, existing, person]) => {
+    [
+      pidRead(db, c.var.githubId),
+      bansRead(db, [mac]),
+      personRead(db, id),
+      linksRead(db, { githubId: c.var.githubId }),
+    ],
+    async ([adminPid, existing, person, links]) => {
       const ban = firstOf<BanRow>(existing);
       if (ban === undefined || ban.confirmed_at !== null) return { result: t.refused.gone };
       if (lapsesAt(ban.created_at) <= ts) return { result: t.refused.lapsed };
-      if (pidOf(adminPid) === ban.created_by_pid) return { result: t.refused.proposer };
       const acting = await actingSubject(db, c.var.githubId, adminPid, ts);
-      if (acting.pid === ban.created_by_pid) return { result: t.refused.proposer };
+      if (codesOf(acting.pid, links).has(ban.created_by_pid)) {
+        return { result: t.refused.proposer };
+      }
       // The suspension and the appeal window count from now, when it takes effect.
       const shift = Date.parse(ts) - Date.parse(ban.created_at);
       const ends =
@@ -569,8 +584,8 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
   const result = await withAudit(
     db,
     ts,
-    [pidRead(db, c.var.githubId), bansRead(db, [mac])],
-    async ([adminPid, existing]) => {
+    [pidRead(db, c.var.githubId), bansRead(db, [mac]), linksRead(db, { githubId: c.var.githubId })],
+    async ([adminPid, existing, links]) => {
       const ban = firstOf<BanRow>(existing);
       if (ban === undefined || ban.confirmed_at === null) return { result: t.refused.gone };
       const acting = await actingSubject(db, c.var.githubId, adminPid, ts);
@@ -599,7 +614,8 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
           },
         };
       }
-      const involved = acting.pid === ban.created_by_pid || acting.pid === ban.confirmed_by_pid;
+      const codes = codesOf(acting.pid, links);
+      const involved = codes.has(ban.created_by_pid) || codes.has(ban.confirmed_by_pid ?? "");
       if (involved && !fallback) return { result: t.refused.involved };
       const change = decided(db, ban, outcome, Number(text(body, "days")));
       if (typeof change === "string") return { result: change };
@@ -635,8 +651,9 @@ bans.post(`${PATHS.bans}/appeal`, async (c) => {
 
 /**
  * Moves a ban to the current BAN_PEPPER (plan 3.31, 2.6). The account is checked against
- * the old fingerprint under BAN_PEPPER_PREVIOUS; without it, an admin attests to the
- * account from the case file, and the log says it wasn't checked.
+ * the old fingerprint under BAN_PEPPER_PREVIOUS. Only when the ban's own pepper is lost may
+ * an admin attest to the account from the case file, and the log says it wasn't checked: a
+ * ban whose fingerprint can be checked must match, or one admin could ban anyone with it.
  */
 bans.post(`${PATHS.bans}/rekey`, async (c) => {
   const body = (await c.req.parseBody()) as Body;
@@ -646,8 +663,8 @@ bans.post(`${PATHS.bans}/rekey`, async (c) => {
   const keyed = await currentMac(c.env, id);
   if (keyed === null) return refuse(c, t.refused.pepper);
   const previous = c.env.BAN_PEPPER_PREVIOUS;
-  const verified =
-    previous !== undefined && previous.length > 0 && (await macWith(previous, id)) === mac;
+  const verified = Boolean(previous) && (await macWith(previous ?? "", id)) === mac;
+  const previousId = previous ? await pepperId(previous) : null;
   if (!verified && !ticked(body, "unverified")) return refuse(c, t.refused.oldKey);
   const db = c.env.DB;
   const ts = new Date().toISOString();
@@ -658,6 +675,8 @@ bans.post(`${PATHS.bans}/rekey`, async (c) => {
     async ([adminPid, existing, taken]) => {
       const ban = firstOf<BanRow>(existing);
       if (ban === undefined) return { result: t.refused.gone };
+      if (ban.pepper_id === keyed.pepperId) return { result: t.refused.current };
+      if (!verified && ban.pepper_id === previousId) return { result: t.refused.wrongAccount };
       if (firstOf<BanRow>(taken) !== undefined) return { result: t.refused.taken };
       const acting = await actingSubject(db, c.var.githubId, adminPid, ts);
       return {

@@ -323,6 +323,17 @@ function decideAgain(db: D1Database, item: Item, outcome: ItemOutcome) {
     .bind(outcome, ...itemValues(item));
 }
 
+/** Records that the gate let `items` through after all, in one statement. */
+export function letThrough(db: D1Database, items: ItemRef[]): D1PreparedStatement {
+  return db
+    .prepare(
+      `UPDATE gate_items SET outcome = 'compliant' WHERE outcome = 'closed' AND EXISTS (
+         SELECT 1 FROM json_each(?) j WHERE json_extract(j.value, '$[0]') = repo_id
+           AND json_extract(j.value, '$[1]') = kind AND json_extract(j.value, '$[2]') = number)`,
+    )
+    .bind(JSON.stringify(items.map((i) => [i.repo_id, i.kind, i.number])));
+}
+
 /**
  * A live "can this login write to this repo?" check that asks GitHub once per login and
  * repo for whoever holds it: `withAudit` decides again after a chain conflict, and a

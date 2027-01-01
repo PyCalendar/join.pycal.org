@@ -385,6 +385,20 @@ describe("sending a reopen", () => {
     expect(n).toBe(1);
   });
 
+  it("reopens an item once, so a maintainer who closes it again has the last word", async () => {
+    await queued();
+    mockFetch({
+      ...GATE_TOKEN,
+      [`GET ${issueUrl(7)}`]: issueRead({}),
+      [`PATCH ${issueUrl(7)}`]: () => Response.json({}),
+      [`DELETE ${issueUrl(7)}/lock`]: status(204),
+    });
+    await runOps(env, clockAt());
+    const again = await post(fromPath(REPO.id, "issue", 7), [], await signIn(AUTHOR.id));
+    expect(redirectOf(again)).toEqual([303, PATHS.status]);
+    expect(await reopenOps()).toHaveLength(1);
+  });
+
   it("reopens a pull request through the pulls endpoint, and unlocks only what's locked", async () => {
     await queued("pr");
     const pulls = `${API_BASE}/repos/${REPO.full_name}/pulls/7`;

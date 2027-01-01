@@ -119,6 +119,7 @@
   "bans.refused.caseRef": [],
   "bans.refused.clause": [],
   "bans.refused.conductDate": [],
+  "bans.refused.current": [],
   "bans.refused.days": ["max"],
   "bans.refused.gone": [],
   "bans.refused.involved": [],

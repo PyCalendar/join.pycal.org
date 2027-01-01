@@ -18,7 +18,14 @@ import {
   sendReopen,
   settleOp,
 } from "../lib/enforce";
-import { countItem, type ItemRef, itemKey, MODES_WITH_REPOS, modeKey } from "../lib/gate";
+import {
+  countItem,
+  type ItemRef,
+  itemKey,
+  letThrough,
+  MODES_WITH_REPOS,
+  modeKey,
+} from "../lib/gate";
 import type { Clock } from "../lib/github-app";
 import { alert, itemArgs } from "../lib/matrix";
 import { utcDay } from "../lib/time";
@@ -103,6 +110,7 @@ export async function runOps(env: Env, clock: Clock): Promise<number> {
     return hasAgreed(agreementOf(a.author_id)) ? "agreed" : null;
   };
   const writes: D1PreparedStatement[] = [];
+  const reopened: ItemRef[] = [];
   let sent = 0;
   for (const op of ops) {
     if (op.kind === "reopen") {
@@ -130,6 +138,7 @@ export async function runOps(env: Env, clock: Clock): Promise<number> {
       writes.push(settleOp(db, { id: op.id }, op.attempts, result, ts, final ? [] : undefined));
       if (result.error === null) {
         writes.push(countItem(db, utcDay(ts), repo, "reopened_on_join"));
+        reopened.push(a);
         sent++;
       } else if (final || isLastTry(op.attempts)) {
         writes.push(countItem(db, utcDay(ts), repo, "reopen_skipped"));
@@ -157,6 +166,8 @@ export async function runOps(env: Env, clock: Clock): Promise<number> {
     writes.push(settleOp(db, { id: op.id }, op.attempts, result, ts));
     if (result.error === null) sent++;
   }
+  // No longer closed by the gate, so if a maintainer closes one, its author can't undo that.
+  if (reopened.length > 0) writes.push(letThrough(db, reopened));
   await db.batch(writes);
   return sent;
 }

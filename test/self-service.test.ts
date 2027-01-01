@@ -6,6 +6,7 @@ import { copy, fillText } from "../src/copy";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
 import { EXPORT_FORMAT } from "../src/lib/personal-data";
 import { KEPT } from "../src/lib/privacy";
+import { OWN_PAGE } from "../src/lib/session";
 import { HOUR_MS, MINUTE_MS } from "../src/lib/time";
 import { CONFIRM_ERASE, ERASE_FRESH_MS, EXPORT_FILENAME } from "../src/routes/self-service";
 import { asOwner } from "./gate-fixtures";
@@ -96,7 +97,7 @@ describe("downloading your data", () => {
     expect(res.headers.get("content-disposition")).toBe(
       `attachment; filename="${EXPORT_FILENAME}"`,
     );
-    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(res.headers.get("cache-control")).toBe(OWN_PAGE);
     const text = await res.text();
     const file = JSON.parse(text);
     expect(file).toMatchObject({

@@ -467,6 +467,8 @@ export async function sendReopen(
       if (d === null || d === undefined) return skip("gone");
       if (d.author?.databaseId !== authorId) return skip("not-author");
       if (!d.closed && !done) return skip("not-closed");
+      // Reopened by an earlier try, so whoever closed it since wasn't the gate.
+      if (d.closed && done) return skip("not-gate-closed");
       const fields = [
         ...(d.closed
           ? ["r: reopenDiscussion(input: {discussionId: $id}) { discussion { id } }"]
@@ -499,6 +501,8 @@ export async function sendReopen(
     if ((found.pull_request !== undefined) !== (action.kind === "pr")) return skip("not-author");
     if (found.user?.id !== authorId) return skip("not-author");
     if (found.state !== "closed" && !done) return skip("not-closed");
+    // Reopened by an earlier try, so whoever closed it since wasn't the gate.
+    if (found.state === "closed" && done) return skip("not-gate-closed");
     let ref = resultRef;
     if (found.state === "closed") {
       try {

@@ -8,6 +8,8 @@ import { HOUR_MS, SECOND_MS, shiftIso } from "./time";
 
 /** The session cookie's name, before its `__Host-` prefix. */
 export const COOKIE = "session";
+/** What the browser may keep of a page that's someone's own: nothing. */
+export const OWN_PAGE = "private, no-store";
 /** How long every session lasts (plan 3.16). */
 const LIFETIME_MS = 8 * HOUR_MS;
 export const LIFETIME_SECONDS = LIFETIME_MS / SECOND_MS;
@@ -93,6 +95,9 @@ export function sessionGuard(signedOut: (c: Context<SignedIn>) => Response | Pro
     c.set("githubId", session.github_id);
     c.set("signedInAt", new Date(session.created_at));
     await next();
+    // Someone's own page mustn't stay in the browser after they sign out. A 404 stays
+    // exactly what anyone gets, so it doesn't say that an admin page exists.
+    if (c.res.status !== 404) c.header("Cache-Control", OWN_PAGE);
   });
 }
 

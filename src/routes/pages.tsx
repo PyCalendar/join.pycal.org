@@ -26,7 +26,7 @@ import { SKIPPED } from "../lib/enforce";
 import { type ListedProject, listedProjects, type Mode } from "../lib/gate";
 import { isRetired } from "../lib/plain-data";
 import { latestReopenRead, type ReopenStatus } from "../lib/reopen";
-import { noteSession, requireSession, type SignedIn } from "../lib/session";
+import { noteSession, OWN_PAGE, requireSession, type SignedIn } from "../lib/session";
 import { SETTINGS, settingSql } from "../lib/settings";
 import { utcDate } from "../lib/time";
 import { viewerFor, viewerOf } from "../lib/viewer";
@@ -59,7 +59,7 @@ const CONTACT = "contact";
 pages.get("/", noteSession, (c) => {
   const t = copy.home;
   const { githubId } = c.var;
-  if (githubId !== undefined) c.header("Cache-Control", "private, no-store");
+  if (githubId !== undefined) c.header("Cache-Control", OWN_PAGE);
   return c.html(
     page(
       t.title,

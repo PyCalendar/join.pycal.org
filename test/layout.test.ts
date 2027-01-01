@@ -7,6 +7,7 @@ import SOURCE from "../public/assets/pycal/SOURCE.json";
 import { PATHS } from "../src/config";
 import { assets } from "../src/generated/assets";
 import { sha256Hex } from "../src/lib/crypto";
+import { OWN_PAGE } from "../src/lib/session";
 import { serverErrorPage } from "../src/views/Layout";
 import { get } from "./helpers";
 import { type Rendered, renderedPages } from "./rendered";
@@ -82,6 +83,14 @@ describe("every page", () => {
     for (const { title, body } of await allPages()) {
       const admin = / aria-current="true">Admin pages</.test(body);
       expect(body.includes("join-nav--admin"), title).toBe(admin);
+    }
+  });
+
+  it("isn't kept by the browser when it's someone's own", async () => {
+    const own = (await renderedPages()).filter((p) => p.body.includes(`action="${PATHS.logout}"`));
+    expect(own.length).toBeGreaterThan(0);
+    for (const { title, headers } of own) {
+      expect(headers.get("cache-control"), title).toBe(OWN_PAGE);
     }
   });
 

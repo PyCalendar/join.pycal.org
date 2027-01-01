@@ -65,7 +65,6 @@ export async function pageDownload(view: Child): Promise<Response> {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Content-Disposition": `attachment; filename="${PAGE_FILENAME}"`,
-      "Cache-Control": "no-store",
     },
   });
 }
@@ -76,7 +75,6 @@ export function download(file: unknown): Response {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${EXPORT_FILENAME}"`,
-      "Cache-Control": "no-store",
     },
   });
 }

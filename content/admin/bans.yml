@@ -64,5 +64,6 @@ bans:
     lapsed: "This proposal lapsed: nobody confirmed it in time."
     involved: An admin who proposed or confirmed it can't decide on it, unless not enough others are left.
     longer: A reduction can't make it last longer.
+    current: This one is already on the current key.
     oldKey: That account doesn't match under the old key.
     pepper: BAN_PEPPER isn't set, or is too short.
