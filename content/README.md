@@ -62,6 +62,6 @@ Open a pull request. CI reads every file and, if something's wrong, marks the li
 
 > content/pages/status.yml, line 6: `status.resign` no longer has `{date}`. The page fills it in here, so put it back somewhere in the sentence.
 
-To see the pages, open the pull request's **Checks** tab, choose **Preview**, and download the `preview` file at the bottom. Unzip it and open `index.html`. It shows every page on a phone and on a desktop.
+To see the pages, use the download link in the comment that appears on your pull request a few minutes after each push. Unzip the file and open `index.html`. It shows every page on a phone and on a desktop. If you work from a fork, there's no comment: open the **Checks** tab, choose **Preview**, and find the file at the bottom.
 
 To see them while you write, run `npm run preview` on your computer and open http://localhost:8788/preview. Save a file, reload the page, and your change is there. [Set up a development environment](../docs/setup.md) has the one step you need before that.
