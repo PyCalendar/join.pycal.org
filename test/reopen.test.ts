@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { fromPath, itemUrl, type Kind, PATHS } from "../src/config";
+import { fromPath, itemUrl, type Kind, ORG_APPS_URL, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { runOps } from "../src/cron/ops";
 import { pidActor } from "../src/lib/audit";
@@ -679,7 +679,9 @@ describe("the admin toggle", () => {
       [`GET ${INSTALLATION_URL}`]: () =>
         Response.json({ permissions: { ...write, issues: "read" } }),
     });
-    expect((await toggle("1")).status).toBe(409);
+    const res = await toggle("1");
+    expect(res.status).toBe(409);
+    expect(await res.text()).toContain(`href="${ORG_APPS_URL}"`);
     expect(await count("audit_log")).toBe(0);
   });
 

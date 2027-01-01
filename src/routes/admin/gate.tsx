@@ -1,10 +1,12 @@
 import { type Context, Hono } from "hono";
+import type { Child } from "hono/jsx";
 import {
   isKind,
   isSiteRepo,
   itemUrl,
   KINDS,
   type Kind,
+  ORG_APPS_URL,
   PACKAGES_SOURCE_PATH,
   PACKAGES_SOURCE_URL,
   PATHS,
@@ -102,8 +104,15 @@ function backToGate(c: Context<Admin>) {
   return c.redirect(PATHS.gate, 303);
 }
 
-function refused(c: Context<Admin>, message: string, status: 400 | 409 = 400) {
+function refused(c: Context<Admin>, message: Child, status: 400 | 409 = 400) {
   return c.html(problemPage(copy.gate.title, PATHS.gate, message, adminPage("gate")), status);
+}
+
+/** The answer when PyCal Gate can't write yet, with where to approve it. */
+function noWrite(c: Context<Admin>) {
+  const t = copy.gate;
+  const apps = <a href={ORG_APPS_URL}>{t.appsLink}</a>;
+  return refused(c, fillParts(t.enforceRefused, { apps }), 409);
 }
 
 /**
@@ -343,7 +352,7 @@ gate.post(`${PATHS.gate}/mode`, async (c) => {
   );
   if (outcome === "missing") return c.notFound();
   if (outcome === "private") return refused(c, copy.gate.private);
-  if (outcome === "no-write") return refused(c, copy.gate.enforceRefused, 409);
+  if (outcome === "no-write") return noWrite(c);
   return backToGate(c);
 });
 
@@ -362,7 +371,7 @@ gate.post(`${PATHS.gate}/reopen`, async (c) => {
   );
   if (outcome === "missing") return c.notFound();
   if (outcome === "private") return refused(c, copy.gate.private);
-  if (outcome === "no-write") return refused(c, copy.gate.reopenRefused, 409);
+  if (outcome === "no-write") return noWrite(c);
   return backToGate(c);
 });
 

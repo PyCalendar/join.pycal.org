@@ -107,7 +107,7 @@ export function docLink(doc: DocId, version?: number, text: Child = copy.docName
 }
 
 /** An admin section's page saying what it couldn't do, with a link back to its first page, `home`. */
-export function problemPage(title: string, home: string, message: string, options: PageOptions) {
+export function problemPage(title: string, home: string, message: Child, options: PageOptions) {
   return page(
     title,
     <p>
@@ -174,7 +174,7 @@ export function AdminBanners({
 }
 
 export interface ProblemProps {
-  message: string;
+  message: Child;
   /** The id of the field the message links to. */
   field?: string;
 }

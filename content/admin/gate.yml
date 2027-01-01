@@ -4,7 +4,7 @@
 # Admin-only: the gate's page.
 gate:
   title: Gate
-  intro: PyCal Gate watches new issues, pull requests, and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment. If you reopen one by hand, unlock it too.
+  intro: PyCal Gate watches new issues, pull requests, and discussions in the public PyCalendar repos it's installed on. In observe mode it counts what it would close and changes nothing on GitHub. In enforce mode it closes and locks them, with a comment, but only the ones opened after you turn it on. If you reopen one by hand, unlock it too.
   none: PyCal Gate isn't watching any repo yet. Install it on one, then refresh from GitHub if the repo doesn't show up here.
   notInstalled: PyCal Gate isn't installed on the PyCalendar organization.
   refresh: Refresh from GitHub
@@ -44,13 +44,13 @@ gate:
     agreed: the author agreed to the rules
     not-enforced: the repo stopped enforcing
   noneFailed: None.
-  enforceRefused: Approve PyCal Gate's write permissions first.
+  enforceRefused: PyCal Gate can't write to this repository yet. Approve its permissions on {apps}, then try again.
+  appsLink: PyCalendar's GitHub Apps page
   # Reopen-on-join for one repo (plan 3.32, 3).
   reopenOn: When someone agrees through the link in a closing comment, PyCal Gate reopens the item they opened.
   reopenOff: Items PyCal Gate closes here stay closed after their author agrees.
   reopenTurnOn: Turn on reopening
   reopenTurnOff: Turn off reopening
-  reopenRefused: PyCal Gate can't write to this repository.
   # The table of what happened to new items. Each cell is today's number, then the week's.
   countCaption: New items today / in the last {days} days
   countHead: What happened

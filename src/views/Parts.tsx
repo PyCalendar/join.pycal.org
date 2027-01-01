@@ -190,7 +190,7 @@ export function Tick({
   label: Child;
   required?: boolean;
   checked?: boolean;
-  error?: string | undefined;
+  error?: Child;
 }) {
   return (
     <div class="tick">

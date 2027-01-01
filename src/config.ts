@@ -243,6 +243,9 @@ export function repoUrl(fullName: string): string {
   return `${GITHUB_WEB}/${fullName}`;
 }
 
+/** Where an owner approves what the org's GitHub Apps ask for. */
+export const ORG_APPS_URL = `${GITHUB_WEB}/organizations/${ORG}/settings/installations`;
+
 /** pycal.org's package data on GitHub, on its default branch, for admins to edit. */
 export const PACKAGES_SOURCE_URL = `${repoUrl(SITE_REPO)}/blob/HEAD/${PACKAGES_SOURCE_PATH}`;
 

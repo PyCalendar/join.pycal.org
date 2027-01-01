@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BOTS, itemUrl, type Kind, PATHS } from "../src/config";
+import { BOTS, itemUrl, type Kind, ORG_APPS_URL, PATHS } from "../src/config";
 import { copy, fillText } from "../src/copy";
 import { ALERTS_PER_RUN, runAlerts } from "../src/cron/alerts";
 import { DAILY_CHECKS_HOUR } from "../src/cron/checks";
@@ -80,7 +80,6 @@ import {
   DIGEST_RUN,
   escaped,
   expectD1Budget,
-  expectPage,
   type FetchSpy,
   getText,
   iso,
@@ -103,6 +102,7 @@ import {
   queueDueAlerts,
   type Route,
   redirectOf,
+  rendered,
   runCron,
   SUBREQUESTS,
   settingValue,
@@ -229,11 +229,11 @@ describe("switching a kind to enforce", () => {
   it("refuses with 409 until PyCal Gate may write on all three kinds, changing nothing", async () => {
     await watch();
     asOwner(installation({ ...ALL_WRITE, pull_requests: "read" }));
-    await expectPage(
-      await setMode(await signIn(ADMIN_ID), "enforce"),
-      409,
-      copy.gate.enforceRefused,
-    );
+    const res = await setMode(await signIn(ADMIN_ID), "enforce");
+    expect(res.status).toBe(409);
+    // With the page where an owner approves it.
+    const apps = `<a href="${ORG_APPS_URL}">${escaped(copy.gate.appsLink)}</a>`;
+    expect(await res.text()).toContain(rendered(copy.gate.enforceRefused, { apps }));
     expect(await issueMode()).toMatchObject({ mode: "observe" });
     expect(await auditRows()).toEqual([]);
   });

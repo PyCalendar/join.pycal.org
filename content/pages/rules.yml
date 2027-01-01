@@ -9,7 +9,7 @@ rules:
   changeTitle: When the rules change
   change: When we make an important change to a document, you have {resign} days to agree to the new version, and {grace} more days after that. You can keep contributing in the meantime. You don't need to agree again after a small fix.
   gateTitle: What happens if you haven't agreed
-  closing: PyCal Gate is our bot on GitHub. In repositories listed under "Agree first" on {projects}, it closes and locks new issues, pull requests, and discussions from people who haven't agreed, and leaves a comment that explains why.
+  closing: PyCal Gate is our bot on GitHub. In repositories listed under "Agree first" on {projects}, it closes and locks new issues, pull requests, and discussions from people who haven't agreed, and leaves a comment that explains why. It doesn't touch anything opened before the repository started asking people to agree.
   projectsLink: the projects page
   reopening: "After you agree, open a new one. In some repositories you can ask for the closed one to be reopened instead: the comment has a link for that. Either way, it has to follow the rules."
   comments: You can comment on existing issues, pull requests, and discussions without agreeing.
