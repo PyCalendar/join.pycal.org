@@ -115,7 +115,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
               ))}
             </ul>
           )}
-          <p>{fillParts(t.sessionsKept, { hours: KEPT.signInHours })}</p>
+          <p>{t.sessionsKept}</p>
         </>
       ),
     },
@@ -194,12 +194,7 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
               );
             })}
           </ul>
-          <p>
-            {fillParts(t.closesKept, {
-              login: data.closes[0]?.login ?? "",
-              days: KEPT.closingDays,
-            })}
-          </p>
+          <p>{fillParts(t.closesKept, { login: data.closes[0]?.login ?? "" })}</p>
         </>
       ),
     });
@@ -217,7 +212,6 @@ export function PersonalDataView({ data, githubId, origin, signedInAt }: DataVie
               </li>
             ))}
           </ul>
-          <p>{fillParts(t.reopensKept, { days: KEPT.closingDays })}</p>
         </>
       ),
     });

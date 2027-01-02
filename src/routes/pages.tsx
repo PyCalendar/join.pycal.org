@@ -9,7 +9,6 @@ import {
   DOCS,
   FROM_ROUTE,
   isDocId,
-  itemUrl,
   KINDS,
   type Kind,
   PACKAGES_LIST,
@@ -45,12 +44,10 @@ import {
   Sections,
   Tile,
 } from "../views/Parts";
-import { type Reopen, ReopenLine } from "../views/ReopenLine";
+import { ItemLink, type Reopen, ReopenLine } from "../views/ReopenLine";
 import { standingText } from "../views/standing";
 
 export const pages = new Hono<SignedIn>();
-
-const privacyLink = <a href={PATHS.privacy}>{copy.rules.privacyLink}</a>;
 
 /** Where /rules says whom to write to. */
 const CONTACT = "contact";
@@ -68,7 +65,7 @@ pages.get("/", noteSession, (c) => {
         <Band>
           <div class="prose">
             <p>{t.how}</p>
-            <p>{fillParts(t.why, { privacy: privacyLink })}</p>
+            <p>{t.why}</p>
           </div>
         </Band>
         <Band alt>
@@ -189,7 +186,7 @@ pages.get(PATHS.rules, async (c) => {
     {
       id: CONTACT,
       title: t.contactTitle,
-      body: <p>{fillParts(t.contact, { email: emailLink, privacy: privacyLink })}</p>,
+      body: <p>{fillParts(t.contact, { email: emailLink })}</p>,
     },
   ];
   return c.html(
@@ -295,13 +292,7 @@ async function thanksPage(db: D1Database, from: ReopenTarget | null) {
   const repo =
     from === null ? undefined : (await readProjects(db)).find((p) => p.repo_id === from.repo);
   const reopen = from !== null && repo?.reopen_on_join === 1 && (
-    <a href={itemUrl(repo.full_name, from.kind, from.number)}>
-      {fillText(copy.status.itemName, {
-        kind: copy.gateComment.items[from.kind],
-        number: from.number,
-        repo: repo.full_name,
-      })}
-    </a>
+    <ItemLink repo={repo.full_name} kind={from.kind} number={from.number} />
   );
   const packages = { href: PACKAGES_LIST, text: copy.status.choose };
   const status = { href: PATHS.status, text: copy.status.title };

@@ -4,17 +4,11 @@
 erase:
   title: Delete my data
   # Before they decide.
-  beforeTitle: Before you delete
   final: Nobody can get your data back afterwards, not even us. If you want a copy, {download} first.
   downloadLink: download your data
-  instead: If you only want to stop agreeing to the rules, you can {withdraw} instead. That keeps your record.
+  instead: If you only want to stop agreeing to the rules, you can {withdraw} instead.
   withdrawLink: withdraw your agreement
-  goesTitle: What we delete
-  goes: Your GitHub account's ID number, what you agreed to, and your sign-ins. After that, we treat you like someone who has never agreed. You can agree to the rules again at any time, and you'd start with a new record.
-  staysTitle: What stays
-  stays: Our log stays, but it only has a random code, and nothing links that code to you any more. If PyCal Gate is still closing something you opened, we keep that for a short time.
-  backups: The backups of our whole database still have your data for {days} days, and then it's gone from there too. We don't use them to bring one person's data back.
-  banNote: If this account is suspended or banned under our Code of Conduct, deleting your data doesn't end that. Until it's over and can't be appealed any more, we keep a scrambled copy of your GitHub account's ID number, so we can recognize the account.
+  goes: Deleting signs you out and ends your agreement. You can agree again at any time, and you'd start from scratch. It doesn't end a suspension or ban. Our {privacy} has the details.
   confirmLabel: I understand that my data can't be recovered.
   confirm: Delete my data
   unconfirmed: Tick the box to confirm that you understand your data can't be recovered.

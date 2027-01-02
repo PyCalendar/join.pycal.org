@@ -37,6 +37,8 @@ footer:
   # The documents people agree to, by their own names, and the privacy policy.
   rulesTitle: Rules
   privacy: Privacy
+  # The same page, named inside a sentence.
+  privacyLink: privacy policy
   questions: Questions? Write to {email}.
 # The heading above what went wrong.
 problem: There's a problem

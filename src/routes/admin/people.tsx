@@ -314,7 +314,7 @@ people.post(`${PATHS.people}/erase`, async (c) => {
     },
   );
   if (done === null) return nobody(c, 404);
-  if (done.link === null) return c.html(said(fillParts(t.erased, { days: KEPT.backupDays })));
+  if (done.link === null) return c.html(said(t.erased));
   return c.html(said(fillParts(t.erasedKept, { date: utcDateTime(done.link.keepUntil) })));
 });
 

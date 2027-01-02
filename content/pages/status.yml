@@ -27,7 +27,7 @@ status:
   signedOn: You agreed on {date}.
   dataTitle: Your data
   data: You can {data}, and download or delete it there.
-  seeData: see everything we keep about you
+  seeData: see your data
   leaving: If you no longer want to contribute, you can {withdraw}.
   withdraw: withdraw your agreement
   exportData: Download my data
@@ -59,4 +59,4 @@ status:
   banAppeal: "You can appeal until {date}: write to {email}. Admins who weren't part of the decision review it."
   banAppealReceived: We received your appeal on {date} and haven't decided yet.
   banAppealDecided: "We decided your appeal: {outcome}."
-  banEvidence: This site doesn't keep the details of what happened. A moderator tells you about them in private.
+  banEvidence: A moderator tells you what happened in private.

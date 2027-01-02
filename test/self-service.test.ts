@@ -6,7 +6,6 @@ import { copy, fillText } from "../src/copy";
 import { GENESIS_HEAD, pidActor, verifyRows } from "../src/lib/audit";
 import { API_BASE } from "../src/lib/github";
 import { EXPORT_FORMAT } from "../src/lib/personal-data";
-import { KEPT } from "../src/lib/privacy";
 import { OWN_PAGE } from "../src/lib/session";
 import { HOUR_MS, MINUTE_MS } from "../src/lib/time";
 import { CONFIRM_ERASE, ERASE_FRESH_MS, EXPORT_FILENAME } from "../src/routes/self-service";
@@ -165,7 +164,9 @@ describe("deleting your data", () => {
   it("asks for the box to be ticked", async () => {
     const { cookie } = await agree(PERSON_ID);
     const page = await getText(PATHS.erase, cookie);
-    expect(page).toContain(escaped(fillText(copy.erase.backups, { days: KEPT.backupDays })));
+    expect(page).toContain(escaped(copy.erase.confirmLabel));
+    // What we keep and for how long is the policy's to say.
+    expect(page).toContain(`<a href="${PRIVACY_POLICY}">${copy.footer.privacyLink}</a>`);
     expect((await post(PATHS.erase, [], cookie)).status).toBe(400);
     expect(await membership()).toMatchObject({ state: "active" });
   });

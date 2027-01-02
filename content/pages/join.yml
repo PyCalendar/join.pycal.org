@@ -11,11 +11,11 @@ join:
   # A gate comment's link, for someone who isn't signed in yet.
   fromEyebrow: PyCal Gate
   fromTitle: Your {item} was closed
-  fromIntro: Our bot, PyCal Gate, closed it because you hadn't agreed to the current PyCalendar rules. Sign in and agree to them, and you can ask for it to be reopened. GitHub tells us only your account's public details.
+  fromIntro: Our bot, PyCal Gate, closed it because you hadn't agreed to the current PyCalendar rules. Sign in and agree to them, and you can ask for it to be reopened.
   # For someone who has agreed already and follows a gate comment's link.
   reopenTitle: Reopen an item
-  reopenHeading: Reopen {item} {number}?
-  reopenIntro: If you opened this {item} and PyCal Gate closed it, we'll reopen it within the hour. Make sure it follows the rules you agreed to. If it doesn't, we can close it again and handle it under our Code of Conduct.
+  reopenHeading: Reopen your {item}?
+  reopenIntro: This is {item}. If you opened it and PyCal Gate closed it, we'll reopen it within the hour. Make sure it follows the rules you agreed to. If it doesn't, we can close it again and handle it under our Code of Conduct.
   reopenButton: Reopen it
   reopenNo: Not now
   # One box per document.

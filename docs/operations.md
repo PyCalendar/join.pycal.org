@@ -62,4 +62,4 @@ If the summary stops coming, look at the admin pages. They say when alerts are f
 
 Every hour the site compares the organization's owners with `EXPECTED_OWNER_IDS`, and looks at who can write to one repo. It takes the repos in turn. Once a day it also checks pending invitations and the alert room's settings.
 
-When who can write to a repo changes, look at the security page, which shows the accounts. If the change is right, accept it there. The site stores only counts and fingerprints, never names.
+When who can write to a repo changes, look at the security page, which shows the accounts. If the change is right, accept it there.

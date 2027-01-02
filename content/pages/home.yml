@@ -8,7 +8,7 @@ home:
   lead: Before you open an issue, pull request, or discussion in a PyCalendar project, agree to our Code of Conduct and AI policy.
   rules: How it works
   how: "Sign in with GitHub, read both documents, and tick the box under each. You can contribute right away: nobody has to approve you first."
-  why: We're a small team of volunteers. Automated accounts and AI-generated contributions were taking the time we'd rather spend with people, so we ask everyone to agree first, maintainers included. GitHub tells us only your account's public details, and our {privacy} says what we keep and for how long.
+  why: We're a small team of volunteers. Automated accounts and AI-generated contributions were taking the time we'd rather spend with people, so we ask everyone to agree first, maintainers included.
   documentsTitle: What you agree to
   documents:
     coc: How we treat each other, how to report a problem, and what happens when someone breaks it.

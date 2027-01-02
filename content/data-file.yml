@@ -10,7 +10,7 @@ dataFile:
     about: This explanation of every field and code in the file.
     person: Who this file is about. It's empty if join.pycal.org keeps no record of your agreement.
     person.github_id: Your GitHub account's ID number. It stays the same if you change your username.
-    person.pid: A random code that stands for you in the log. Only this record links it to your GitHub account, and deleting your data deletes that link.
+    person.pid: A random code that stands for you in the log. Only this record links it to your GitHub account.
     person.created_at: "When we first kept a record of you: when you first agreed, or first acted as an admin."
     agreement: Where you stand with the rules. It's empty if you've never agreed.
     agreement.state: Where you stood when it was last stored. See codes.state.
@@ -31,11 +31,11 @@ dataFile:
     signatures.signed_at: When you agreed to it, the last time you did.
     signatures.method: How you agreed. See codes.method.
     signatures.text: Where to read the exact text you agreed to.
-    sessions: Your sign-ins that haven't been deleted yet. Each is kept for {hours} hours at most.
+    sessions: Your sign-ins that haven't been deleted yet.
     sessions.github_id: The GitHub account that signed in.
     sessions.created_at: When the sign-in started.
     sessions.expires_at: When the sign-in ends.
-    gate_closes: Items you opened that PyCal Gate is closing, or couldn't close, because you hadn't agreed. Each is deleted within {days} days.
+    gate_closes: Items you opened that PyCal Gate is closing, or couldn't close, because you hadn't agreed.
     gate_closes.repo: The repository.
     gate_closes.kind: The kind of item. See codes.kind.
     gate_closes.number: The item's number on GitHub.
