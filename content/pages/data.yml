@@ -3,11 +3,11 @@
 
 data:
   title: Your data
-  intro: This is everything we keep about you. You can download the same data as a file that other programs can read.
+  intro: Everything we have about you. Our {privacy} says why we keep it and for how long.
   accountTitle: Your GitHub account
-  account: Your GitHub account's ID number is {id}. It stays the same even if you change your username.
-  accountKept: We've kept it since {date}.
-  accountSessionOnly: We keep it only with your sign-ins, because you haven't agreed to the rules.
+  account: Your GitHub account's ID number is {id}.
+  accountKept: You've been here since {date}.
+  accountSessionOnly: You haven't agreed to the rules.
   agreementTitle: Your agreement
   signedLine: "{doc}, version {version}: you agreed on {date}."
   retired: This document is no longer part of the rules.
@@ -17,7 +17,7 @@ data:
   session: You signed in on {date}. This sign-in ends on {end}.
   # The label on the one they're using to read this.
   thisSession: In use now
-  sessionsKept: Each browser or device you sign in with has its own. We delete a sign-in when you sign out or sign in again there, or after {hours} hours.
+  sessionsKept: Each browser or device you sign in with has its own.
   noSessions: You have no sign-ins right now.
   closesTitle: What PyCal Gate is closing
   closeQueued: "{item}: PyCal Gate is closing it, because you hadn't agreed to the rules when you opened it."
@@ -31,10 +31,9 @@ data:
     overridden: a maintainer reopened it
     agreed: you agreed to the rules
     not-enforced: the repository no longer asks people to agree first
-  closesKept: We keep your GitHub username, {login}, with each of these for up to {days} days.
-  reopensKept: We keep this for up to {days} days.
+  closesKept: Your GitHub username, {login}, is stored with each of these.
   logTitle: Your log
-  logIntro: "We log what happens on this site so that we can check it later. Nobody can change or remove an entry. The log doesn't have your name, only a random code: yours is {pid}. If you delete your data, nothing links that code to you any more."
+  logIntro: "What happened on this site that's about you. The log calls you {pid}."
   logWhen: When
   logWhat: What
   noLog: Nothing yet.

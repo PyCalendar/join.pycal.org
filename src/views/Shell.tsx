@@ -142,6 +142,9 @@ function Logo({ look }: { look: "nav-logo" | "footer-logo" }) {
 /** The address to write to, as a link. */
 export const emailLink = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
+/** The privacy policy, as a link inside a sentence. */
+export const privacyLink = <a href={PRIVACY_POLICY}>{copy.footer.privacyLink}</a>;
+
 /** Laid out as pycal.org's, with this site's pages first. */
 function Footer() {
   const t = copy.footer;

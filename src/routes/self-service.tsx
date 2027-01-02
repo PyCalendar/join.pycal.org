@@ -19,7 +19,7 @@ import { seeOther } from "../lib/redirect";
 import { clearSessionCookie, requireSession, type SignedIn, toSignIn } from "../lib/session";
 import { MINUTE_MS } from "../lib/time";
 import { viewerOf } from "../lib/viewer";
-import { emailLink, page } from "../views/Layout";
+import { emailLink, page, privacyLink } from "../views/Layout";
 import { Actions, ButtonLink, Notice, Sections, Submit, Tick } from "../views/Parts";
 import { PersonalDataView } from "../views/PersonalDataView";
 
@@ -57,7 +57,7 @@ export async function pageDownload(view: Child): Promise<Response> {
       </head>
       <body>
         <h1>{copy.data.title}</h1>
-        <p>{copy.data.intro}</p>
+        <p>{fillParts(copy.data.intro, { privacy: privacyLink })}</p>
         {view}
       </body>
     </html>
@@ -127,7 +127,7 @@ selfService.get(PATHS.data, async (c) => {
       {
         viewer: viewerOf(c),
         at: "status",
-        lead: copy.data.intro,
+        lead: fillParts(copy.data.intro, { privacy: privacyLink }),
         actions: (
           <form method="post" action={PATHS.exportData}>
             <Submit primary>{copy.status.exportData}</Submit>
@@ -206,15 +206,9 @@ function erasePage(c: Context<SignedIn>, unconfirmed = false) {
   return page(
     t.title,
     <>
-      <h2>{t.beforeTitle}</h2>
       <p>{fillParts(t.final, { download: <a href={PATHS.data}>{t.downloadLink}</a> })}</p>
       <p>{fillParts(t.instead, { withdraw: <a href={PATHS.withdraw}>{t.withdrawLink}</a> })}</p>
-      <h2>{t.goesTitle}</h2>
-      <p>{t.goes}</p>
-      <h2>{t.staysTitle}</h2>
-      <p>{t.stays}</p>
-      <p>{fillParts(t.backups, { days: KEPT.backupDays })}</p>
-      <p>{t.banNote}</p>
+      <p>{fillParts(t.goes, { privacy: privacyLink })}</p>
       <form method="post" action={PATHS.erase} novalidate>
         <Tick id={CONFIRM_ERASE} label={t.confirmLabel} required error={error} />
         <Actions>

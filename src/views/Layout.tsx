@@ -5,9 +5,9 @@ import type { AlertsTrouble } from "../lib/matrix";
 import type { SecurityTrouble } from "../lib/security";
 import { utcDate, utcDateTime } from "../lib/time";
 import { Band, ButtonLink, Notice } from "./Parts";
-import { emailLink, type ShellOptions, shell } from "./Shell";
+import { emailLink, privacyLink, type ShellOptions, shell } from "./Shell";
 
-export { emailLink };
+export { emailLink, privacyLink };
 
 /** `items` on one line, with a dot between each. */
 export function withDots(items: Child[]): Child[] {

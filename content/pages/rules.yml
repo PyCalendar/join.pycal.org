@@ -29,5 +29,4 @@ rules:
     ai-policy.*: The AI policy
   clause: "{rule}: from {date}"
   contactTitle: Reports and questions
-  contact: Write to {email} to report a problem, or to ask about the rules, your data, or something PyCal Gate closed. Our {privacy} says what we keep, why, and for how long.
-  privacyLink: privacy policy
+  contact: Write to {email} to report a problem, or to ask about the rules, your data, or something PyCal Gate closed.

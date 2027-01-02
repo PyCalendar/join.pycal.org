@@ -42,7 +42,7 @@ people:
   eraseTitle: Delete their data
   eraseIntro: This deletes the link to their GitHub account, what they agreed to, and their sign-ins. The log stays, under a code that no longer leads to them. If they used the admin pages, we keep that link for {years} years after the last thing they did there. A suspension or ban stays too.
   erase: Delete their data
-  erased: Their data is deleted. Tell them in your reply that nobody can bring it back, that our database's backups still have it for {days} days, and that they can agree to the rules again at any time.
+  erased: Their data is deleted. Tell them in your reply that nobody can bring it back, and that they can agree to the rules again at any time.
   page: Download as a page
   kept: We keep the link between this person and the code they used as an admin before their data was deleted, until {date}.
   erasedKept: Their data is deleted. They had used the admin pages, so the link between their GitHub account's ID number and their old code is kept until {date}. Tell them so in your reply, and that they can object.

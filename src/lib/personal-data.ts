@@ -5,7 +5,7 @@ import {
   REQUIRED_DOCS,
   RETIRED_DOCS,
 } from "../config";
-import { copy, fillText } from "../copy";
+import { copy } from "../copy";
 import { derivedStates } from "./agreement";
 import { type AuditEntry, type PlainDecision, pidActor } from "./audit";
 import { type BanRow, banState, bansRead, purgeBansStatement } from "./bans";
@@ -288,10 +288,8 @@ export function personPids(data: PersonalData): string[] {
 function aboutFile() {
   const f = copy.dataFile;
   const { retiredNote, ...codes } = f.codes;
-  const fill = (text: string) =>
-    fillText(text, { hours: KEPT.signInHours, days: KEPT.closingDays });
   return {
-    fields: Object.fromEntries(Object.entries(f.fields).map(([k, v]) => [k, fill(v)])),
+    fields: f.fields,
     codes: {
       ...codes,
       doc_id: Object.fromEntries(

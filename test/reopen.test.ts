@@ -42,6 +42,7 @@ import {
   publishAll,
   type Route,
   redirectOf,
+  rendered,
   signIn,
   signInUrl,
   status,
@@ -266,9 +267,13 @@ describe("agreeing through the link", () => {
     expect(redirectOf(agreed)).toEqual([303, path]);
     expect(await reopenOps()).toEqual([]);
     const page = await getText(path, cookie);
-    expect(page).toContain(
-      escaped(fillText(copy.join.reopenIntro, { item: copy.gateComment.items.issue })),
-    );
+    const name = fillText(copy.status.itemName, {
+      kind: copy.gateComment.items.issue,
+      number: 7,
+      repo: REPO.full_name,
+    });
+    const item = `<a href="${itemUrl(REPO.full_name, "issue", 7)}">${name}</a>`;
+    expect(page).toContain(rendered(copy.join.reopenIntro, { item }));
     expect(page).toContain(escaped(copy.join.reopenButton));
   });
 

@@ -32,6 +32,7 @@ import { utcDate } from "../lib/time";
 import { type Viewer, viewerOf } from "../lib/viewer";
 import { emailLink, messagePage, type ProblemProps, page } from "../views/Layout";
 import { Actions, Band, ButtonLink, DocText, Heading, Hidden, Submit, Tick } from "../views/Parts";
+import { ItemLink } from "../views/ReopenLine";
 
 // A field people never see and form-filling bots fill in.
 export const HONEYPOT = "website_url";
@@ -245,13 +246,13 @@ join.use(
 );
 
 /** The page that offers someone who has already agreed to reopen the item. */
-function reopenPage(from: ReopenTarget, viewer: Viewer) {
+function reopenPage(from: ReopenTarget, repo: string, viewer: Viewer) {
   const t = copy.join;
-  const item = copy.gateComment.items[from.kind];
+  const item = <ItemLink repo={repo} kind={from.kind} number={from.number} />;
   return page(t.reopenTitle, null, {
     viewer,
-    heading: fillText(t.reopenHeading, { item, number: from.number }),
-    lead: fillText(t.reopenIntro, { item }),
+    heading: fillText(t.reopenHeading, { item: copy.gateComment.items[from.kind] }),
+    lead: fillParts(t.reopenIntro, { item }),
     actions: (
       <>
         <form method="post" action={fromPath(from.repo, from.kind, from.number)}>
@@ -272,8 +273,9 @@ join.get(FROM_ROUTE, async (c) => {
   // Everyone asks with a button, confirming the item follows the rules; a link a browser
   // loads ahead of time mustn't queue anything. An item that can't be reopened gets no
   // button.
-  if (!reopenable(firstOf<TargetRow>(now.also[0]))) return seeOther(c, PATHS.status);
-  return c.html(reopenPage(from, viewerOf(c)));
+  const target = firstOf<TargetRow>(now.also[0]);
+  if (target === undefined || !reopenable(target)) return seeOther(c, PATHS.status);
+  return c.html(reopenPage(from, target.full_name, viewerOf(c)));
 });
 
 // "Reopen it", from someone who has already agreed.

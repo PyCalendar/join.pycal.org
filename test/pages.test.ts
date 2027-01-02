@@ -223,18 +223,12 @@ describe("public pages about the rules", () => {
     });
   });
 
-  it("points from the rules to the privacy page", async () => {
-    const body = await getText(PATHS.rules);
-    expect(body).toContain(`<a href="${PATHS.privacy}">${copy.rules.privacyLink}</a>`);
-  });
-
   it("says where to write, on the rules, where /contact leads", async () => {
     const res = await get(PATHS.contact);
     expect([res.status, res.headers.get("location")]).toEqual([302, `${PATHS.rules}#contact`]);
     const body = await getText(PATHS.rules);
     expect(body).toContain('id="contact"');
-    const privacy = `<a href="${PATHS.privacy}">${copy.rules.privacyLink}</a>`;
-    expect(body).toContain(rendered(copy.rules.contact, { email: EMAIL_HTML, privacy }));
+    expect(body).toContain(rendered(copy.rules.contact, { email: EMAIL_HTML }));
   });
 
   it.each(["/", PATHS.rules, PATHS.projects, agreementPath("coc", 1)])(

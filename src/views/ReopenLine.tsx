@@ -12,16 +12,21 @@ export interface Reopen {
   skipped: string | null;
 }
 
+/** An item as a sentence names it, such as "issue 7 in PyCalendar/icalendar", linked to it on GitHub. */
+export function ItemLink({ repo, kind, number }: { repo: string; kind: Kind; number: number }) {
+  const name = fillText(copy.status.itemName, {
+    kind: copy.gateComment.items[kind],
+    number,
+    repo,
+  });
+  return repo === "" ? name : <a href={itemUrl(repo, kind, number)}>{name}</a>;
+}
+
 /** Says where a reopen stands, in the person's words. */
 export function ReopenLine({ op }: { op: Reopen }) {
   const t = copy.status;
   const kind: Kind = isKind(op.kind) ? op.kind : "issue";
-  const name = fillText(t.itemName, {
-    kind: copy.gateComment.items[kind],
-    number: op.number,
-    repo: op.repo,
-  });
-  const item = op.repo === "" ? name : <a href={itemUrl(op.repo, kind, op.number)}>{name}</a>;
+  const item = <ItemLink repo={op.repo} kind={kind} number={op.number} />;
   if (op.status === "queued") return <>{fillParts(t.reopenQueued, { item })}</>;
   if (op.status === "confirmed") return <>{fillParts(t.reopened, { item })}</>;
   if (op.skipped !== null && op.skipped in t.reopenSkipped) {
